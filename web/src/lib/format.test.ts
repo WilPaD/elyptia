@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   colorFor,
+  describeUserAgent,
   dueState,
   initial,
   localToday,
@@ -77,5 +78,17 @@ describe('utilidades', () => {
   it('priorityInfo cae en "sin prioridad" con valores raros', () => {
     expect(priorityInfo(2).label).toBe('Alta')
     expect(priorityInfo(99).label).toBe('Sin prioridad')
+  })
+})
+
+describe('describeUserAgent', () => {
+  it('reconoce navegador y sistema', () => {
+    expect(describeUserAgent('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0')).toBe('Firefox en Linux')
+    expect(
+      describeUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36'),
+    ).toBe('Chrome en Windows')
+    expect(describeUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe('WebKit en Linux')
+    expect(describeUserAgent('curl/8.9.0')).toBe('curl')
+    expect(describeUserAgent('')).toBe('Dispositivo desconocido')
   })
 })

@@ -89,6 +89,50 @@ export function positionBetween(prev?: number, next?: number): number {
   return POSITION_STEP
 }
 
+/** "Firefox en Linux" a partir del User-Agent. */
+export function describeUserAgent(ua: string): string {
+  if (!ua.trim()) return 'Dispositivo desconocido'
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Firefox\//.test(ua)
+      ? 'Firefox'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua) || /AppleWebKit/.test(ua)
+          ? 'WebKit'
+          : (ua.split(/[\s/]/)[0] ?? ua)
+  const os = /Android/.test(ua)
+    ? 'Android'
+    : /iPhone|iPad/.test(ua)
+      ? 'iOS'
+      : /Mac OS X/.test(ua)
+        ? 'macOS'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : ''
+  return os ? `${browser} en ${os}` : browser
+}
+
+/** Copia al portapapeles (con alternativa para páginas sin HTTPS). */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const el = document.createElement('textarea')
+    el.value = text
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    const ok = document.execCommand('copy')
+    el.remove()
+    return ok
+  }
+}
+
 export function parseTags(text: string): string[] {
   return text
     .split(',')

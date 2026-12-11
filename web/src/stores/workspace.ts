@@ -52,12 +52,18 @@ export const useWorkspace = defineStore('workspace', () => {
   // ---------- Sincronización con cambios externos ----------
 
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Cambia en cada inicio/parada: una consulta en curso de una "generación" vieja no reprograma. */
+  let generation = 0
 
   /** Consulta el contador de cambios y recarga cuando otro cliente modifica datos. */
   function startSync(isBusy: () => boolean) {
+    const gen = ++generation
+    clearTimeout(timer)
     const tick = async () => {
+      if (gen !== generation) return
       try {
         const { rev: r } = await api.revision()
+        if (gen !== generation) return
         if (rev.value === null) rev.value = r
         else if (r !== rev.value && !isBusy()) {
           await refresh()
@@ -67,10 +73,25 @@ export const useWorkspace = defineStore('workspace', () => {
       } catch {
         // servidor no disponible: se reintenta
       }
-      timer = setTimeout(tick, POLL_MS)
+      if (gen === generation) timer = setTimeout(tick, POLL_MS)
     }
+    timer = setTimeout(tick, 0)
+  }
+
+  function stopSync() {
+    generation++
     clearTimeout(timer)
-    void tick()
+  }
+
+  /** Olvida todo (al cerrar sesión). */
+  function reset() {
+    stopSync()
+    tree.value = []
+    tasks.value = []
+    loaded.value = false
+    listId.value = null
+    rev.value = null
+    search.value = ''
   }
 
   /** Tras un cambio propio: actualiza el contador para no recargar dos veces. */
@@ -207,6 +228,8 @@ export const useWorkspace = defineStore('workspace', () => {
     loadTasks,
     refresh,
     startSync,
+    stopSync,
+    reset,
     createSpace,
     createList,
     renameSpace,

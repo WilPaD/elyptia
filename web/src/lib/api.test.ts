@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, toQuery } from './api'
+import { api, ApiError, onUnauthorized, toQuery } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -27,7 +27,7 @@ describe('api', () => {
     await api.updateTask(7, { due_date: null })
     expect(fetch).toHaveBeenCalledWith('/api/v1/tasks/7', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'X-Requested-With': 'orbita', 'Content-Type': 'application/json' },
       body: '{"due_date":null}',
     })
   })
@@ -38,6 +38,17 @@ describe('api', () => {
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).status).toBe(400)
     expect((err as ApiError).message).toBe('fecha inválida')
+  })
+
+  it('un 401 de datos avisa de que la sesión terminó; uno de /auth no', async () => {
+    const handler = vi.fn()
+    onUnauthorized(handler)
+    mockFetch(401, { error: 'inicia sesión' })
+    await api.tree().catch(() => {})
+    expect(handler).toHaveBeenCalledTimes(1)
+    mockFetch(401, { error: 'usuario o contraseña incorrectos' })
+    await api.login({ username: 'a', password: 'b' }).catch(() => {})
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 
   it('204 devuelve undefined', async () => {

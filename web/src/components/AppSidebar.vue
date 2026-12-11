@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ChevronDown, List as ListIcon, Moon, Pencil, Plus, Sun, Trash2 } from '@lucide/vue'
+import { ChevronDown, List as ListIcon, LogOut, Moon, Pencil, Plus, Settings, Sun, Trash2 } from '@lucide/vue'
+import { useRouter } from 'vue-router'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
@@ -8,11 +9,19 @@ import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import type { List, SpaceTree } from '@/lib/types'
 import { usePrefs } from '@/stores/prefs'
+import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
 const ws = useWorkspace()
 const prefs = usePrefs()
+const session = useSession()
+const router = useRouter()
 const { goToList } = useTaskNav()
+
+async function logout() {
+  await guard(() => session.logout())
+  await router.push({ name: 'login' })
+}
 
 async function addSpace() {
   const name = await ask('Nuevo espacio')
@@ -110,10 +119,23 @@ async function removeList(list: List) {
     </nav>
 
     <div class="side-footer">
-      <button class="side-btn" title="Cambiar tema" @click="prefs.toggleTheme()">
-        <template v-if="prefs.theme === 'dark'"><Sun :size="15" /><span>Tema claro</span></template>
-        <template v-else><Moon :size="15" /><span>Tema oscuro</span></template>
-      </button>
+      <RouterLink :to="{ name: 'settings' }" class="side-user" title="Ajustes">
+        <AvatarBadge :name="session.user?.name ?? '?'" color="var(--accent)" round />
+        <span class="side-user-name">
+          <strong>{{ session.user?.name }}</strong>
+          <span class="muted small">@{{ session.user?.username }}</span>
+        </span>
+        <Settings :size="15" class="muted" />
+      </RouterLink>
+      <div class="side-footer-row">
+        <button class="side-btn" title="Cambiar tema" @click="prefs.toggleTheme()">
+          <template v-if="prefs.theme === 'dark'"><Sun :size="15" /><span>Tema claro</span></template>
+          <template v-else><Moon :size="15" /><span>Tema oscuro</span></template>
+        </button>
+        <button v-if="!session.local" class="side-btn narrow" title="Cerrar sesión" @click="logout">
+          <LogOut :size="15" />
+        </button>
+      </div>
     </div>
   </aside>
 </template>

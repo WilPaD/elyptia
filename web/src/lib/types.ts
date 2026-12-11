@@ -1,11 +1,53 @@
 // Tipos de la API v1 (reflejan crates/core/src/models.rs).
 
+// ---------- Usuarios ----------
+
+export interface User {
+  id: number
+  username: string
+  name: string
+  is_admin: boolean
+  created_at: string
+}
+
+export interface AuthStatus {
+  needs_setup: boolean
+  /** App de escritorio en modo "en este equipo": sin contraseña ni cierre de sesión. */
+  local: boolean
+  user: User | null
+}
+
+export interface SessionInfo {
+  id: string
+  user_agent: string
+  created_at: string
+  last_seen_at: string
+  current: boolean
+}
+
+export interface TokenInfo {
+  id: number
+  name: string
+  prefix: string
+  created_at: string
+  last_used_at: string | null
+}
+
+export interface CreatedToken extends TokenInfo {
+  secret: string
+}
+
+export type Role = 'owner' | 'editor'
+
+// ---------- Datos ----------
+
 export interface Space {
   id: number
   name: string
   color: string
   position: number
   created_at: string
+  agent_instructions: string
 }
 
 export interface Status {
@@ -27,6 +69,7 @@ export interface List {
 }
 
 export interface SpaceTree extends Space {
+  role: Role
   lists: List[]
 }
 
@@ -37,6 +80,7 @@ export interface Task {
   id: number
   list_id: number
   list_name: string
+  space_id: number
   parent_id: number | null
   status_id: number
   status_name: string
@@ -51,12 +95,19 @@ export interface Task {
   subtask_count: number
   created_at: string
   updated_at: string
+  created_by_name: string | null
+  updated_by_name: string | null
+  /** Agente a través del cual se hizo; `null` = la interfaz. */
+  created_via: string | null
+  updated_via: string | null
 }
 
 export interface Comment {
   id: number
   task_id: number
   author: string
+  user_id: number | null
+  via: string | null
   body: string
   created_at: string
 }

@@ -240,17 +240,31 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         <aside class="activity">
           <div class="activity-head">Actividad</div>
           <div ref="feed" class="feed">
-            <div class="event">Tarea creada · {{ fmtDateTime(task.created_at) }}</div>
+            <div class="event">
+              <span>
+                Creada<template v-if="task.created_by_name"> por <strong>{{ task.created_by_name }}</strong></template>
+                <span v-if="task.created_via" class="via">vía {{ task.created_via }}</span>
+                · {{ fmtDateTime(task.created_at) }}
+              </span>
+            </div>
             <div v-for="c in task.comments" :key="c.id" class="comment">
               <AvatarBadge :name="c.author" :color="colorFor(c.author)" round />
               <div>
                 <div class="comment-head">
-                  <strong>{{ c.author }}</strong><span class="muted small">{{ fmtDateTime(c.created_at) }}</span>
+                  <strong>{{ c.author }}</strong>
+                  <span v-if="c.via" class="via">vía {{ c.via }}</span>
+                  <span class="muted small">{{ fmtDateTime(c.created_at) }}</span>
                 </div>
                 <div class="comment-body">{{ c.body }}</div>
               </div>
             </div>
-            <div class="event">Última actualización · {{ fmtDateTime(task.updated_at) }}</div>
+            <div class="event">
+              <span>
+                Actualizada<template v-if="task.updated_by_name"> por <strong>{{ task.updated_by_name }}</strong></template>
+                <span v-if="task.updated_via" class="via">vía {{ task.updated_via }}</span>
+                · {{ fmtDateTime(task.updated_at) }}
+              </span>
+            </div>
           </div>
           <div class="composer">
             <textarea

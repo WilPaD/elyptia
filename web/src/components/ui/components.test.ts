@@ -9,6 +9,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   id: 1,
   list_id: 1,
   list_name: 'Tareas',
+  space_id: 1,
   parent_id: null,
   status_id: 1,
   status_name: 'Por hacer',
@@ -23,6 +24,10 @@ const task = (over: Partial<Task> = {}): Task => ({
   subtask_count: 0,
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-01T00:00:00Z',
+  created_by_name: 'Yo',
+  updated_by_name: 'Yo',
+  created_via: null,
+  updated_via: null,
   ...over,
 })
 
