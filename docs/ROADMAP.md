@@ -1,0 +1,70 @@
+# Roadmap de Orbita
+
+**Visión**: un gestor de proyectos y tareas al estilo de ClickUp, open source (AGPL-3.0) y
+autoalojado. Funciona en tu equipo sin servidor y crece a tu propio servidor cuando lo necesites.
+Los agentes de código (Claude Code, Codex…) son usuarios de primera clase mediante MCP.
+
+Referencia de arquitectura: [Vasta](https://github.com/ariedotme/vasta), que hace lo mismo para
+notas (al estilo de Notion o Capacities). Solo tomamos ideas: Vasta es AGPL y no copiamos su código.
+
+## Principios
+
+- **Un binario y un archivo SQLite**: fácil de instalar, respaldar y mover.
+- **El servidor es la fuente de verdad**. La app de escritorio lo ejecuta en tu equipo o se conecta
+  a uno remoto.
+- **Uso personal primero, preparado para multiusuario**: los datos llevan usuario, pertenencia a
+  espacio y autor de cada cambio desde el principio, aunque las pantallas de equipo lleguen después.
+- **Agentes como usuarios**: todo lo que hace la interfaz se puede hacer por MCP, y cada cambio
+  registra si lo hizo una persona o un agente.
+- **Dependencias compatibles con AGPL**: revisar la licencia de cada librería antes de añadirla.
+
+## Fase 0: base (en curso)
+
+- [x] Licencia AGPL-3.0
+- [x] Interfaz migrada a Vue 3 + TypeScript + Vite, incrustada en el binario de Rust
+- [x] API versionada (`/api/v1`)
+- [x] Tests de la API HTTP y del frontend
+
+## Fase 1: tu propio servidor
+
+- [ ] Modelo multiusuario: `users`, `space_members` (roles), autor y "vía agente" en cada cambio
+- [ ] Cuenta inicial con código de configuración; sesiones con cookie `HttpOnly`
+- [ ] Tokens de API por agente (revocables, con alcance)
+- [ ] MCP por HTTP en `/mcp` (Streamable HTTP + `Authorization: Bearer`); el MCP por stdio se mantiene
+- [ ] Instrucciones para agentes por espacio
+- [ ] Imagen Docker (un contenedor, volumen `/data`) y guía de despliegue con HTTPS
+- [ ] Escritorio con dos modos: "en este equipo" o "conectar a mi servidor"
+- [ ] Copias de seguridad (exportar e importar la base de datos)
+
+## Fase 2: núcleo de ClickUp
+
+- [ ] Carpetas (espacio → carpeta → lista)
+- [ ] Campos personalizados (texto, número, fecha, selección, casilla, URL, persona, relación)
+- [ ] Responsables
+- [ ] Vista de tabla editable
+- [ ] Vista de calendario (arrastrar para cambiar fechas)
+- [ ] Filtros, orden, agrupación y vistas guardadas
+- [ ] Fecha de inicio, tareas recurrentes y dependencias (bloquea / bloqueada por)
+- [ ] Control de tiempo (temporizador y registros)
+- [ ] Paleta ⌘K: buscar, saltar y crear con una línea (`/tarea Revisar PR vence:viernes prioridad:alta`)
+- [ ] Registro de actividad, notificaciones y bandeja de entrada
+- [ ] Interfaz adaptada a móvil
+
+## Fase 3: avanzado
+
+- [ ] Docs: editor de texto enriquecido (TipTap) con @menciones a tareas
+- [ ] Vista Gantt (con dependencias)
+- [ ] Paneles (dashboards) con gráficos
+- [ ] Sprints y puntos
+- [ ] Automatizaciones (disparador → condición → acción)
+- [ ] Recordatorios (notificaciones del sistema, ntfy, Telegram)
+- [ ] Escritorio: atajo global de captura rápida e icono en la bandeja del sistema
+- [ ] Plantillas de tareas y listas
+
+## Fase 4: en todas partes
+
+- [ ] PWA instalable en el móvil
+- [ ] Offline y sincronización local-first (réplica SQLite en el navegador, relojes por campo, Yjs para texto)
+- [ ] Mover los datos de "este equipo" a un servidor
+- [ ] Importar desde ClickUp (API) y exportar (JSON/CSV/Markdown)
+- [ ] CLI `orbita` para scripts y agentes

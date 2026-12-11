@@ -46,8 +46,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
-.ic { flex: none; vertical-align: middle; }
-.ic.fill { fill: currentColor; }
+svg.lucide { flex: none; vertical-align: middle; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .spacer { flex: 1; }
@@ -83,7 +82,7 @@ button { cursor: pointer; }
 .avatar.round { border-radius: 50%; width: 28px; height: 28px; font-size: 12px; }
 
 /* ---------- Layout ---------- */
-#app { display: grid; grid-template-columns: 248px 1fr; height: 100vh; overflow: hidden; }
+.shell { display: grid; grid-template-columns: 248px 1fr; height: 100vh; overflow: hidden; }
 
 #sidebar {
   background: var(--sidebar); border-right: 1px solid var(--border);
@@ -91,7 +90,6 @@ button { cursor: pointer; }
 }
 .ws { display: flex; align-items: center; gap: 8px; padding: 12px 16px 12px 12px; border-bottom: 1px solid var(--border); }
 .ws-logo { height: 30px; width: auto; flex: none; display: block; }
-:root[data-theme="dark"] .for-light, :root:not([data-theme="dark"]) .for-dark { display: none; }
 .ws-name { font-weight: 700; font-size: 15px; }
 .side-section {
   display: flex; align-items: center; justify-content: space-between;
@@ -110,7 +108,8 @@ button { cursor: pointer; }
 }
 .space-row:hover, .list-row:hover { background: var(--hover); }
 .space-row .name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-row { padding-left: 30px; color: var(--muted); }
+.list-row { padding-left: 30px; color: var(--muted); text-decoration: none; }
+.empty-lists { padding: 6px 0 6px 32px; }
 .list-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .row-actions { display: none; gap: 0; }
@@ -157,7 +156,7 @@ button { cursor: pointer; }
 .pill.small { font-size: 10px; padding: 2px 6px; }
 .count { color: var(--muted); font-size: 12px; }
 .prio { --c: var(--faint); display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
-.prio .ic { color: var(--c); }
+.prio svg { color: var(--c); }
 .due { display: inline-flex; align-items: center; gap: 5px; }
 .due.overdue { color: var(--danger); }
 .due.today { color: #e8890c; }
@@ -224,14 +223,15 @@ button { cursor: pointer; }
   cursor: pointer; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow-card);
 }
 .card:hover { border-color: var(--border-strong); }
-.card.dragging { opacity: .35; }
+/* SortableJS: hueco donde caerá la tarjeta y tarjeta que sigue al puntero */
+.card-ghost { opacity: .35; border-style: dashed; border-color: var(--accent); }
+.card-drag { transform: rotate(2deg); box-shadow: var(--shadow-modal); }
 .card.done .card-title { color: var(--muted); text-decoration: line-through; }
 .card-sub { font-size: 11px; color: var(--muted); }
 .card-title { line-height: 1.4; word-break: break-word; font-weight: 500; }
 .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
 .card-meta:empty { display: none; }
 .card-meta .prio { color: var(--muted); }
-.drop-marker { height: 3px; border-radius: 2px; background: var(--accent); }
 .column .add-inline { margin-top: 4px; }
 .column .quick-input { margin: 6px 0 2px; }
 .add-column {
@@ -325,10 +325,10 @@ dialog {
 dialog::backdrop { background: var(--backdrop); }
 dialog h3 { margin: 0 0 12px; font-size: 16px; }
 dialog p { margin: 0 0 12px; color: var(--muted); }
-#dlg-input {
+.dlg-input {
   width: 100%; background: var(--input-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; outline: none;
 }
-#dlg-input:focus { border-color: var(--accent); }
+.dlg-input:focus { border-color: var(--accent); }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 #toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 100;

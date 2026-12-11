@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import {
+  colorFor,
+  dueState,
+  initial,
+  localToday,
+  parseTags,
+  positionBetween,
+  POSITION_STEP,
+  priorityInfo,
+  statusForDone,
+} from './format'
+import type { Status } from './types'
+
+const status = (id: number, is_done: boolean): Status => ({
+  id,
+  list_id: 1,
+  name: `s${id}`,
+  color: '#000',
+  position: id,
+  is_done,
+})
+
+describe('positionBetween', () => {
+  it('pone el elemento en medio de sus vecinos', () => {
+    expect(positionBetween(1024, 2048)).toBe(1536)
+  })
+  it('al final suma un paso, al principio lo resta', () => {
+    expect(positionBetween(2048, undefined)).toBe(2048 + POSITION_STEP)
+    expect(positionBetween(undefined, 1024)).toBe(1024 - POSITION_STEP)
+  })
+  it('en una columna vacía usa un paso', () => {
+    expect(positionBetween()).toBe(POSITION_STEP)
+  })
+})
+
+describe('dueState', () => {
+  const today = '2026-12-11'
+  it('marca vencidas y de hoy', () => {
+    expect(dueState({ due_date: '2026-12-10', is_done: false }, today)).toBe('overdue')
+    expect(dueState({ due_date: today, is_done: false }, today)).toBe('today')
+    expect(dueState({ due_date: '2026-12-12', is_done: false }, today)).toBe('')
+  })
+  it('ignora tareas hechas o sin fecha', () => {
+    expect(dueState({ due_date: '2020-01-01', is_done: true }, today)).toBe('')
+    expect(dueState({ due_date: null, is_done: false }, today)).toBe('')
+  })
+})
+
+describe('statusForDone', () => {
+  const statuses = [status(1, false), status(2, false), status(3, true)]
+  it('completar va al primer estado "hecho"', () => {
+    expect(statusForDone(statuses, true)?.id).toBe(3)
+  })
+  it('reabrir va al primer estado abierto', () => {
+    expect(statusForDone(statuses, false)?.id).toBe(1)
+  })
+  it('sin estado "hecho", usa el último', () => {
+    expect(statusForDone([status(1, false), status(2, false)], true)?.id).toBe(2)
+  })
+})
+
+describe('utilidades', () => {
+  it('localToday da AAAA-MM-DD local', () => {
+    expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05')
+  })
+  it('parseTags limpia y descarta vacías', () => {
+    expect(parseTags(' rust, , api ,')).toEqual(['rust', 'api'])
+  })
+  it('colorFor es estable', () => {
+    expect(colorFor('rust')).toBe(colorFor('rust'))
+  })
+  it('initial', () => {
+    expect(initial('  personal')).toBe('P')
+    expect(initial('')).toBe('?')
+  })
+  it('priorityInfo cae en "sin prioridad" con valores raros', () => {
+    expect(priorityInfo(2).label).toBe('Alta')
+    expect(priorityInfo(99).label).toBe('Sin prioridad')
+  })
+})

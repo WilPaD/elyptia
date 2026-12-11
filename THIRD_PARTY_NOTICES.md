@@ -1,0 +1,30 @@
+# Avisos de terceros
+
+Orbita se distribuye bajo AGPL-3.0-or-later (ver `LICENSE`). Incluye o enlaza software de
+terceros con licencias compatibles. Las principales dependencias directas:
+
+## Interfaz web (`web/`)
+
+| Paquete | Licencia |
+|---|---|
+| [Vue](https://github.com/vuejs/core) | MIT |
+| [Vue Router](https://github.com/vuejs/router) | MIT |
+| [Pinia](https://github.com/vuejs/pinia) | MIT |
+| [vue-draggable-plus](https://github.com/Alfred-Skyblue/vue-draggable-plus) / [SortableJS](https://github.com/SortableJS/Sortable) | MIT |
+| [Lucide](https://github.com/lucide-icons/lucide) (iconos) | ISC; partes derivadas de Feather (MIT) |
+
+## Servidor y escritorio (Rust)
+
+| Crate | Licencia |
+|---|---|
+| [axum](https://github.com/tokio-rs/axum), [tokio](https://github.com/tokio-rs/tokio) | MIT |
+| [sqlx](https://github.com/launchbadge/sqlx) | MIT o Apache-2.0 |
+| [Tauri](https://github.com/tauri-apps/tauri) | MIT o Apache-2.0 |
+| [rust-embed](https://github.com/pyrossh/rust-embed) | MIT |
+| [serde](https://github.com/serde-rs/serde), [clap](https://github.com/clap-rs/clap), [chrono](https://github.com/chronotope/chrono) | MIT o Apache-2.0 |
+| [SQLite](https://sqlite.org) | Dominio público |
+
+La lista completa de dependencias está en `Cargo.lock` y `web/pnpm-lock.yaml`.
+
+Antes de añadir una dependencia, comprueba que su licencia es compatible con AGPL-3.0
+(MIT, BSD, ISC, Apache-2.0, MPL-2.0, LGPL, GPL-3.0 y AGPL-3.0 lo son).

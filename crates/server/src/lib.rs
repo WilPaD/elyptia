@@ -1,41 +1,44 @@
 //! API HTTP de Orbita + interfaz web incrustada en el binario.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use orbita_core::*;
+use rust_embed::RustEmbed;
 use serde_json::json;
 
-const INDEX_HTML: &str = include_str!("../static/index.html");
-const APP_JS: &str = include_str!("../static/app.js");
-const STYLES_CSS: &str = include_str!("../static/styles.css");
-// Logo sin fondo (transparente) para la interfaz y el favicon.
-const MARK_DARK_SVG: &str = include_str!("../../../assets/mark-icon-dark.svg");
-const MARK_LIGHT_SVG: &str = include_str!("../../../assets/mark-icon-light.svg");
+/// Prefijo de la API. Los cambios incompatibles irán a `/api/v2`.
+pub const API_PREFIX: &str = "/api/v1";
+
+/// Interfaz compilada (`web/dist`), copiada a OUT_DIR por `build.rs`.
+#[derive(RustEmbed)]
+#[folder = "$OUT_DIR/web"]
+struct Web;
 
 pub fn router(db: Db) -> Router {
     Router::new()
-        .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
-        .route("/app.js", get(|| asset("text/javascript; charset=utf-8", APP_JS)))
-        .route("/styles.css", get(|| asset("text/css; charset=utf-8", STYLES_CSS)))
-        .route("/mark-dark.svg", get(|| asset("image/svg+xml", MARK_DARK_SVG)))
-        .route("/mark-light.svg", get(|| asset("image/svg+xml", MARK_LIGHT_SVG)))
-        .route("/favicon.ico", get(|| asset("image/svg+xml", MARK_DARK_SVG)))
-        .route("/api/rev", get(revision))
-        .route("/api/tree", get(tree))
-        .route("/api/spaces", post(create_space))
-        .route("/api/spaces/{id}", patch(update_space).delete(delete_space))
-        .route("/api/lists", post(create_list))
-        .route("/api/lists/{id}", get(get_list).patch(update_list).delete(delete_list))
-        .route("/api/lists/{id}/statuses", get(list_statuses).post(create_status))
-        .route("/api/statuses/{id}", patch(update_status).delete(delete_status))
-        .route("/api/tasks", get(list_tasks).post(create_task))
-        .route("/api/tasks/{id}", get(task_detail).patch(update_task).delete(delete_task))
-        .route("/api/tasks/{id}/complete", post(complete_task))
-        .route("/api/tasks/{id}/comments", get(list_comments).post(add_comment))
+        .nest(API_PREFIX, api_v1())
+        .fallback(web)
         .with_state(db)
+}
+
+fn api_v1() -> Router<Db> {
+    Router::new()
+        .route("/rev", get(revision))
+        .route("/tree", get(tree))
+        .route("/spaces", post(create_space))
+        .route("/spaces/{id}", patch(update_space).delete(delete_space))
+        .route("/lists", post(create_list))
+        .route("/lists/{id}", get(get_list).patch(update_list).delete(delete_list))
+        .route("/lists/{id}/statuses", get(list_statuses).post(create_status))
+        .route("/statuses/{id}", patch(update_status).delete(delete_status))
+        .route("/tasks", get(list_tasks).post(create_task))
+        .route("/tasks/{id}", get(task_detail).patch(update_task).delete(delete_task))
+        .route("/tasks/{id}/complete", post(complete_task))
+        .route("/tasks/{id}/comments", get(list_comments).post(add_comment))
+        .fallback(api_not_found)
 }
 
 /// Sirve la API y la interfaz en el listener dado.
@@ -43,14 +46,48 @@ pub async fn serve(db: Db, listener: tokio::net::TcpListener) -> std::io::Result
     axum::serve(listener, router(db)).await
 }
 
-async fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
-    (
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-cache"),
-        ],
-        body,
-    )
+async fn api_not_found() -> Response {
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "ruta de la API no encontrada" }))).into_response()
+}
+
+/// Archivos de la interfaz. Las rutas sin archivo (p. ej. `/l/3/board`) reciben `index.html`,
+/// porque las resuelve el router del frontend.
+async fn web(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    if path == "api" || path.starts_with("api/") {
+        return api_not_found().await;
+    }
+    if let Some(file) = (!path.is_empty()).then(|| Web::get(path)).flatten() {
+        // Los archivos de assets/ llevan un hash en el nombre: se pueden cachear para siempre.
+        let cache = if path.starts_with("assets/") {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        return (
+            [
+                (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
+                (header::CACHE_CONTROL, cache.to_string()),
+            ],
+            file.data,
+        )
+            .into_response();
+    }
+    // Un archivo que no existe (con extensión) es un 404 de verdad.
+    if path.rsplit('/').next().is_some_and(|last| last.contains('.')) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match Web::get("index.html") {
+        Some(index) => (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            index.data,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 // ---------- Errores ----------

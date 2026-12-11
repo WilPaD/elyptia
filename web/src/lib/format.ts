@@ -1,0 +1,97 @@
+import type { Priority, Status, Task } from './types'
+
+export interface PriorityInfo {
+  value: Priority
+  label: string
+  color: string
+}
+
+export const PRIORITIES: readonly PriorityInfo[] = [
+  { value: 0, label: 'Sin prioridad', color: '#a1a7b0' },
+  { value: 1, label: 'Urgente', color: '#e5484d' },
+  { value: 2, label: 'Alta', color: '#f5a524' },
+  { value: 3, label: 'Normal', color: '#3b82f6' },
+  { value: 4, label: 'Baja', color: '#a1a7b0' },
+]
+
+export function priorityInfo(p: number): PriorityInfo {
+  return PRIORITIES[p] ?? PRIORITIES[0]!
+}
+
+export const PALETTE = [
+  '#6d5dfc',
+  '#3b82f6',
+  '#14b8a6',
+  '#ec4899',
+  '#e5484d',
+  '#f5a524',
+  '#22c55e',
+  '#64748b',
+] as const
+
+/** Color estable para un texto (etiquetas, autores). */
+export function colorFor(text: string): string {
+  let h = 0
+  for (const ch of text) h = (h * 31 + ch.codePointAt(0)!) >>> 0
+  return PALETTE[h % PALETTE.length]!
+}
+
+export function randomColor(): string {
+  return PALETTE[Math.floor(Math.random() * PALETTE.length)]!
+}
+
+export function initial(name: string): string {
+  return (name.trim()[0] ?? '?').toUpperCase()
+}
+
+/** Fecha local de hoy como AAAA-MM-DD. */
+export function localToday(now = new Date()): string {
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${m}-${d}`
+}
+
+/** "22 dic" (o "22 dic 2027" si no es el año actual). */
+export function fmtDate(isoDay: string, now = new Date()): string {
+  const [y = 0, m = 1, d = 1] = isoDay.split('-').map(Number)
+  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
+  if (y !== now.getFullYear()) opts.year = 'numeric'
+  return new Date(y, m - 1, d).toLocaleDateString('es', opts)
+}
+
+export function fmtDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export type DueState = 'overdue' | 'today' | ''
+
+export function dueState(task: Pick<Task, 'due_date' | 'is_done'>, today = localToday()): DueState {
+  if (task.is_done || !task.due_date) return ''
+  if (task.due_date < today) return 'overdue'
+  if (task.due_date === today) return 'today'
+  return ''
+}
+
+/** Estado al que pasa una tarea al marcarla como hecha o reabrirla. */
+export function statusForDone(statuses: Status[], done: boolean): Status | undefined {
+  return done
+    ? (statuses.find((s) => s.is_done) ?? statuses[statuses.length - 1])
+    : (statuses.find((s) => !s.is_done) ?? statuses[0])
+}
+
+export const POSITION_STEP = 1024
+
+/** Posición para colocar un elemento entre dos vecinos (orden fraccionario). */
+export function positionBetween(prev?: number, next?: number): number {
+  if (prev !== undefined && next !== undefined) return (prev + next) / 2
+  if (prev !== undefined) return prev + POSITION_STEP
+  if (next !== undefined) return next - POSITION_STEP
+  return POSITION_STEP
+}
+
+export function parseTags(text: string): string[] {
+  return text
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+}
