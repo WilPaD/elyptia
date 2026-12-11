@@ -91,6 +91,7 @@ button { cursor: pointer; }
 }
 .ws { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .ws-logo { width: 28px; height: 28px; flex: none; display: block; }
+:root[data-theme="dark"] .for-light, :root:not([data-theme="dark"]) .for-dark { display: none; }
 .ws-name { font-weight: 700; font-size: 15px; }
 .side-section {
   display: flex; align-items: center; justify-content: space-between;

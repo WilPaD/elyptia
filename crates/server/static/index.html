@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orbita</title>
   <script>document.documentElement.dataset.theme = localStorage.getItem('orbita.theme') || 'light';</script>
-  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="icon" type="image/svg+xml" href="/icon-light.svg" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/svg+xml" href="/icon-dark.svg" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <div id="app">
     <aside id="sidebar">
       <div class="ws">
-        <img class="ws-logo" src="/logo.svg" alt="" width="28" height="28">
+        <img class="ws-logo for-light" src="/icon-light.svg" alt="" width="28" height="28">
+        <img class="ws-logo for-dark" src="/icon-dark.svg" alt="" width="28" height="28">
         <span class="ws-name">Orbita</span>
       </div>
       <div class="side-section">
