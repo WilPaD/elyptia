@@ -89,8 +89,8 @@ button { cursor: pointer; }
   background: var(--sidebar); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
 }
-.ws { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
-.ws-logo { width: 28px; height: 28px; flex: none; display: block; }
+.ws { display: flex; align-items: center; gap: 8px; padding: 12px 16px 12px 12px; border-bottom: 1px solid var(--border); }
+.ws-logo { height: 30px; width: auto; flex: none; display: block; }
 :root[data-theme="dark"] .for-light, :root:not([data-theme="dark"]) .for-dark { display: none; }
 .ws-name { font-weight: 700; font-size: 15px; }
 .side-section {

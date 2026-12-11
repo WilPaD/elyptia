@@ -11,17 +11,18 @@ use serde_json::json;
 const INDEX_HTML: &str = include_str!("../static/index.html");
 const APP_JS: &str = include_str!("../static/app.js");
 const STYLES_CSS: &str = include_str!("../static/styles.css");
-const ICON_DARK_SVG: &str = include_str!("../../../assets/icon-dark.svg");
-const ICON_LIGHT_SVG: &str = include_str!("../../../assets/icon-light.svg");
+// Logo sin fondo (transparente) para la interfaz y el favicon.
+const MARK_DARK_SVG: &str = include_str!("../../../assets/mark-icon-dark.svg");
+const MARK_LIGHT_SVG: &str = include_str!("../../../assets/mark-icon-light.svg");
 
 pub fn router(db: Db) -> Router {
     Router::new()
         .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
         .route("/app.js", get(|| asset("text/javascript; charset=utf-8", APP_JS)))
         .route("/styles.css", get(|| asset("text/css; charset=utf-8", STYLES_CSS)))
-        .route("/icon-dark.svg", get(|| asset("image/svg+xml", ICON_DARK_SVG)))
-        .route("/icon-light.svg", get(|| asset("image/svg+xml", ICON_LIGHT_SVG)))
-        .route("/favicon.ico", get(|| asset("image/svg+xml", ICON_DARK_SVG)))
+        .route("/mark-dark.svg", get(|| asset("image/svg+xml", MARK_DARK_SVG)))
+        .route("/mark-light.svg", get(|| asset("image/svg+xml", MARK_LIGHT_SVG)))
+        .route("/favicon.ico", get(|| asset("image/svg+xml", MARK_DARK_SVG)))
         .route("/api/rev", get(revision))
         .route("/api/tree", get(tree))
         .route("/api/spaces", post(create_space))
