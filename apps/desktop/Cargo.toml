@@ -1,0 +1,15 @@
+[package]
+name = "orbita-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+orbita-core.workspace = true
+orbita-server.workspace = true
+anyhow.workspace = true
+tauri = { version = "2", features = [] }
+tokio.workspace = true

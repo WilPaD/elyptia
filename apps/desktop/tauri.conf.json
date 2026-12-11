@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Orbita",
+  "version": "0.1.0",
+  "identifier": "app.orbita.desktop",
+  "build": {
+    "frontendDist": "../../crates/server/static"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage"],
+    "category": "Productivity",
+    "shortDescription": "Gestor de tareas personal",
+    "icon": ["icons/icon.png"]
+  }
+}
