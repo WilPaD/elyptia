@@ -11,12 +11,15 @@ use serde_json::json;
 const INDEX_HTML: &str = include_str!("../static/index.html");
 const APP_JS: &str = include_str!("../static/app.js");
 const STYLES_CSS: &str = include_str!("../static/styles.css");
+const LOGO_SVG: &str = include_str!("../../../assets/logo.svg");
 
 pub fn router(db: Db) -> Router {
     Router::new()
         .route("/", get(|| asset("text/html; charset=utf-8", INDEX_HTML)))
         .route("/app.js", get(|| asset("text/javascript; charset=utf-8", APP_JS)))
         .route("/styles.css", get(|| asset("text/css; charset=utf-8", STYLES_CSS)))
+        .route("/logo.svg", get(|| asset("image/svg+xml", LOGO_SVG)))
+        .route("/favicon.ico", get(|| asset("image/svg+xml", LOGO_SVG)))
         .route("/api/rev", get(revision))
         .route("/api/tree", get(tree))
         .route("/api/spaces", post(create_space))

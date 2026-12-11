@@ -90,10 +90,7 @@ button { cursor: pointer; }
   display: flex; flex-direction: column; min-height: 0;
 }
 .ws { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
-.ws-logo {
-  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
-  background: linear-gradient(135deg, var(--accent), #ec4899); color: #fff; font-weight: 800;
-}
+.ws-logo { width: 28px; height: 28px; flex: none; display: block; }
 .ws-name { font-weight: 700; font-size: 15px; }
 .side-section {
   display: flex; align-items: center; justify-content: space-between;
