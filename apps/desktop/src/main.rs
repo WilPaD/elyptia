@@ -9,19 +9,26 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            let key = orbita_core::auth::random_secret(32);
             let port = tauri::async_runtime::block_on(async {
                 let db = Db::open(&Db::default_path()).await?;
+                let state = orbita_server::AppState::new(
+                    db,
+                    orbita_server::Options { local_key: Some(key.clone()) },
+                )
+                .await?;
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
                 let port = listener.local_addr()?.port();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = orbita_server::serve(db, listener).await {
+                    if let Err(e) = orbita_server::serve(state, listener).await {
                         eprintln!("servidor de Orbita detenido: {e}");
                     }
                 });
                 Ok::<u16, anyhow::Error>(port)
             })?;
 
-            let url: tauri::Url = format!("http://127.0.0.1:{port}/").parse()?;
+            let url: tauri::Url =
+                format!("http://127.0.0.1:{port}/api/v1/auth/local?key={key}&next=/").parse()?;
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Orbita")
                 .inner_size(1280.0, 820.0)

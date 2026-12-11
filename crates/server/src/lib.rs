@@ -1,35 +1,115 @@
-//! API HTTP de Orbita + interfaz web incrustada en el binario.
+//! Servidor de Orbita: API HTTP (`/api/v1`), endpoint MCP (`/mcp`) e interfaz web incrustada.
+//!
+//! Autenticación:
+//! - **Cookie de sesión** (`orbita_session`, HttpOnly, SameSite=Lax) para la interfaz. Los cambios
+//!   hechos con cookie deben llevar `X-Requested-With: orbita` (protección CSRF: otro sitio no
+//!   puede añadir esa cabecera sin una petición CORS previa, que el servidor nunca concede).
+//! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
+//!   token queda firmado con su nombre ("vía Claude Code").
 
-use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use orbita_core::*;
 use rust_embed::RustEmbed;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
 /// Prefijo de la API. Los cambios incompatibles irán a `/api/v2`.
 pub const API_PREFIX: &str = "/api/v1";
+pub const SESSION_COOKIE: &str = "orbita_session";
+pub const CSRF_HEADER: &str = "x-requested-with";
+pub const CSRF_VALUE: &str = "orbita";
+const SESSION_MAX_AGE: i64 = 30 * 24 * 3600;
 
 /// Interfaz compilada (`web/dist`), copiada a OUT_DIR por `build.rs`.
 #[derive(RustEmbed)]
 #[folder = "$OUT_DIR/web"]
 struct Web;
 
-pub fn router(db: Db) -> Router {
-    Router::new()
-        .nest(API_PREFIX, api_v1())
-        .fallback(web)
-        .with_state(db)
+// ---------- Estado ----------
+
+#[derive(Default)]
+pub struct Options {
+    /// Modo "en este equipo" (app de escritorio): una clave aleatoria permite entrar sin contraseña
+    /// mediante `/api/v1/auth/local?key=…`.
+    pub local_key: Option<String>,
 }
 
-fn api_v1() -> Router<Db> {
+#[derive(Clone)]
+pub struct AppState {
+    pub db: Db,
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    setup_code: Mutex<Option<String>>,
+    local_key: Option<String>,
+}
+
+impl AppState {
+    pub async fn new(db: Db, opts: Options) -> Result<Self> {
+        let setup_code = (db.user_count().await? == 0).then(auth::setup_code);
+        Ok(AppState {
+            db,
+            inner: Arc::new(Inner {
+                setup_code: Mutex::new(setup_code),
+                local_key: opts.local_key,
+            }),
+        })
+    }
+
+    /// Código para crear la primera cuenta (solo mientras no hay usuarios).
+    pub fn setup_code(&self) -> Option<String> {
+        self.inner.setup_code.lock().unwrap().clone()
+    }
+
+    fn is_local(&self) -> bool {
+        self.inner.local_key.is_some()
+    }
+}
+
+pub fn router(state: AppState) -> Router {
     Router::new()
+        .nest(API_PREFIX, api_v1())
+        .route("/mcp", post(mcp).get(mcp_get).delete(mcp_get))
+        .fallback(web)
+        .with_state(state)
+}
+
+/// Sirve la API y la interfaz en el listener dado.
+pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> std::io::Result<()> {
+    axum::serve(listener, router(state)).await
+}
+
+fn api_v1() -> Router<AppState> {
+    Router::new()
+        // Públicas
+        .route("/health", get(health))
+        .route("/auth/status", get(auth_status))
+        .route("/auth/setup", post(auth_setup))
+        .route("/auth/login", post(auth_login))
+        .route("/auth/logout", post(auth_logout))
+        .route("/auth/local", get(auth_local))
+        // Cuenta
+        .route("/auth/me", get(me).patch(update_me))
+        .route("/auth/password", post(change_password))
+        .route("/auth/sessions", get(list_sessions))
+        .route("/auth/sessions/others", delete(logout_others))
+        .route("/auth/sessions/{id}", delete(delete_session))
+        .route("/tokens", get(list_tokens).post(create_token))
+        .route("/tokens/{id}", delete(revoke_token))
+        .route("/backup", get(backup))
+        // Datos
         .route("/rev", get(revision))
         .route("/tree", get(tree))
         .route("/spaces", post(create_space))
-        .route("/spaces/{id}", patch(update_space).delete(delete_space))
+        .route("/spaces/{id}", get(get_space).patch(update_space).delete(delete_space))
         .route("/lists", post(create_list))
         .route("/lists/{id}", get(get_list).patch(update_list).delete(delete_list))
         .route("/lists/{id}/statuses", get(list_statuses).post(create_status))
@@ -41,14 +121,378 @@ fn api_v1() -> Router<Db> {
         .fallback(api_not_found)
 }
 
-/// Sirve la API y la interfaz en el listener dado.
-pub async fn serve(db: Db, listener: tokio::net::TcpListener) -> std::io::Result<()> {
-    axum::serve(listener, router(db)).await
+// ---------- Errores ----------
+
+pub struct ApiError(Error);
+
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        ApiError(e)
+    }
 }
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match &self.0 {
+            Error::NotFound(_) => StatusCode::NOT_FOUND,
+            Error::Invalid(_) => StatusCode::BAD_REQUEST,
+            Error::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Error::Forbidden(_) => StatusCode::FORBIDDEN,
+            Error::TooManyAttempts(_) => StatusCode::TOO_MANY_REQUESTS,
+            _ => {
+                tracing::error!("{}", self.0);
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        (status, Json(json!({ "error": self.0.to_string() }))).into_response()
+    }
+}
+
+type ApiResult<T> = Result<Json<T>, ApiError>;
+type Empty = Result<StatusCode, ApiError>;
 
 async fn api_not_found() -> Response {
     (StatusCode::NOT_FOUND, Json(json!({ "error": "ruta de la API no encontrada" }))).into_response()
 }
+
+// ---------- Autenticación ----------
+
+/// Usuario autenticado de la petición.
+pub struct Auth {
+    pub user: User,
+    pub actor: Actor,
+    /// Id interno de la sesión, si entró con cookie.
+    pub session_id: Option<String>,
+}
+
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+}
+
+impl FromRequestParts<AppState> for Auth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        if let Some(token) = bearer(&parts.headers) {
+            let (user, name) = state
+                .db
+                .token_user(token)
+                .await?
+                .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
+            return Ok(Auth {
+                actor: Actor::via(user.id, name),
+                user,
+                session_id: None,
+            });
+        }
+        if let Some(secret) = cookie_value(&parts.headers, SESSION_COOKIE) {
+            if let Some((user, session_id)) = state.db.session_user(secret).await? {
+                let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+                let csrf_ok = parts
+                    .headers
+                    .get(CSRF_HEADER)
+                    .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(CSRF_VALUE.as_bytes()));
+                if !safe && !csrf_ok {
+                    return Err(Error::Forbidden(format!(
+                        "falta la cabecera {CSRF_HEADER}: {CSRF_VALUE}"
+                    ))
+                    .into());
+                }
+                return Ok(Auth {
+                    actor: Actor::user(user.id),
+                    user,
+                    session_id: Some(session_id),
+                });
+            }
+        }
+        Err(Error::Unauthorized("inicia sesión para continuar".into()).into())
+    }
+}
+
+/// HTTPS directo o detrás de un proxy que lo indica: la cookie se marca `Secure`.
+fn is_https(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+}
+
+fn session_cookie(secret: &str, headers: &HeaderMap) -> HeaderValue {
+    let secure = if is_https(headers) { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}={secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_MAX_AGE}{secure}"
+    ))
+    .expect("cookie válida")
+}
+
+fn clear_cookie() -> HeaderValue {
+    HeaderValue::from_static("orbita_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+}
+
+fn user_agent(headers: &HeaderMap) -> String {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string()
+}
+
+async fn start_session(state: &AppState, user: &User, headers: &HeaderMap) -> Result<HeaderValue> {
+    let secret = state.db.create_session(user.id, &user_agent(headers)).await?;
+    Ok(session_cookie(&secret, headers))
+}
+
+// ---------- Handlers: autenticación ----------
+
+async fn health() -> Json<Value> {
+    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn auth_status(State(st): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    let needs_setup = st.db.user_count().await? == 0;
+    let user = match cookie_value(&headers, SESSION_COOKIE) {
+        Some(secret) => st.db.session_user(secret).await?.map(|(u, _)| u),
+        None => None,
+    };
+    Ok(Json(json!({ "needs_setup": needs_setup, "local": st.is_local(), "user": user })))
+}
+
+#[derive(Deserialize)]
+struct SetupBody {
+    code: String,
+    username: String,
+    name: String,
+    password: String,
+}
+
+async fn auth_setup(State(st): State<AppState>, headers: HeaderMap, Json(b): Json<SetupBody>) -> Result<Response, ApiError> {
+    let expected = st.setup_code();
+    let given = b.code.trim().to_uppercase();
+    match expected {
+        None => return Err(Error::Forbidden("el servidor ya tiene una cuenta".into()).into()),
+        Some(code) if code != given => {
+            return Err(Error::Unauthorized(
+                "código de configuración incorrecto (está en el registro del servidor)".into(),
+            )
+            .into())
+        }
+        Some(_) => {}
+    }
+    let user = st
+        .db
+        .create_user(NewUser { username: b.username, name: b.name, password: b.password })
+        .await?;
+    *st.inner.setup_code.lock().unwrap() = None;
+    let cookie = start_session(&st, &user, &headers).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    username: String,
+    password: String,
+}
+
+async fn auth_login(State(st): State<AppState>, headers: HeaderMap, Json(b): Json<LoginBody>) -> Result<Response, ApiError> {
+    let user = st.db.verify_login(&b.username, &b.password).await?;
+    let cookie = start_session(&st, &user, &headers).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+async fn auth_logout(State(st): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    if let Some(secret) = cookie_value(&headers, SESSION_COOKIE) {
+        st.db.delete_session_by_secret(secret).await?;
+    }
+    Ok(([(header::SET_COOKIE, clear_cookie())], StatusCode::NO_CONTENT).into_response())
+}
+
+#[derive(Deserialize)]
+struct LocalQuery {
+    key: String,
+    next: Option<String>,
+}
+
+/// Entrada sin contraseña para la app de escritorio en modo "en este equipo".
+async fn auth_local(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<LocalQuery>) -> Result<Response, ApiError> {
+    let valid = st
+        .inner
+        .local_key
+        .as_deref()
+        .is_some_and(|k| constant_time_eq(k.as_bytes(), q.key.as_bytes()));
+    if !valid {
+        return Err(Error::Unauthorized("clave local no válida".into()).into());
+    }
+    let system = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "yo".into());
+    let user = st.db.ensure_local_user(&system).await?;
+    *st.inner.setup_code.lock().unwrap() = None;
+    // Solo rutas relativas de este mismo sitio.
+    let next = q
+        .next
+        .filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.contains('\\'))
+        .unwrap_or_else(|| "/".into());
+    // Si ya hay una sesión válida, se reutiliza.
+    if let Some(secret) = cookie_value(&headers, SESSION_COOKIE) {
+        if st.db.session_user(secret).await?.is_some_and(|(u, _)| u.id == user.id) {
+            return Ok(Redirect::to(&next).into_response());
+        }
+    }
+    let cookie = start_session(&st, &user, &headers).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&next)).into_response())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+async fn me(auth: Auth) -> Json<User> {
+    Json(auth.user)
+}
+
+#[derive(Deserialize)]
+struct MeBody {
+    name: String,
+}
+
+async fn update_me(State(st): State<AppState>, auth: Auth, Json(b): Json<MeBody>) -> ApiResult<User> {
+    Ok(Json(st.db.update_user_name(auth.user.id, &b.name).await?))
+}
+
+#[derive(Deserialize)]
+struct PasswordBody {
+    current: String,
+    new: String,
+}
+
+async fn change_password(State(st): State<AppState>, auth: Auth, Json(b): Json<PasswordBody>) -> Empty {
+    if !st.db.check_password(auth.user.id, &b.current).await? {
+        return Err(Error::Invalid("la contraseña actual no es correcta".into()).into());
+    }
+    st.db
+        .set_password(auth.user.id, &b.new, auth.session_id.as_deref())
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_sessions(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<SessionInfo>> {
+    Ok(Json(
+        st.db
+            .list_sessions(auth.user.id, auth.session_id.as_deref())
+            .await?,
+    ))
+}
+
+async fn delete_session(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> Empty {
+    st.db.delete_session(auth.user.id, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn logout_others(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
+    let keep = auth.session_id.unwrap_or_default();
+    let n = st.db.delete_other_sessions(auth.user.id, &keep).await?;
+    Ok(Json(json!({ "closed": n })))
+}
+
+async fn list_tokens(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<TokenInfo>> {
+    Ok(Json(st.db.list_tokens(auth.user.id).await?))
+}
+
+#[derive(Deserialize)]
+struct TokenBody {
+    name: String,
+}
+
+async fn create_token(State(st): State<AppState>, auth: Auth, Json(b): Json<TokenBody>) -> ApiResult<CreatedToken> {
+    Ok(Json(st.db.create_token(auth.user.id, &b.name).await?))
+}
+
+async fn revoke_token(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.revoke_token(auth.user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Copia de seguridad de toda la base de datos (solo el administrador del servidor).
+async fn backup(State(st): State<AppState>, auth: Auth) -> Result<Response, ApiError> {
+    if !auth.user.is_admin {
+        return Err(Error::Forbidden("solo el administrador del servidor puede descargar copias".into()).into());
+    }
+    let dir = std::env::temp_dir().join(format!("orbita-backup-{}", auth::random_secret(8)));
+    std::fs::create_dir_all(&dir).map_err(Error::from)?;
+    let file = dir.join("orbita.db");
+    let result = async {
+        st.db.backup_to(&file).await?;
+        Ok::<_, Error>(tokio::fs::read(&file).await?)
+    }
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    let bytes = result?;
+    let name = format!("orbita-{}.db", chrono_stamp());
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/vnd.sqlite3".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+fn chrono_stamp() -> String {
+    chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string()
+}
+
+// ---------- MCP por HTTP ----------
+
+/// `POST /mcp`: MCP Streamable HTTP sin sesiones. Requiere un token Bearer.
+async fn mcp(State(st): State<AppState>, headers: HeaderMap, body: String) -> Result<Response, ApiError> {
+    let token = bearer(&headers).ok_or_else(|| {
+        Error::Unauthorized("el endpoint MCP necesita 'Authorization: Bearer <token>'".into())
+    })?;
+    let (user, name) = st
+        .db
+        .token_user(token)
+        .await?
+        .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
+    let who = Actor::via(user.id, name);
+
+    let reply = match serde_json::from_str::<Value>(&body) {
+        Ok(payload) => orbita_mcp::handle_payload(&st.db, &who, payload).await,
+        Err(e) => Some(orbita_mcp::parse_error(e)),
+    };
+    Ok(match reply {
+        Some(v) => Json(v).into_response(),
+        // Solo notificaciones o respuestas: 202 sin cuerpo.
+        None => StatusCode::ACCEPTED.into_response(),
+    })
+}
+
+/// Sin sesiones ni flujo de eventos del servidor.
+async fn mcp_get() -> Response {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST")],
+        Json(json!({ "error": "usa POST" })),
+    )
+        .into_response()
+}
+
+// ---------- Interfaz ----------
 
 /// Archivos de la interfaz. Las rutas sin archivo (p. ej. `/l/3/board`) reciben `index.html`,
 /// porque las resuelve el router del frontend.
@@ -90,143 +534,136 @@ async fn web(uri: Uri) -> Response {
     }
 }
 
-// ---------- Errores ----------
+// ---------- Handlers: datos ----------
 
-pub struct ApiError(Error);
-
-impl From<Error> for ApiError {
-    fn from(e: Error) -> Self {
-        ApiError(e)
-    }
+async fn revision(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {
+    Ok(Json(json!({ "rev": st.db.revision().await? })))
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let status = match &self.0 {
-            Error::NotFound(_) => StatusCode::NOT_FOUND,
-            Error::Invalid(_) => StatusCode::BAD_REQUEST,
-            _ => {
-                tracing::error!("{}", self.0);
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-        };
-        (status, Json(json!({ "error": self.0.to_string() }))).into_response()
-    }
+async fn tree(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<SpaceTree>> {
+    Ok(Json(st.db.tree(&auth.actor).await?))
 }
 
-type ApiResult<T> = Result<Json<T>, ApiError>;
-type Empty = Result<StatusCode, ApiError>;
-
-// ---------- Handlers ----------
-
-async fn revision(State(db): State<Db>) -> ApiResult<serde_json::Value> {
-    Ok(Json(json!({ "rev": db.revision().await? })))
+async fn create_space(State(st): State<AppState>, auth: Auth, Json(b): Json<NewSpace>) -> ApiResult<Space> {
+    Ok(Json(st.db.create_space(&auth.actor, b).await?))
 }
 
-async fn tree(State(db): State<Db>) -> ApiResult<Vec<SpaceTree>> {
-    Ok(Json(db.tree().await?))
-}
-
-async fn create_space(State(db): State<Db>, Json(b): Json<NewSpace>) -> ApiResult<Space> {
-    Ok(Json(db.create_space(b).await?))
+async fn get_space(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Space> {
+    Ok(Json(st.db.get_space(&auth.actor, id).await?))
 }
 
 async fn update_space(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<SpacePatch>,
 ) -> ApiResult<Space> {
-    Ok(Json(db.update_space(id, b).await?))
+    Ok(Json(st.db.update_space(&auth.actor, id, b).await?))
 }
 
-async fn delete_space(State(db): State<Db>, Path(id): Path<i64>) -> Empty {
-    db.delete_space(id).await?;
+async fn delete_space(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_space(&auth.actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn create_list(State(db): State<Db>, Json(b): Json<NewList>) -> ApiResult<ListTree> {
-    Ok(Json(db.create_list(b).await?))
+async fn create_list(State(st): State<AppState>, auth: Auth, Json(b): Json<NewList>) -> ApiResult<ListTree> {
+    Ok(Json(st.db.create_list(&auth.actor, b).await?))
 }
 
-async fn get_list(State(db): State<Db>, Path(id): Path<i64>) -> ApiResult<List> {
-    Ok(Json(db.get_list(id).await?))
+async fn get_list(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<List> {
+    Ok(Json(st.db.get_list(&auth.actor, id).await?))
 }
 
 async fn update_list(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<ListPatch>,
 ) -> ApiResult<List> {
-    Ok(Json(db.update_list(id, b).await?))
+    Ok(Json(st.db.update_list(&auth.actor, id, b).await?))
 }
 
-async fn delete_list(State(db): State<Db>, Path(id): Path<i64>) -> Empty {
-    db.delete_list(id).await?;
+async fn delete_list(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_list(&auth.actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_statuses(State(db): State<Db>, Path(id): Path<i64>) -> ApiResult<Vec<Status>> {
-    Ok(Json(db.statuses(id).await?))
+async fn list_statuses(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Status>> {
+    Ok(Json(st.db.statuses(&auth.actor, id).await?))
 }
 
 async fn create_status(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<NewStatus>,
 ) -> ApiResult<Status> {
-    Ok(Json(db.create_status(id, b).await?))
+    Ok(Json(st.db.create_status(&auth.actor, id, b).await?))
 }
 
 async fn update_status(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<StatusPatch>,
 ) -> ApiResult<Status> {
-    Ok(Json(db.update_status(id, b).await?))
+    Ok(Json(st.db.update_status(&auth.actor, id, b).await?))
 }
 
-async fn delete_status(State(db): State<Db>, Path(id): Path<i64>) -> Empty {
-    db.delete_status(id).await?;
+async fn delete_status(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_status(&auth.actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_tasks(State(db): State<Db>, Query(f): Query<TaskFilter>) -> ApiResult<Vec<Task>> {
-    Ok(Json(db.list_tasks(f).await?))
+async fn list_tasks(State(st): State<AppState>, auth: Auth, Query(f): Query<TaskFilter>) -> ApiResult<Vec<Task>> {
+    Ok(Json(st.db.list_tasks(&auth.actor, f).await?))
 }
 
-async fn create_task(State(db): State<Db>, Json(b): Json<NewTask>) -> ApiResult<Task> {
-    Ok(Json(db.create_task(b).await?))
+async fn create_task(State(st): State<AppState>, auth: Auth, Json(b): Json<NewTask>) -> ApiResult<Task> {
+    Ok(Json(st.db.create_task(&auth.actor, b).await?))
 }
 
-async fn task_detail(State(db): State<Db>, Path(id): Path<i64>) -> ApiResult<TaskDetail> {
-    Ok(Json(db.task_detail(id).await?))
+async fn task_detail(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<TaskDetail> {
+    Ok(Json(st.db.task_detail(&auth.actor, id).await?))
 }
 
 async fn update_task(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<TaskPatch>,
 ) -> ApiResult<Task> {
-    Ok(Json(db.update_task(id, b).await?))
+    Ok(Json(st.db.update_task(&auth.actor, id, b).await?))
 }
 
-async fn complete_task(State(db): State<Db>, Path(id): Path<i64>) -> ApiResult<Task> {
-    Ok(Json(db.complete_task(id).await?))
+async fn complete_task(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Task> {
+    Ok(Json(st.db.complete_task(&auth.actor, id).await?))
 }
 
-async fn delete_task(State(db): State<Db>, Path(id): Path<i64>) -> Empty {
-    db.delete_task(id).await?;
+async fn delete_task(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_task(&auth.actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_comments(State(db): State<Db>, Path(id): Path<i64>) -> ApiResult<Vec<Comment>> {
-    Ok(Json(db.comments(id).await?))
+async fn list_comments(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Comment>> {
+    Ok(Json(st.db.comments(&auth.actor, id).await?))
 }
 
 async fn add_comment(
-    State(db): State<Db>,
+    State(st): State<AppState>,
+    auth: Auth,
     Path(id): Path<i64>,
     Json(b): Json<NewComment>,
 ) -> ApiResult<Comment> {
-    Ok(Json(db.add_comment(id, b).await?))
+    Ok(Json(st.db.add_comment(&auth.actor, id, b).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sello_de_fecha() {
+        let s = super::chrono_stamp();
+        assert_eq!(s.len(), 15);
+        assert!(s.starts_with("20"));
+    }
 }

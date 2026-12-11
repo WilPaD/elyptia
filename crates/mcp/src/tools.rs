@@ -103,8 +103,7 @@ pub fn definitions() -> Vec<Value> {
             "Añade un comentario a una tarea (notas de progreso, decisiones, resultados).",
             json!({
                 "task_id": { "type": "integer" },
-                "body": { "type": "string" },
-                "author": { "type": "string", "description": "Nombre del agente; por defecto 'agente'" }
+                "body": { "type": "string", "description": "Markdown permitido. Se firma con tu usuario y el nombre de tu token" }
             }),
             &["task_id", "body"],
         ),
@@ -123,7 +122,7 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
     })
 }
 
-pub async fn call(db: &Db, params: &Value) -> Value {
+pub async fn call(db: &Db, who: &Actor, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let empty = Map::new();
     let args = params
@@ -131,7 +130,7 @@ pub async fn call(db: &Db, params: &Value) -> Value {
         .and_then(Value::as_object)
         .unwrap_or(&empty);
 
-    let result = dispatch(db, name, args).await;
+    let result = dispatch(db, who, name, args).await;
     let (text, is_error) = match result {
         Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
         Err(e) => (e, true),
@@ -142,12 +141,33 @@ pub async fn call(db: &Db, params: &Value) -> Value {
     })
 }
 
-async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
+async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> ToolResult {
     match name {
-        "list_spaces" => to_value(db.tree().await),
+        "list_spaces" => {
+            let tree = db.tree(who).await.map_err(err)?;
+            let spaces: Vec<Value> = tree
+                .iter()
+                .map(|s| {
+                    json!({
+                        "id": s.space.id,
+                        "name": s.space.name,
+                        "role": s.role,
+                        "agent_instructions": s.space.agent_instructions,
+                        "lists": s.lists.iter().map(|l| json!({
+                            "id": l.list.id,
+                            "name": l.list.name,
+                            "statuses": l.statuses.iter().map(|st| json!({
+                                "id": st.id, "name": st.name, "done": st.is_done
+                            })).collect::<Vec<_>>(),
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "spaces": spaces }))
+        }
 
         "create_space" => to_value(
-            db.create_space(NewSpace {
+            db.create_space(who, NewSpace {
                 name: req_str(a, "name")?,
                 color: opt_str(a, "color")?,
             })
@@ -155,7 +175,7 @@ async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
         ),
 
         "create_list" => to_value(
-            db.create_list(NewList {
+            db.create_list(who, NewList {
                 space_id: req_i64(a, "space_id")?,
                 name: req_str(a, "name")?,
             })
@@ -174,7 +194,7 @@ async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
                 limit: Some(opt_i64(a, "limit")?.unwrap_or(100)),
                 ..Default::default()
             };
-            let mut tasks = db.list_tasks(filter).await.map_err(err)?;
+            let mut tasks = db.list_tasks(who, filter).await.map_err(err)?;
             if let Some(status) = status {
                 let s = status.trim().to_lowercase();
                 tasks.retain(|t| t.status_name.to_lowercase() == s);
@@ -201,22 +221,22 @@ async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
             Ok(json!({ "count": compact.len(), "tasks": compact }))
         }
 
-        "get_task" => to_value(db.task_detail(req_i64(a, "id")?).await),
+        "get_task" => to_value(db.task_detail(who, req_i64(a, "id")?).await),
 
         "create_task" => {
             let parent_id = opt_i64(a, "parent_id")?;
             let mut list_id = opt_i64(a, "list_id")?;
             if list_id.is_none() {
                 if let Some(p) = parent_id {
-                    list_id = Some(db.get_task(p).await.map_err(err)?.list_id);
+                    list_id = Some(db.get_task(who, p).await.map_err(err)?.list_id);
                 }
             }
             let status_id = match (opt_str(a, "status")?, list_id) {
-                (Some(s), Some(l)) => Some(status_by_name(db, l, &s).await?),
+                (Some(s), Some(l)) => Some(status_by_name(db, who, l, &s).await?),
                 _ => None,
             };
             to_value(
-                db.create_task(NewTask {
+                db.create_task(who, NewTask {
                     list_id,
                     parent_id,
                     title: req_str(a, "title")?,
@@ -237,9 +257,9 @@ async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
                 Some(s) => {
                     let target_list = match list_id {
                         Some(l) => l,
-                        None => db.get_task(id).await.map_err(err)?.list_id,
+                        None => db.get_task(who, id).await.map_err(err)?.list_id,
                     };
-                    Some(status_by_name(db, target_list, &s).await?)
+                    Some(status_by_name(db, who, target_list, &s).await?)
                 }
                 None => None,
             };
@@ -254,22 +274,21 @@ async fn dispatch(db: &Db, name: &str, a: &Map<String, Value>) -> ToolResult {
                 list_id,
                 parent_id: nullable_i64(a, "parent_id")?,
             };
-            to_value(db.update_task(id, patch).await)
+            to_value(db.update_task(who, id, patch).await)
         }
 
-        "complete_task" => to_value(db.complete_task(req_i64(a, "id")?).await),
+        "complete_task" => to_value(db.complete_task(who, req_i64(a, "id")?).await),
 
         "delete_task" => {
             let id = req_i64(a, "id")?;
-            db.delete_task(id).await.map_err(err)?;
+            db.delete_task(who, id).await.map_err(err)?;
             Ok(json!({ "deleted": id }))
         }
 
         "add_comment" => to_value(
-            db.add_comment(
+            db.add_comment(who, 
                 req_i64(a, "task_id")?,
                 NewComment {
-                    author: Some(opt_str(a, "author")?.unwrap_or_else(|| "agente".into())),
                     body: req_str(a, "body")?,
                 },
             )
@@ -291,12 +310,12 @@ fn to_value<T: serde::Serialize>(r: orbita_core::Result<T>) -> ToolResult {
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
 }
 
-async fn status_by_name(db: &Db, list_id: i64, name: &str) -> Result<i64, String> {
-    if let Some(s) = db.find_status(list_id, name).await.map_err(err)? {
+async fn status_by_name(db: &Db, who: &Actor, list_id: i64, name: &str) -> Result<i64, String> {
+    if let Some(s) = db.find_status(who, list_id, name).await.map_err(err)? {
         return Ok(s.id);
     }
     let available: Vec<String> = db
-        .statuses(list_id)
+        .statuses(who, list_id)
         .await
         .map_err(err)?
         .into_iter()

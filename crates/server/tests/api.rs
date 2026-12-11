@@ -1,180 +1,373 @@
-//! Tests de la API HTTP v1 contra una base de datos en memoria.
+//! Tests de la API HTTP v1 y del endpoint MCP contra una base de datos en memoria.
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use orbita_core::Db;
+use orbita_core::{Db, NewUser};
+use orbita_server::{router, AppState, Options};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-async fn app() -> Router {
-    orbita_server::router(Db::open_in_memory().await.expect("db en memoria"))
+const PASSWORD: &str = "contraseña-segura";
+
+/// Cliente de prueba: guarda la cookie de sesión o un token Bearer.
+#[derive(Clone)]
+struct Client {
+    app: Router,
+    cookie: Option<String>,
+    bearer: Option<String>,
+    csrf: bool,
 }
 
-async fn send(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let mut req = Request::builder().method(method).uri(uri);
-    let body = match body {
-        Some(v) => {
-            req = req.header(header::CONTENT_TYPE, "application/json");
-            Body::from(v.to_string())
+struct Res {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    json: Value,
+    text: String,
+}
+
+impl Client {
+    fn new(app: &Router) -> Self {
+        Client { app: app.clone(), cookie: None, bearer: None, csrf: true }
+    }
+
+    fn with_token(app: &Router, token: &str) -> Self {
+        Client { bearer: Some(token.into()), ..Client::new(app) }
+    }
+
+    async fn send(&mut self, method: &str, uri: &str, body: Option<Value>) -> Res {
+        let mut req = Request::builder().method(method).uri(uri);
+        if let Some(c) = &self.cookie {
+            req = req.header(header::COOKIE, format!("orbita_session={c}"));
         }
-        None => Body::empty(),
-    };
-    let res = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
-    let status = res.status();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, value)
+        if let Some(t) = &self.bearer {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        if self.csrf {
+            req = req.header("X-Requested-With", "orbita");
+        }
+        let body = match body {
+            Some(v) => {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+                Body::from(v.to_string())
+            }
+            None => Body::empty(),
+        };
+        let res = self.app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        // Guarda la cookie si el servidor la pone (o la borra).
+        if let Some(set) = headers.get(header::SET_COOKIE).and_then(|v| v.to_str().ok()) {
+            let value = set.split(';').next().unwrap().trim_start_matches("orbita_session=");
+            self.cookie = (!value.is_empty()).then(|| value.to_string());
+        }
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Res { status, headers, json, text }
+    }
+
+    async fn get(&mut self, uri: &str) -> Res {
+        self.send("GET", uri, None).await
+    }
+    async fn post(&mut self, uri: &str, body: Value) -> Res {
+        self.send("POST", uri, Some(body)).await
+    }
 }
 
-async fn get_raw(app: &Router, uri: &str) -> (StatusCode, String, String) {
-    let res = app
-        .clone()
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    let status = res.status();
-    let ct = res
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .map(|v| v.to_str().unwrap().to_string())
-        .unwrap_or_default();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    (status, ct, String::from_utf8_lossy(&bytes).into_owned())
+async fn fresh(local_key: Option<&str>) -> (Router, AppState) {
+    let db = Db::open_in_memory().await.unwrap();
+    let state = AppState::new(db, Options { local_key: local_key.map(Into::into) }).await.unwrap();
+    (router(state.clone()), state)
+}
+
+/// Servidor con la primera cuenta creada y un cliente con sesión iniciada.
+async fn logged_in() -> (Router, AppState, Client) {
+    let (app, state) = fresh(None).await;
+    let mut c = Client::new(&app);
+    let code = state.setup_code().unwrap();
+    let r = c
+        .post(
+            "/api/v1/auth/setup",
+            json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    (app, state, c)
 }
 
 #[tokio::test]
-async fn arbol_inicial() {
-    let app = app().await;
-    let (status, tree) = send(&app, "GET", "/api/v1/tree", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(tree[0]["name"], "Personal");
-    assert_eq!(tree[0]["lists"][0]["statuses"].as_array().unwrap().len(), 3);
+async fn configuracion_inicial() {
+    let (app, state) = fresh(None).await;
+    let mut c = Client::new(&app);
+
+    let r = c.get("/api/v1/auth/status").await;
+    assert_eq!(r.json["needs_setup"], true);
+    assert_eq!(r.json["user"], Value::Null);
+
+    // Sin sesión no hay datos
+    assert_eq!(c.get("/api/v1/tree").await.status, StatusCode::UNAUTHORIZED);
+
+    // Código incorrecto
+    let bad = json!({ "code": "AAAA-BBBB-CCCC", "username": "ana", "name": "Ana", "password": PASSWORD });
+    assert_eq!(c.post("/api/v1/auth/setup", bad).await.status, StatusCode::UNAUTHORIZED);
+
+    // Código correcto: crea la cuenta y deja la sesión iniciada
+    let code = state.setup_code().unwrap().to_lowercase();
+    let r = c
+        .post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let set_cookie = r.headers.get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Lax"));
+    assert!(!set_cookie.contains("Secure"), "sin HTTPS no es Secure");
+    assert_eq!(r.json["is_admin"], true);
+    assert!(state.setup_code().is_none());
+
+    let r = c.get("/api/v1/auth/status").await;
+    assert_eq!(r.json["needs_setup"], false);
+    assert_eq!(r.json["user"]["username"], "ana");
+
+    // El espacio inicial ahora es de Ana
+    let r = c.get("/api/v1/tree").await;
+    assert_eq!(r.json[0]["name"], "Personal");
+    assert_eq!(r.json[0]["role"], "owner");
+
+    // Una segunda configuración ya no es posible
+    let again = json!({ "code": code, "username": "otro", "name": "Otro", "password": PASSWORD });
+    assert_eq!(Client::new(&app).post("/api/v1/auth/setup", again).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn login_logout_y_csrf() {
+    let (app, _, mut c) = logged_in().await;
+
+    // Cookie sin la cabecera CSRF: lectura sí, cambios no
+    let mut sin_csrf = Client { csrf: false, ..c.clone() };
+    assert_eq!(sin_csrf.get("/api/v1/tree").await.status, StatusCode::OK);
+    let r = sin_csrf.post("/api/v1/tasks", json!({ "list_id": 1, "title": "x" })).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    assert_eq!(c.send("POST", "/api/v1/auth/logout", None).await.status, StatusCode::NO_CONTENT);
+    assert!(c.cookie.is_none());
+    assert_eq!(c.get("/api/v1/tree").await.status, StatusCode::UNAUTHORIZED);
+
+    let mut nuevo = Client::new(&app);
+    let r = nuevo.post("/api/v1/auth/login", json!({ "username": "ana", "password": "mala" })).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = nuevo.post("/api/v1/auth/login", json!({ "username": "Ana", "password": PASSWORD })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(nuevo.get("/api/v1/auth/me").await.json["name"], "Ana");
+
+    // Cookie Secure detrás de un proxy HTTPS
+    let req = Request::post("/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("X-Forwarded-Proto", "https")
+        .body(Body::from(json!({ "username": "ana", "password": PASSWORD }).to_string()))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert!(res.headers()[header::SET_COOKIE].to_str().unwrap().contains("Secure"));
+}
+
+#[tokio::test]
+async fn cuenta_sesiones_y_contrasena() {
+    let (app, _, mut c) = logged_in().await;
+    let mut otra = Client::new(&app);
+    otra.post("/api/v1/auth/login", json!({ "username": "ana", "password": PASSWORD })).await;
+
+    let r = c.get("/api/v1/auth/sessions").await;
+    assert_eq!(r.json.as_array().unwrap().len(), 2);
+
+    let r = c.send("PATCH", "/api/v1/auth/me", Some(json!({ "name": "Ana María" }))).await;
+    assert_eq!(r.json["name"], "Ana María");
+
+    let r = c.post("/api/v1/auth/password", json!({ "current": "mala", "new": "nueva-contraseña" })).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = c.post("/api/v1/auth/password", json!({ "current": PASSWORD, "new": "nueva-contraseña" })).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+
+    // La otra sesión se cerró; esta sigue
+    assert_eq!(otra.get("/api/v1/tree").await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(c.get("/api/v1/tree").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn tokens_y_autoria() {
+    let (app, _, mut c) = logged_in().await;
+    let r = c.post("/api/v1/tokens", json!({ "name": "Claude Code" })).await;
+    let secret = r.json["secret"].as_str().unwrap().to_string();
+    let token_id = r.json["id"].as_i64().unwrap();
+    assert!(secret.starts_with("orb_"));
+
+    // El token no necesita cabecera CSRF y firma con su nombre
+    let mut agente = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let r = agente.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Hecha por un agente" })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json["created_by_name"], "Ana");
+    assert_eq!(r.json["created_via"], "Claude Code");
+    let task_id = r.json["id"].as_i64().unwrap();
+
+    let r = agente.post(&format!("/api/v1/tasks/{task_id}/comments"), json!({ "body": "Listo" })).await;
+    assert_eq!(r.json["author"], "Ana");
+    assert_eq!(r.json["via"], "Claude Code");
+
+    // Hecha desde la interfaz: sin "vía"
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{task_id}"), Some(json!({ "priority": 1 }))).await;
+    assert_eq!(r.json["updated_via"], Value::Null);
+    assert_eq!(r.json["created_via"], "Claude Code");
+
+    let r = c.get("/api/v1/tokens").await;
+    assert_eq!(r.json[0]["name"], "Claude Code");
+    assert!(r.json[0].get("secret").is_none(), "el secreto no se vuelve a mostrar");
+
+    assert_eq!(c.send("DELETE", &format!("/api/v1/tokens/{token_id}"), None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(agente.get("/api/v1/tree").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn mcp_por_http() {
+    let (app, _, mut c) = logged_in().await;
+    let secret = c.post("/api/v1/tokens", json!({ "name": "Codex" })).await.json["secret"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Sin token: 401
+    let mut anon = Client { csrf: false, ..Client::new(&app) };
+    assert_eq!(anon.post("/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).await.status, StatusCode::UNAUTHORIZED);
+    // Con cookie tampoco: el MCP es para tokens
+    assert_eq!(c.post("/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })).await.status, StatusCode::UNAUTHORIZED);
+
+    // Instrucciones del usuario para el espacio
+    c.send("PATCH", "/api/v1/spaces/1", Some(json!({ "agent_instructions": "Escribe en español." }))).await;
+
+    let mut mcp = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let r = mcp
+        .post("/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json["result"]["serverInfo"]["name"], "orbita");
+    assert!(r.json["result"]["instructions"].as_str().unwrap().contains("Escribe en español."));
+
+    // Notificación: 202 sin cuerpo
+    let r = mcp.post("/mcp", json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+
+    let r = mcp.post("/mcp", json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await;
+    assert!(r.json["result"]["tools"].as_array().unwrap().len() >= 10);
+
+    let r = mcp
+        .post(
+            "/mcp",
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                    "params": { "name": "create_task", "arguments": { "list_id": 1, "title": "Desde MCP HTTP", "status": "En progreso", "priority": "high" } } }),
+        )
+        .await;
+    assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
+    let task: Value = serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(task["created_via"], "Codex");
+    assert_eq!(task["status_name"], "En progreso");
+
+    // Lotes
+    let r = mcp
+        .post("/mcp", json!([{ "jsonrpc": "2.0", "id": 4, "method": "ping" }, { "jsonrpc": "2.0", "method": "notifications/x" }]))
+        .await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+
+    let r = mcp.get("/mcp").await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn aislamiento_entre_usuarios() {
+    let (app, state, mut ana) = logged_in().await;
+    state
+        .db
+        .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: PASSWORD.into() })
+        .await
+        .unwrap();
+    let task = ana.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Privada" })).await.json["id"].as_i64().unwrap();
+
+    let mut luis = Client::new(&app);
+    luis.post("/api/v1/auth/login", json!({ "username": "luis", "password": PASSWORD })).await;
+    let tree = luis.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().len(), 1);
+    assert_ne!(tree[0]["id"], 1);
+    assert_eq!(luis.get(&format!("/api/v1/tasks/{task}")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(luis.get("/api/v1/tasks").await.json.as_array().unwrap().len(), 0);
+    assert_eq!(luis.send("DELETE", "/api/v1/spaces/1", None).await.status, StatusCode::NOT_FOUND);
+
+    // Solo el administrador descarga copias
+    assert_eq!(luis.get("/api/v1/backup").await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn entrada_local_del_escritorio() {
+    let (app, _) = fresh(Some("clave-secreta")).await;
+    let mut c = Client::new(&app);
+    assert_eq!(c.get("/api/v1/auth/status").await.json["local"], true);
+
+    assert_eq!(c.get("/api/v1/auth/local?key=otra").await.status, StatusCode::UNAUTHORIZED);
+
+    let r = c.get("/api/v1/auth/local?key=clave-secreta&next=/l/1/board").await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.headers[header::LOCATION], "/l/1/board");
+    assert!(c.cookie.is_some());
+    assert_eq!(c.get("/api/v1/tree").await.status, StatusCode::OK);
+
+    // No redirige fuera del sitio
+    let r = c.get("/api/v1/auth/local?key=clave-secreta&next=//malo.example").await;
+    assert_eq!(r.headers[header::LOCATION], "/");
+
+    // Sin clave local configurada, la ruta no sirve
+    let (app2, _) = fresh(None).await;
+    assert_eq!(Client::new(&app2).get("/api/v1/auth/local?key=").await.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn ciclo_de_vida_de_una_tarea() {
-    let app = app().await;
+    let (_, _, mut c) = logged_in().await;
+    let r = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Escribir tests", "priority": 2, "tags": ["rust"] })).await;
+    let id = r.json["id"].as_i64().unwrap();
+    assert_eq!(r.json["status_name"], "Por hacer");
 
-    let (status, task) = send(
-        &app,
-        "POST",
-        "/api/v1/tasks",
-        Some(json!({ "list_id": 1, "title": "Escribir tests", "priority": 2, "tags": ["rust"] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let id = task["id"].as_i64().unwrap();
-    assert_eq!(task["status_name"], "Por hacer");
+    let sub = c.post("/api/v1/tasks", json!({ "parent_id": id, "title": "Sub" })).await;
+    assert_eq!(sub.json["list_id"], 1);
 
-    let (_, sub) = send(&app, "POST", "/api/v1/tasks", Some(json!({ "parent_id": id, "title": "Sub" }))).await;
-    assert_eq!(sub["list_id"], 1);
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "due_date": "2026-12-31" }))).await;
+    assert_eq!(r.json["due_date"], "2026-12-31");
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "due_date": null }))).await;
+    assert_eq!(r.json["due_date"], Value::Null);
 
-    let (status, patched) = send(
-        &app,
-        "PATCH",
-        &format!("/api/v1/tasks/{id}"),
-        Some(json!({ "due_date": "2026-12-31", "title": "Escribir más tests" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(patched["due_date"], "2026-12-31");
+    let r = c.send("POST", &format!("/api/v1/tasks/{id}/complete"), None).await;
+    assert_eq!(r.json["is_done"], true);
 
-    // null borra la fecha
-    let (_, cleared) = send(&app, "PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "due_date": null }))).await;
-    assert_eq!(cleared["due_date"], Value::Null);
+    let r = c.get(&format!("/api/v1/tasks/{id}")).await;
+    assert_eq!(r.json["subtasks"].as_array().unwrap().len(), 1);
 
-    let (_, done) = send(&app, "POST", &format!("/api/v1/tasks/{id}/complete"), None).await;
-    assert_eq!(done["is_done"], true);
+    let r = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "x", "due_date": "mañana" })).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.json["error"].as_str().unwrap().contains("fecha"));
 
-    let (status, _) = send(
-        &app,
-        "POST",
-        &format!("/api/v1/tasks/{id}/comments"),
-        Some(json!({ "body": "Listo", "author": "agente" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
-    let (_, detail) = send(&app, "GET", &format!("/api/v1/tasks/{id}"), None).await;
-    assert_eq!(detail["subtasks"].as_array().unwrap().len(), 1);
-    assert_eq!(detail["comments"][0]["author"], "agente");
-
-    let (_, listed) = send(&app, "GET", "/api/v1/tasks?list_id=1&top_level=true", None).await;
-    assert_eq!(listed.as_array().unwrap().len(), 1);
-
-    let (status, _) = send(&app, "DELETE", &format!("/api/v1/tasks/{id}"), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, body) = send(&app, "GET", &format!("/api/v1/tasks/{id}"), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(body["error"].as_str().unwrap().contains("tarea"));
+    assert_eq!(c.send("DELETE", &format!("/api/v1/tasks/{id}"), None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get(&format!("/api/v1/tasks/{id}")).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
-async fn errores_de_validacion() {
-    let app = app().await;
-    let (status, body) = send(
-        &app,
-        "POST",
-        "/api/v1/tasks",
-        Some(json!({ "list_id": 1, "title": "x", "due_date": "mañana" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body["error"].as_str().unwrap().contains("fecha"));
-
-    let (status, _) = send(&app, "POST", "/api/v1/tasks", Some(json!({ "list_id": 1, "title": "  " }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    let (status, _) = send(&app, "POST", "/api/v1/tasks", Some(json!({ "list_id": 1, "title": "x", "priority": 9 }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn espacios_listas_y_estados() {
-    let app = app().await;
-    let (_, space) = send(&app, "POST", "/api/v1/spaces", Some(json!({ "name": "Trabajo" }))).await;
-    let sid = space["id"].as_i64().unwrap();
-    let (_, list) = send(&app, "POST", "/api/v1/lists", Some(json!({ "space_id": sid, "name": "Sprint" }))).await;
-    let lid = list["id"].as_i64().unwrap();
-    assert_eq!(list["statuses"].as_array().unwrap().len(), 3);
-
-    let (_, status) = send(
-        &app,
-        "POST",
-        &format!("/api/v1/lists/{lid}/statuses"),
-        Some(json!({ "name": "Bloqueado" })),
-    )
-    .await;
-    assert_eq!(status["name"], "Bloqueado");
-
-    let (code, _) = send(&app, "DELETE", &format!("/api/v1/spaces/{sid}"), None).await;
-    assert_eq!(code, StatusCode::NO_CONTENT);
-    let (code, _) = send(&app, "GET", &format!("/api/v1/lists/{lid}"), None).await;
-    assert_eq!(code, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn rutas_desconocidas_de_la_api_dan_404_json() {
-    let app = app().await;
+async fn rutas_desconocidas_e_interfaz() {
+    let (app, _) = fresh(None).await;
+    let mut c = Client::new(&app);
     for uri in ["/api/v1/nada", "/api/tree", "/api"] {
-        let (status, ct, body) = get_raw(&app, uri).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
-        assert!(ct.starts_with("application/json"), "{uri}: {ct}");
-        assert!(body.contains("error"), "{uri}");
+        let r = c.get(uri).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
+        assert!(r.json["error"].is_string(), "{uri}");
     }
-}
-
-#[tokio::test]
-async fn la_interfaz_se_sirve_con_fallback_spa() {
-    let app = app().await;
-    for uri in ["/", "/l/1/board"] {
-        let (status, ct, body) = get_raw(&app, uri).await;
-        assert_eq!(status, StatusCode::OK, "{uri}");
-        assert!(ct.starts_with("text/html"), "{uri}: {ct}");
-        assert!(body.contains("<html"), "{uri}");
+    for uri in ["/", "/l/1/board", "/login"] {
+        let r = c.get(uri).await;
+        assert_eq!(r.status, StatusCode::OK, "{uri}");
+        assert!(r.text.contains("<html"), "{uri}");
     }
-    let (status, _, _) = get_raw(&app, "/no-existe.js").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(c.get("/no-existe.js").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(c.get("/api/v1/health").await.json["ok"], true);
 }

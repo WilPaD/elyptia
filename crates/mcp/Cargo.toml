@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "orbita-mcp"
+path = "src/main.rs"
+
 [dependencies]
 orbita-core.workspace = true
 anyhow.workspace = true

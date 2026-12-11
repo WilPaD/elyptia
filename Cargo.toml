@@ -12,9 +12,10 @@ license = "AGPL-3.0-or-later"
 [workspace.dependencies]
 orbita-core = { path = "crates/core" }
 orbita-server = { path = "crates/server" }
+orbita-mcp = { path = "crates/mcp" }
 anyhow = "1"
 axum = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
