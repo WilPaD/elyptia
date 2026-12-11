@@ -1,0 +1,8 @@
+.git
+target
+web/node_modules
+web/dist
+apps/desktop/gen
+*.db
+*.db-shm
+*.db-wal

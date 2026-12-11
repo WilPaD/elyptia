@@ -1,0 +1,34 @@
+# Orbita con HTTPS automático (Caddy + Let's Encrypt).
+#
+# 1. Copia este archivo como compose.yml y cambia orbita.example.org por tu dominio
+#    (su DNS debe apuntar a este servidor; abre los puertos 80 y 443).
+# 2. docker compose up -d
+# 3. docker compose logs orbita   → código de configuración para crear tu cuenta
+# 4. Abre https://orbita.example.org
+#
+# Sin dominio (solo en tu red): borra el servicio caddy y añade a orbita:
+#     ports: ["3000:3000"]
+
+services:
+  orbita:
+    image: orbita:latest
+    build: .
+    restart: unless-stopped
+    volumes:
+      - orbita-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from orbita.example.org --to orbita:3000
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - orbita
+
+volumes:
+  orbita-data:
+  caddy-data:

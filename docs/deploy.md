@@ -1,0 +1,101 @@
+# Desplegar Orbita en un servidor
+
+Orbita es **un contenedor y un archivo SQLite**. Necesitas Docker y, para usarlo fuera de tu red,
+un dominio que apunte al servidor (para HTTPS).
+
+## Con dominio y HTTPS (recomendado)
+
+```sh
+git clone <este repositorio> orbita && cd orbita
+cp compose.example.yml compose.yml
+# edita compose.yml: cambia orbita.example.org por tu dominio
+docker compose up -d --build
+docker compose logs orbita
+```
+
+En el registro aparece:
+
+```
+Sin cuentas todavía. Código de configuración: K7QM-2XPA-9FTR
+```
+
+Abre `https://tu-dominio`, escribe ese código y crea tu cuenta. El código cambia con cada arranque
+y deja de funcionar en cuanto existe una cuenta: quien llegue antes que tú a un servidor recién
+creado no puede reclamarlo sin acceso al registro.
+
+Caddy obtiene y renueva el certificado de Let's Encrypt automáticamente (abre los puertos 80 y 443).
+
+## Sin dominio (solo en tu red)
+
+```sh
+docker build -t orbita .
+docker run -d --name orbita --restart unless-stopped -p 3000:3000 -v orbita-data:/data orbita
+docker logs orbita
+```
+
+Abre `http://IP-del-servidor:3000`. Sin HTTPS, las contraseñas y tokens viajan sin cifrar: úsalo
+solo en una red de confianza (o detrás de una VPN como Tailscale o WireGuard).
+
+## Otro proxy (Nginx, Traefik…)
+
+Redirige todo el tráfico al puerto 3000 del contenedor y envía la cabecera
+`X-Forwarded-Proto: https`, para que la cookie de sesión se marque `Secure`. El endpoint MCP
+(`/mcp`) responde JSON normal, sin streaming: no necesita configuración especial.
+
+## Conectar agentes
+
+En la app: **Ajustes › Agentes › Crear token**. Te muestra el comando listo para Claude Code,
+OpenCode o Codex, con la dirección de tu servidor. Por ejemplo:
+
+```sh
+claude mcp add --transport http orbita https://tu-dominio/mcp \
+  --header "Authorization: Bearer orb_…"
+```
+
+## Administración (`docker exec`)
+
+```sh
+docker exec -it orbita orbita-server user list
+docker exec -it orbita orbita-server user add ana --name "Ana"   # pide la contraseña
+docker exec -it orbita orbita-server user passwd wilbert           # y cierra sus sesiones
+docker exec orbita orbita-server token add wilbert "Script de copias"
+docker exec orbita orbita-server token list
+docker exec orbita orbita-server token revoke 3
+```
+
+Con Docker Compose, cambia `docker exec orbita` por `docker compose exec orbita`.
+
+## Copias de seguridad
+
+- **Desde la app** (administrador): Ajustes › Copia de seguridad › Descargar copia.
+- **Programadas** (cron en el servidor):
+
+  ```sh
+  docker exec orbita orbita-server backup /data/backup-$(date +%F).db
+  docker cp orbita:/data/backup-$(date +%F).db /ruta/de/copias/
+  docker exec orbita rm /data/backup-$(date +%F).db
+  ```
+
+Las copias se hacen con `VACUUM INTO`: son consistentes aunque el servidor esté en uso.
+
+**Restaurar**: detén el contenedor, copia la copia de seguridad al volumen como `orbita.db`
+(borrando `orbita.db-wal` y `orbita.db-shm`) y vuelve a arrancarlo.
+
+## Actualizar
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Las migraciones de la base de datos se aplican solas al arrancar. Haz una copia antes de
+actualizar.
+
+## Variables de entorno
+
+| Variable | Por defecto (Docker) | |
+|---|---|---|
+| `ORBITA_HOST` | `0.0.0.0` | Dirección de escucha |
+| `ORBITA_PORT` | `3000` | Puerto |
+| `ORBITA_DB` | `/data/orbita.db` | Archivo de la base de datos |
+| `RUST_LOG` | `info` | Nivel del registro (`debug`, `warn`…) |
