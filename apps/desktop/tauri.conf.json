@@ -4,14 +4,15 @@
   "version": "0.1.0",
   "identifier": "app.orbita.desktop",
   "build": {
-    "frontendDist": "../../web/dist",
+    "frontendDist": "connect",
     "beforeBuildCommand": "pnpm -C ../../web build"
   },
   "app": {
     "windows": [],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,

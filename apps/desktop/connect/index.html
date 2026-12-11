@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbita</title>
+  <style>
+    :root {
+      --bg: #ffffff; --panel: #ffffff; --border: #e7e9ed; --text: #2a2e34; --muted: #6b7280;
+      --accent: #6d5dfc; --accent-hover: #5a49f0; --hover: #f1f2f5; --danger: #e5484d;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px; color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1e1f22; --panel: #26272b; --border: #33353a; --text: #e5e6e8; --muted: #9ba1a9;
+              --accent: #8576ff; --accent-hover: #998cff; --hover: #2e3034; color-scheme: dark; }
+      .logo-light { display: none; }
+    }
+    @media (prefers-color-scheme: light) { .logo-dark { display: none; } }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--text);
+      background: radial-gradient(circle at 20% 15%, color-mix(in srgb, #22d3ee 12%, transparent), transparent 45%),
+                  radial-gradient(circle at 85% 90%, color-mix(in srgb, #8b5cf6 16%, transparent), transparent 50%), var(--bg);
+    }
+    main { width: min(560px, 100%); display: flex; flex-direction: column; gap: 18px; }
+    header { text-align: center; }
+    header img { height: 64px; }
+    h1 { margin: 10px 0 4px; font-size: 24px; }
+    p { margin: 0; color: var(--muted); line-height: 1.5; }
+    .option {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .option.current { border-color: var(--accent); }
+    .option h2 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+    button {
+      font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+      background: var(--accent); color: #fff; align-self: flex-start;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: .6; cursor: default; }
+    button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.ghost:hover { background: var(--hover); }
+    .row { display: flex; gap: 10px; }
+    input {
+      flex: 1; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 11px; outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    .error { color: var(--danger); font-size: 13px; }
+    .small { font-size: 12px; }
+    code { font-family: ui-monospace, monospace; font-size: 12px; background: var(--hover); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+    footer { display: flex; justify-content: space-between; align-items: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img class="logo-light" src="logo-light.svg" alt="">
+      <img class="logo-dark" src="logo-dark.svg" alt="">
+      <h1>¿Dónde viven tus tareas?</h1>
+      <p>Puedes cambiarlo cuando quieras desde el menú <strong>Orbita › Cambiar de servidor…</strong></p>
+    </header>
+
+    <section class="option" id="opt-local">
+      <h2>En este equipo <span class="tag" id="cur-local" hidden>Actual</span></h2>
+      <p>Sin servidor ni cuentas. Orbita funciona dentro de la app y tus datos se guardan solo aquí:</p>
+      <p class="small"><code id="data-path"></code></p>
+      <button id="btn-local">Usar este equipo</button>
+    </section>
+
+    <section class="option" id="opt-server">
+      <h2>Mi servidor <span class="tag" id="cur-server" hidden>Actual</span></h2>
+      <p>Tu Orbita en Docker o en otro equipo: los mismos datos desde el navegador, el móvil y tus agentes.</p>
+      <form class="row" id="form-server">
+        <input id="url" placeholder="https://orbita.ejemplo.com" autocomplete="url" required>
+        <button id="btn-server">Conectar</button>
+      </form>
+      <p class="error" id="error" hidden></p>
+    </section>
+
+    <footer>
+      <span class="small" style="color: var(--muted)">Orbita <span id="version"></span></span>
+      <button class="ghost" id="btn-cancel" hidden>Volver sin cambiar</button>
+    </footer>
+  </main>
+
+  <script>
+    const invoke = window.__TAURI__.core.invoke
+    const $ = (id) => document.getElementById(id)
+
+    function busy(on) {
+      for (const b of document.querySelectorAll('button')) b.disabled = on
+    }
+
+    async function init() {
+      const info = await invoke('connect_info')
+      $('version').textContent = info.version
+      $('data-path').textContent = info.dataPath
+      if (info.server) $('url').value = info.server
+      if (info.mode === 'local') { $('cur-local').hidden = false; $('opt-local').classList.add('current') }
+      if (info.mode === 'server') { $('cur-server').hidden = false; $('opt-server').classList.add('current') }
+      $('btn-cancel').hidden = !info.mode
+    }
+
+    $('btn-local').addEventListener('click', async () => {
+      busy(true)
+      try { await invoke('use_local') } catch (e) { $('error').textContent = String(e); $('error').hidden = false; busy(false) }
+    })
+
+    $('form-server').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      $('error').hidden = true
+      busy(true)
+      $('btn-server').textContent = 'Comprobando…'
+      try {
+        await invoke('use_server', { url: $('url').value })
+      } catch (err) {
+        $('error').textContent = String(err)
+        $('error').hidden = false
+        $('btn-server').textContent = 'Conectar'
+        busy(false)
+      }
+    })
+
+    $('btn-cancel').addEventListener('click', () => invoke('resume'))
+
+    init()
+  </script>
+</body>
+</html>

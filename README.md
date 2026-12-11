@@ -2,22 +2,21 @@
 
 Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado: espacios → listas →
 tareas → subtareas, con vista de lista, tablero Kanban, prioridades, fechas, etiquetas y
-comentarios. Incluye un **servidor MCP** para que tus agentes de código lean y gestionen tareas.
+comentarios. Tus **agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas
+mediante **MCP**, y cada cambio queda firmado («vía Claude Code»).
 
-Hacia dónde va: [docs/ROADMAP.md](docs/ROADMAP.md).
+- **App de escritorio**: en este equipo (sin servidor ni cuentas) o conectada a tu servidor.
+- **Servidor**: un contenedor Docker y un archivo SQLite. Ver [docs/deploy.md](docs/deploy.md).
+- Hacia dónde va: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```
-crates/core     Modelo + SQLite (compartido)
-crates/server   API REST (/api/v1) + interfaz incrustada → binario orbita-server
-crates/mcp      Servidor MCP por stdio                     → binario orbita-mcp
-apps/desktop    App de escritorio (Tauri 2)                → binario orbita-desktop
+crates/core     Modelo, SQLite, usuarios y permisos (compartido)
+crates/server   API (/api/v1) + MCP por HTTP (/mcp) + interfaz → binario orbita-server
+crates/mcp      Protocolo MCP y herramientas; binario stdio   → orbita-mcp
+apps/desktop    App de escritorio (Tauri 2)                    → orbita-desktop
 web/            Interfaz: Vue 3 + TypeScript + Vite (se incrusta en orbita-server)
 assets/         Logos (SVG y PNG)
 ```
-
-Todos usan la misma base de datos: `~/.local/share/orbita/orbita.db`
-(cámbiala con `ORBITA_DB=/ruta/archivo.db` o `--db`). SQLite en modo WAL permite que la app
-y el MCP la usen a la vez; la interfaz se refresca sola cuando un agente cambia algo.
 
 ## Requisitos (Fedora)
 
@@ -25,7 +24,7 @@ y el MCP la usen a la vez; la interfaz se refresca sola cuando un agente cambia 
 sudo dnf install gcc webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel
 ```
 
-Además: Rust (rustup), Node.js 24+ y pnpm. Para el servidor web y el MCP basta con `gcc`.
+Además: Rust (rustup), Node.js 24+ y pnpm. Para el servidor y el MCP basta con `gcc`.
 
 ## Compilar y usar
 
@@ -33,84 +32,113 @@ La interfaz se compila primero; el servidor la incrusta en el binario.
 
 ```sh
 pnpm -C web install
-pnpm -C web build            # genera web/dist
+pnpm -C web build
 
-cargo run --release -p orbita-server    # web local en http://127.0.0.1:3000
 cargo run --release -p orbita-desktop   # escritorio
+cargo run --release -p orbita-server    # servidor en http://127.0.0.1:3000
 
 # Instalable (.rpm/.deb/AppImage) — requiere: cargo install tauri-cli --version "^2"
-cd apps/desktop && cargo tauri build    # compila la interfaz automáticamente
+cd apps/desktop && cargo tauri build
 ```
 
-Si compilas el servidor sin `web/dist`, incrusta una página que explica cómo compilar la
-interfaz; la API sigue funcionando.
+### App de escritorio
 
-### Desarrollo de la interfaz
+La primera vez pregunta **dónde viven tus tareas**:
+
+- **En este equipo**: la app ejecuta Orbita por dentro, entra sola (sin contraseña) y guarda los
+  datos en `~/.local/share/orbita/orbita.db`.
+- **Mi servidor**: escribe su dirección (`https://orbita.tudominio.com` o `192.168.1.10:3000`) y
+  entra con tu cuenta.
+
+Se cambia en el menú **Orbita › Cambiar de servidor…**. Los ajustes de la app están en
+`~/.config/app.orbita.desktop/settings.json`.
+
+### Servidor
+
+Al arrancar sin cuentas, el registro muestra un **código de configuración**; ábrelo en el
+navegador y crea tu cuenta con él. Para Docker, HTTPS, copias y administración:
+[docs/deploy.md](docs/deploy.md).
 
 ```sh
-cargo run -p orbita-server -- --db /tmp/orbita-dev.db   # API en :3000
-pnpm -C web dev                                         # http://127.0.0.1:5173 con recarga en caliente
+orbita-server                                # inicia el servidor
+orbita-server user add|list|passwd …         # cuentas
+orbita-server token add|list|revoke …        # tokens para agentes
+orbita-server backup /ruta/copia.db          # copia de seguridad consistente
 ```
 
-Vite redirige `/api` al servidor (cámbialo con `ORBITA_API=http://host:puerto`).
+## Agentes (MCP)
 
-### Tests
+**Por HTTP** (cualquier equipo, recomendado con servidor): en la app, **Ajustes › Agentes › Crear
+token**. Te da el comando listo; por ejemplo, para Claude Code:
 
 ```sh
-cargo test             # núcleo + API HTTP
-pnpm -C web test       # utilidades y componentes (Vitest)
-pnpm -C web typecheck  # tipos (vue-tsc)
+claude mcp add --transport http orbita https://tu-servidor/mcp \
+  --header "Authorization: Bearer orb_…"
 ```
 
-## MCP para agentes
-
-Compila `cargo build --release -p orbita-mcp` y registra `target/release/orbita-mcp`:
-
-**OpenCode** (`~/.config/opencode/opencode.json`):
+**Por stdio** (mismo equipo que la base de datos, sin token): compila
+`cargo build --release -p orbita-mcp` y regístralo. Actúa como el dueño de la base de datos y
+firma con el nombre de `ORBITA_AGENT`:
 
 ```json
 {
   "mcp": {
     "orbita": {
       "type": "local",
-      "command": ["/home/USUARIO/Proyectos/Rust/orbita/target/release/orbita-mcp"],
+      "command": ["/ruta/a/orbita/target/release/orbita-mcp"],
+      "environment": { "ORBITA_AGENT": "OpenCode" },
       "enabled": true
     }
   }
 }
 ```
 
-**Claude Code**:
-
-```sh
-claude mcp add orbita -- /home/USUARIO/Proyectos/Rust/orbita/target/release/orbita-mcp
-```
-
 Herramientas: `list_spaces`, `create_space`, `create_list`, `list_tasks`, `get_task`,
-`create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`.
-Los estados y prioridades se indican por nombre (`"status": "En progreso"`, `"priority": "high"`).
+`create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`. Los estados y
+prioridades se indican por nombre (`"status": "En progreso"`, `"priority": "high"`). Las
+**instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
+
+## Seguridad
+
+- Contraseñas con Argon2id; sesiones y tokens guardados solo como SHA-256.
+- Cookie de sesión `HttpOnly`, `SameSite=Lax` (y `Secure` detrás de HTTPS); los cambios con
+  cookie exigen la cabecera `X-Requested-With: orbita` (protección CSRF).
+- Cinco inicios de sesión fallidos bloquean el usuario 30 s, el doble cada vez (máx. 15 min).
+- Cada usuario solo ve los espacios de los que es miembro; lo ajeno responde 404.
+- El MCP por HTTP solo acepta tokens, y cada token se revoca por separado.
 
 ## API REST v1
 
-Todas las rutas cuelgan de `/api/v1`. Los errores devuelven `{"error": "…"}` con 400 (datos
-inválidos) o 404 (no existe).
+Todas las rutas cuelgan de `/api/v1` y requieren sesión (cookie) o `Authorization: Bearer <token>`,
+salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401, 403, 404 o 429.
 
 | Método | Ruta | |
 |---|---|---|
-| GET | `/tree` | Espacios, listas y estados |
-| POST | `/spaces` · PATCH/DELETE `/spaces/{id}` | |
+| GET | `/health` · `/auth/status` | Estado del servidor y de la sesión |
+| POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
+| GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |
+| GET | `/auth/sessions` · DELETE `/auth/sessions/{id}` · DELETE `/auth/sessions/others` | Sesiones |
+| GET/POST | `/tokens` · DELETE `/tokens/{id}` | Tokens de API |
+| GET | `/backup` | Copia de la base de datos (administrador) |
+| GET | `/tree` | Espacios, listas y estados del usuario |
+| POST | `/spaces` · GET/PATCH/DELETE `/spaces/{id}` | `agent_instructions` en PATCH |
 | POST | `/lists` · GET/PATCH/DELETE `/lists/{id}` | |
 | GET/POST | `/lists/{id}/statuses` · PATCH/DELETE `/statuses/{id}` | |
 | GET | `/tasks?list_id=&space_id=&status_id=&parent_id=&top_level=&q=&include_done=` | |
-| POST | `/tasks` · GET/PATCH/DELETE `/tasks/{id}` | |
-| POST | `/tasks/{id}/complete` | |
+| POST | `/tasks` · GET/PATCH/DELETE `/tasks/{id}` · POST `/tasks/{id}/complete` | |
 | GET/POST | `/tasks/{id}/comments` | |
 | GET | `/rev` | Contador de cambios (para refrescar) |
 
-## Antes de publicarlo en un servidor
+## Desarrollo
 
-El servidor escucha en `127.0.0.1` y **todavía no tiene autenticación** (llega en la fase 1 del
-roadmap). Hasta entonces, si lo expones, hazlo detrás de un proxy con autenticación.
+```sh
+cargo run -p orbita-server -- --db /tmp/orbita-dev.db   # API en :3000
+pnpm -C web dev                                         # http://127.0.0.1:5173 con recarga en caliente
+
+cargo test             # núcleo, API HTTP, MCP y escritorio
+pnpm -C web test       # utilidades y componentes (Vitest)
+pnpm -C web typecheck  # tipos (vue-tsc)
+```
 
 ## Licencia
 
