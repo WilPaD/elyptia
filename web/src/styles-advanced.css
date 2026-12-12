@@ -335,3 +335,6 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* ---------- PWA ---------- */
+.side-update { color: var(--accent); font-weight: 600; }

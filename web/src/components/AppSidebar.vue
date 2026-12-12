@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ChevronDown,
+  Download,
+  RefreshCw,
   FilePlus,
   FileText,
   LayoutDashboard,
@@ -30,6 +32,7 @@ import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { openPalette } from '@/composables/palette'
+import { applyUpdate, canInstall, promptInstall, updateReady } from '@/composables/pwa'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
@@ -275,6 +278,12 @@ async function removeList(list: List) {
     </nav>
 
     <div class="side-footer">
+      <button v-if="updateReady" class="side-btn side-update" @click="applyUpdate">
+        <RefreshCw :size="15" /><span>Versión nueva: recargar</span>
+      </button>
+      <button v-else-if="canInstall" class="side-btn" title="Instalar Orbita como app" @click="promptInstall">
+        <Download :size="15" /><span>Instalar la app</span>
+      </button>
       <div v-if="ws.timer" class="side-timer">
         <Timer :size="15" class="timer-icon" />
         <button class="side-timer-task" :title="ws.timer.task_title" @click="openTask(ws.timer.task_id)">
