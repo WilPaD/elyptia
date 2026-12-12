@@ -31,6 +31,19 @@ export interface TokenInfo {
   prefix: string
   created_at: string
   last_used_at: string | null
+  last_used_ip: string | null
+  last_used_agent: string | null
+  read_only: boolean
+  /** Espacios permitidos; `null` = todos. */
+  space_ids: number[] | null
+  expires_at: string | null
+}
+
+export interface NewToken {
+  name: string
+  read_only?: boolean
+  space_ids?: number[] | null
+  expires_in_days?: number | null
 }
 
 export interface CreatedToken extends TokenInfo {

@@ -292,3 +292,20 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
   .ob-footer .spacer { display: none; }
   .ob-dots { width: 100%; justify-content: center; margin-bottom: 4px; }
 }
+
+/* ---------- Tokens con alcance ---------- */
+.token-form { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px 14px; align-items: end; }
+.token-form > label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.token-form input:not([type]), .token-form input[type="text"], .token-form select {
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; background: var(--input-bg); outline: none;
+}
+.token-form input:focus, .token-form select:focus { border-color: var(--accent); }
+.token-spaces { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.token-spaces legend { font-size: 13px; padding: 0 4px; }
+.token-spaces .chip { cursor: pointer; }
+.token-spaces .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.token-form .hint { grid-column: 1 / -1; margin: 0; }
+.token-limits { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.token-pill { background: var(--accent-soft); color: var(--accent); text-transform: none; letter-spacing: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 860px) { .token-form { grid-template-columns: 1fr; } }

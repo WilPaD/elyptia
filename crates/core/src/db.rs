@@ -120,6 +120,10 @@ impl Db {
 
     /// El usuario debe ser miembro del espacio. Si no, "no encontrado" (no se revela que existe).
     pub(crate) async fn require_space(&self, a: &Actor, space_id: i64) -> Result<Role> {
+        // Un token limitado a otros espacios no ve este (igual que si no fuera miembro).
+        if !a.scope.allows_space(space_id) {
+            return Err(Error::NotFound(format!("espacio {space_id}")));
+        }
         self.member_role(a.user_id, space_id)
             .await?
             .ok_or_else(|| Error::NotFound(format!("espacio {space_id}")))
@@ -208,10 +212,11 @@ impl Db {
 
     /// Espacios del usuario, con carpetas, listas, estados, campos y miembros.
     pub async fn tree(&self, a: &Actor) -> Result<Vec<SpaceTree>> {
-        let spaces: Vec<Space> = sqlx::query_as(
+        let only = a.scope.space_sql("m.space_id");
+        let spaces: Vec<Space> = sqlx::query_as(&format!(
             "SELECT s.* FROM spaces s JOIN space_members m ON m.space_id = s.id
-             WHERE m.user_id = ? ORDER BY s.position, s.id",
-        )
+             WHERE m.user_id = ?{only} ORDER BY s.position, s.id"
+        ))
         .bind(a.user_id)
         .fetch_all(&self.pool)
         .await?;
@@ -220,18 +225,18 @@ impl Db {
                 .bind(a.user_id)
                 .fetch_all(&self.pool)
                 .await?;
-        let lists: Vec<List> = sqlx::query_as(
+        let lists: Vec<List> = sqlx::query_as(&format!(
             "SELECT l.* FROM lists l JOIN space_members m ON m.space_id = l.space_id
-             WHERE m.user_id = ? ORDER BY l.position, l.id",
-        )
+             WHERE m.user_id = ?{only} ORDER BY l.position, l.id"
+        ))
         .bind(a.user_id)
         .fetch_all(&self.pool)
         .await?;
-        let statuses: Vec<Status> = sqlx::query_as(
+        let statuses: Vec<Status> = sqlx::query_as(&format!(
             "SELECT st.* FROM statuses st JOIN lists l ON l.id = st.list_id
              JOIN space_members m ON m.space_id = l.space_id
-             WHERE m.user_id = ? ORDER BY st.position, st.id",
-        )
+             WHERE m.user_id = ?{only} ORDER BY st.position, st.id"
+        ))
         .bind(a.user_id)
         .fetch_all(&self.pool)
         .await?;
@@ -285,6 +290,9 @@ impl Db {
 
     /// Crea un espacio; quien lo crea queda como propietario.
     pub async fn create_space(&self, a: &Actor, new: NewSpace) -> Result<Space> {
+        if a.scope.spaces.is_some() {
+            return Err(Error::Forbidden("este token está limitado a ciertos espacios y no puede crear otros".into()));
+        }
         let name = required_name(&new.name)?;
         let color = new.color.unwrap_or_else(|| "#14b8a6".into());
         let mut tx = self.pool.begin().await?;
@@ -543,7 +551,8 @@ impl Db {
         let mut qb = QueryBuilder::<Sqlite>::new(&select);
         qb.push(" WHERE l.space_id IN (SELECT space_id FROM space_members WHERE user_id = ")
             .push_bind(a.user_id)
-            .push(")");
+            .push(")")
+            .push(a.scope.space_sql("l.space_id"));
         if let Some(v) = f.list_id {
             qb.push(" AND t.list_id = ").push_bind(v);
         }

@@ -90,6 +90,50 @@ fn validate_password(password: &str) -> Result<()> {
     Ok(())
 }
 
+const TOKEN_COLUMNS: &str =
+    "id, name, prefix, created_at, last_used_at, last_used_ip, last_used_agent, read_only, space_ids, expires_at";
+const TOKEN_SELECT: &str =
+    "SELECT id, name, prefix, created_at, last_used_at, last_used_ip, last_used_agent, read_only, space_ids, expires_at FROM api_tokens";
+
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    id: i64,
+    name: String,
+    prefix: String,
+    created_at: String,
+    last_used_at: Option<String>,
+    last_used_ip: Option<String>,
+    last_used_agent: Option<String>,
+    read_only: bool,
+    space_ids: Option<String>,
+    expires_at: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct TokenRowWithUser {
+    user_id: i64,
+    #[sqlx(flatten)]
+    token: TokenRow,
+}
+
+impl From<TokenRow> for TokenInfo {
+    fn from(r: TokenRow) -> Self {
+        TokenInfo {
+            id: r.id,
+            name: r.name,
+            prefix: r.prefix,
+            created_at: r.created_at,
+            last_used_at: r.last_used_at,
+            last_used_ip: r.last_used_ip,
+            last_used_agent: r.last_used_agent,
+            read_only: r.read_only,
+            // Lista ilegible = ningún espacio (más seguro que todos).
+            space_ids: r.space_ids.map(|s| serde_json::from_str(&s).unwrap_or_default()),
+            expires_at: r.expires_at,
+        }
+    }
+}
+
 impl Db {
     // ---------- Usuarios ----------
 
@@ -453,56 +497,113 @@ impl Db {
     // ---------- Tokens de API ----------
 
     /// Crea un token (`orb_…`). El secreto solo se devuelve aquí.
-    pub async fn create_token(&self, user_id: i64, name: &str) -> Result<CreatedToken> {
-        let name = required_name(name)?;
+    pub async fn create_token(&self, user_id: i64, new: NewToken) -> Result<CreatedToken> {
+        let name = required_name(&new.name)?;
+        // Los espacios deben ser del usuario (y al menos uno).
+        let space_ids = match new.space_ids {
+            None => None,
+            Some(mut ids) => {
+                ids.sort_unstable();
+                ids.dedup();
+                if ids.is_empty() {
+                    return Err(Error::Invalid("elige al menos un espacio, o ninguno para dar acceso a todos".into()));
+                }
+                for id in &ids {
+                    if self.member_role(user_id, *id).await?.is_none() {
+                        return Err(Error::Invalid(format!("no eres miembro del espacio {id}")));
+                    }
+                }
+                Some(ids)
+            }
+        };
+        let expires_at = match new.expires_in_days {
+            None => None,
+            Some(d) if (1..=3650).contains(&d) => Some(ts(now() + Duration::days(d))),
+            Some(_) => return Err(Error::Invalid("la caducidad debe estar entre 1 y 3650 días".into())),
+        };
         let secret = format!("{TOKEN_PREFIX}{}", random_secret(24));
         let prefix: String = secret.chars().take(TOKEN_PREFIX.len() + 6).collect();
-        let info: TokenInfo = sqlx::query_as(
-            "INSERT INTO api_tokens (user_id, name, token_hash, prefix) VALUES (?, ?, ?, ?)
-             RETURNING id, name, prefix, created_at, last_used_at",
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO api_tokens (user_id, name, token_hash, prefix, read_only, space_ids, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(user_id)
         .bind(name)
         .bind(sha256_hex(&secret))
         .bind(prefix)
+        .bind(new.read_only)
+        .bind(space_ids.map(|ids| serde_json::to_string(&ids).expect("lista de ids")))
+        .bind(expires_at)
         .fetch_one(&self.pool)
         .await?;
+        let info = self.token_info(id).await?;
         Ok(CreatedToken { info, secret })
     }
 
-    /// Usuario y nombre del token, si es válido.
-    pub async fn token_user(&self, secret: &str) -> Result<Option<(User, String)>> {
+    async fn token_info(&self, id: i64) -> Result<TokenInfo> {
+        let row: TokenRow = sqlx::query_as(&format!("{TOKEN_SELECT} WHERE id = ?"))
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.into())
+    }
+
+    /// Usuario y alcance del token, si es válido. Anota el último uso (como mucho una vez por
+    /// minuto, o antes si cambia la IP o el cliente). Un token caducado da un error explicativo.
+    pub async fn token_user(&self, secret: &str, ip: Option<&str>, agent: &str) -> Result<Option<TokenAuth>> {
         if !secret.starts_with(TOKEN_PREFIX) {
             return Ok(None);
         }
-        let row: Option<(i64, i64, String, Option<String>)> = sqlx::query_as(
-            "SELECT id, user_id, name, last_used_at FROM api_tokens WHERE token_hash = ?",
-        )
+        let row: Option<(i64, i64, TokenRow)> = sqlx::query_as::<_, TokenRowWithUser>(&format!(
+            "SELECT user_id, {} FROM api_tokens WHERE token_hash = ?",
+            TOKEN_COLUMNS
+        ))
         .bind(sha256_hex(secret))
         .fetch_optional(&self.pool)
-        .await?;
-        let Some((id, user_id, name, last_used)) = row else {
+        .await?
+        .map(|r| (r.user_id, r.token.id, r.token));
+        let Some((user_id, id, row)) = row else {
             return Ok(None);
         };
         let now = now();
-        if last_used.is_none_or(|t| t < ts(now - Duration::minutes(1))) {
-            sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+        let info: TokenInfo = row.into();
+        if let Some(exp) = &info.expires_at {
+            if exp.as_str() <= ts(now).as_str() {
+                return Err(Error::Unauthorized(format!("el token «{}» caducó el {}", info.name, &exp[..10])));
+            }
+        }
+        let agent: String = agent.chars().take(300).collect();
+        let stale = info.last_used_at.as_ref().is_none_or(|t| t.as_str() < ts(now - Duration::minutes(1)).as_str());
+        if stale || info.last_used_ip.as_deref() != ip || info.last_used_agent.as_deref() != Some(agent.as_str()) {
+            sqlx::query("UPDATE api_tokens SET last_used_at = ?, last_used_ip = ?, last_used_agent = ? WHERE id = ?")
                 .bind(ts(now))
+                .bind(ip)
+                .bind(&agent)
                 .bind(id)
                 .execute(&self.pool)
                 .await?;
         }
-        Ok(Some((self.get_user(user_id).await?, name)))
+        let user = self.get_user(user_id).await?;
+        let actor = Actor::via(user.id, info.name.clone()).with_scope(info.scope());
+        Ok(Some(TokenAuth { user, actor }))
+    }
+
+    /// Solo para pruebas: deja el token caducado.
+    #[doc(hidden)]
+    pub async fn expire_token_for_tests(&self, token_id: i64) {
+        sqlx::query("UPDATE api_tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?")
+            .bind(token_id)
+            .execute(&self.pool)
+            .await
+            .expect("token");
     }
 
     pub async fn list_tokens(&self, user_id: i64) -> Result<Vec<TokenInfo>> {
-        Ok(sqlx::query_as(
-            "SELECT id, name, prefix, created_at, last_used_at FROM api_tokens
-             WHERE user_id = ? ORDER BY id",
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?)
+        let rows: Vec<TokenRow> = sqlx::query_as(&format!("{TOKEN_SELECT} WHERE user_id = ? ORDER BY id"))
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().map(Into::into).collect())
     }
 
     /// Revoca cualquier token (comandos de administración del servidor).
@@ -611,19 +712,77 @@ mod tests {
         let db = Db::open_in_memory().await.unwrap();
         let ana = db.create_user(new_user("ana")).await.unwrap();
         let luis = db.create_user(new_user("luis")).await.unwrap();
-        let t = db.create_token(ana.id, "Claude Code").await.unwrap();
+        let t = db.create_token(ana.id, NewToken { name: "Claude Code".into(), ..Default::default() }).await.unwrap();
         assert!(t.secret.starts_with("orb_"));
         assert!(t.secret.starts_with(&t.info.prefix));
 
-        let (u, name) = db.token_user(&t.secret).await.unwrap().unwrap();
-        assert_eq!((u.id, name.as_str()), (ana.id, "Claude Code"));
-        assert!(db.token_user("orb_falso").await.unwrap().is_none());
-        assert!(db.list_tokens(ana.id).await.unwrap()[0].last_used_at.is_some());
+        let auth = db.token_user(&t.secret, Some("10.0.0.5"), "claude-code/2.1").await.unwrap().unwrap();
+        assert_eq!((auth.user.id, auth.actor.via.as_deref()), (ana.id, Some("Claude Code")));
+        assert!(!auth.actor.scope.is_limited());
+        assert!(db.token_user("orb_falso", None, "").await.unwrap().is_none());
+        let info = &db.list_tokens(ana.id).await.unwrap()[0];
+        assert!(info.last_used_at.is_some());
+        assert_eq!((info.last_used_ip.as_deref(), info.last_used_agent.as_deref()), (Some("10.0.0.5"), Some("claude-code/2.1")));
 
         // Luis no puede revocar el token de Ana
         assert!(matches!(db.revoke_token(luis.id, t.info.id).await, Err(Error::NotFound(_))));
         db.revoke_token(ana.id, t.info.id).await.unwrap();
-        assert!(db.token_user(&t.secret).await.unwrap().is_none());
+        assert!(db.token_user(&t.secret, None, "").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn tokens_con_alcance() {
+        let db = Db::open_in_memory().await.unwrap();
+        let ana = db.create_user(new_user("ana")).await.unwrap();
+        let luis = db.create_user(new_user("luis")).await.unwrap();
+        let a = Actor::user(ana.id);
+        let trabajo = db.create_space(&a, NewSpace { name: "Trabajo".into(), color: None }).await.unwrap();
+        let ajeno = db.tree(&Actor::user(luis.id)).await.unwrap()[0].space.id;
+
+        // Validación
+        let bad = |space_ids: Option<Vec<i64>>, expires_in_days: Option<i64>| NewToken { name: "x".into(), space_ids, expires_in_days, ..Default::default() };
+        assert!(matches!(db.create_token(ana.id, bad(Some(vec![]), None)).await, Err(Error::Invalid(_))));
+        assert!(matches!(db.create_token(ana.id, bad(Some(vec![ajeno]), None)).await, Err(Error::Invalid(_))), "espacio de otro");
+        assert!(matches!(db.create_token(ana.id, bad(None, Some(0))).await, Err(Error::Invalid(_))));
+
+        let t = db
+            .create_token(ana.id, NewToken {
+                name: "Lector".into(),
+                read_only: true,
+                space_ids: Some(vec![trabajo.id, trabajo.id]),
+                expires_in_days: Some(30),
+            })
+            .await
+            .unwrap();
+        assert_eq!(t.info.space_ids, Some(vec![trabajo.id]), "sin repetidos");
+        assert!(t.info.expires_at.is_some());
+        let scoped = db.token_user(&t.secret, None, "").await.unwrap().unwrap().actor;
+        assert!(scoped.scope.read_only && scoped.scope.is_limited());
+
+        // Solo ve su espacio, en el árbol, en las búsquedas y por id
+        let personal = db.create_space(&a, NewSpace { name: "Personal".into(), color: None }).await.unwrap().id;
+        let tl = db.create_list(&a, NewList { space_id: trabajo.id, name: "Clientes".into(), folder_id: None }).await.unwrap().list.id;
+        let pl = db.create_list(&a, NewList { space_id: personal, name: "Casa".into(), folder_id: None }).await.unwrap().list.id;
+        let visible = db.create_task(&a, NewTask { list_id: Some(tl), title: "Visible".into(), ..Default::default() }).await.unwrap();
+        let oculta = db.create_task(&a, NewTask { list_id: Some(pl), title: "Oculta".into(), ..Default::default() }).await.unwrap();
+        let tree = db.tree(&scoped).await.unwrap();
+        assert_eq!(tree.iter().map(|s| s.space.id).collect::<Vec<_>>(), vec![trabajo.id]);
+        let all = db.list_tasks(&scoped, TaskFilter::default()).await.unwrap();
+        assert_eq!(all.iter().map(|t| t.id).collect::<Vec<_>>(), vec![visible.id]);
+        assert!(matches!(db.get_task(&scoped, oculta.id).await, Err(Error::NotFound(_))));
+        assert!(matches!(db.get_list(&scoped, pl).await, Err(Error::NotFound(_))));
+        // No puede mover una tarea a un espacio fuera de su alcance
+        assert!(db.update_task(&scoped, visible.id, TaskPatch { list_id: Some(pl), ..Default::default() }).await.is_err());
+        // Ni crear espacios
+        assert!(matches!(db.create_space(&scoped, NewSpace { name: "Nuevo".into(), color: None }).await, Err(Error::Forbidden(_))));
+
+        // Caducado: error explicativo
+        sqlx::query("UPDATE api_tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?")
+            .bind(t.info.id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert!(matches!(db.token_user(&t.secret, None, "").await, Err(Error::Unauthorized(m)) if m.contains("caducó")));
     }
 
     #[tokio::test]

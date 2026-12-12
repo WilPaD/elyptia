@@ -62,10 +62,11 @@ impl Db {
         }
         let pattern = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{q}%"));
         let rows: Vec<DocRow> = sqlx::query_as(&format!(
-            "{DOC_SELECT} WHERE d.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1)
+            "{DOC_SELECT} WHERE d.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1){}
                AND (?2 IS NULL OR d.space_id = ?2)
                AND (?3 IS NULL OR d.title LIKE ?3 OR d.content_text LIKE ?3)
-             ORDER BY d.position, d.id"
+             ORDER BY d.position, d.id",
+            a.scope.space_sql("d.space_id")
         ))
         .bind(a.user_id)
         .bind(space_id)

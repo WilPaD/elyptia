@@ -25,6 +25,7 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
 crates/core     Modelo, SQLite, usuarios y permisos (compartido)
 crates/server   API (/api/v1) + MCP por HTTP (/mcp) + interfaz → binario orbita-server
 crates/mcp      Protocolo MCP y herramientas; binario stdio   → orbita-mcp
+crates/cli      CLI para la terminal, scripts y agentes       → orbita
 apps/desktop    App de escritorio (Tauri 2)                    → orbita-desktop
 web/            Interfaz: Vue 3 + TypeScript + Vite (se incrusta en orbita-server)
 assets/         Logos (SVG y PNG)
@@ -114,6 +115,11 @@ firma con el nombre de `ORBITA_AGENT`:
 }
 ```
 
+**Tokens con límites**: al crear un token (Ajustes › Agentes, o `orbita-server token add … --read-only
+--space 2 --expires-in-days 30`) puedes hacerlo de **solo lectura**, limitarlo a **algunos espacios** y
+ponerle **caducidad**. Un token limitado tampoco puede gestionar la cuenta (crear tokens, ver sesiones,
+descargar la copia). La tabla de tokens muestra cuándo, desde qué IP y con qué cliente se usó cada uno.
+
 Herramientas: `list_spaces`, `create_space`, `create_folder`, `create_list`, `list_tasks`,
 `get_task`, `create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`,
 `add_dependency`, `remove_dependency`, `start_timer`, `stop_timer`, `log_time`, `get_inbox`,
@@ -128,6 +134,31 @@ prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repeti
 `[@Título](orbita://task/12)`.
 Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
 
+## CLI `orbita`
+
+Tus tareas desde la terminal, para ti, tus scripts y tus agentes. Usa las mismas herramientas que el
+MCP, así que entiende nombres de estado, `me`, sprints, etc.
+
+```sh
+cargo install --path crates/cli          # o usa target/release/orbita
+
+orbita login https://orbita.example.org  # pide un token (Ajustes › Agentes)
+orbita login --local                     # o la base de este equipo (modo «en este equipo»)
+
+orbita add "Revisar PR vence:viernes !alta #backend @yo lista:Sprint"
+orbita tasks --mine                      # también --list, --status, -q texto, --due viernes, --all
+orbita show 12 · orbita done 12 13 · orbita edit 12 --status "En progreso" --due no
+orbita comment 12 "Listo, ver PR #42"    # «-» lee de la entrada estándar
+orbita use Sprint                        # lista por defecto para «add»
+orbita doc show 3 > plan.md · echo "- [ ] Idea" | orbita doc append 3 -
+orbita timer start 12 · orbita timer stop · orbita log 12 1h30m
+orbita call get_stats '{"space_id": 1}'  # cualquier herramienta MCP
+```
+
+Todas las órdenes aceptan `--json`. También se configura con `ORBITA_URL` y `ORBITA_TOKEN` (o
+`--server`/`--token`), y `--local`/`ORBITA_DB` para la base local. El token se guarda en
+`~/.config/orbita/cli.json` (permisos 600). La base local solo se usa si la eliges.
+
 ## Seguridad
 
 - Contraseñas con Argon2id; sesiones y tokens guardados solo como SHA-256.
@@ -136,6 +167,8 @@ Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan 
 - Cinco inicios de sesión fallidos bloquean el usuario 30 s, el doble cada vez (máx. 15 min).
 - Cada usuario solo ve los espacios de los que es miembro; lo ajeno responde 404.
 - El MCP por HTTP solo acepta tokens, y cada token se revoca por separado.
+- Los tokens pueden ser de solo lectura, limitados a espacios y con caducidad; uno limitado no puede
+  gestionar la cuenta ni crear otros tokens.
 
 ## API REST v1
 
@@ -148,7 +181,7 @@ salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401
 | POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
 | GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |
 | GET | `/auth/sessions` · DELETE `/auth/sessions/{id}` · DELETE `/auth/sessions/others` | Sesiones |
-| GET/POST | `/tokens` · DELETE `/tokens/{id}` | Tokens de API |
+| GET/POST | `/tokens` · DELETE `/tokens/{id}` | Tokens de API (`read_only`, `space_ids`, `expires_in_days`) |
 | GET | `/backup` | Copia de la base de datos (administrador) |
 | GET | `/tree` | Espacios, listas y estados del usuario |
 | POST | `/spaces` · GET/PATCH/DELETE `/spaces/{id}` | `agent_instructions` en PATCH |

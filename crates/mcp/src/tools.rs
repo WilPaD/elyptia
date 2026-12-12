@@ -301,6 +301,38 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
     })
 }
 
+/// Herramientas que solo consultan: las únicas disponibles con un token de solo lectura.
+pub const READ_TOOLS: [&str; 11] = [
+    "list_spaces",
+    "list_tasks",
+    "get_task",
+    "list_docs",
+    "get_doc",
+    "list_sprints",
+    "sprint_report",
+    "list_templates",
+    "list_automations",
+    "get_stats",
+    "get_inbox",
+];
+
+/// ¿Puede este actor usar la herramienta?
+pub fn allowed(who: &Actor, name: &str) -> bool {
+    if who.scope.read_only && !READ_TOOLS.contains(&name) {
+        return false;
+    }
+    // Con espacios limitados no se crean espacios nuevos.
+    !(who.scope.spaces.is_some() && name == "create_space")
+}
+
+/// Herramientas que verá este actor.
+pub fn definitions_for(who: &Actor) -> Vec<Value> {
+    definitions()
+        .into_iter()
+        .filter(|t| t["name"].as_str().is_some_and(|n| allowed(who, n)))
+        .collect()
+}
+
 pub async fn call(db: &Db, who: &Actor, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let empty = Map::new();
@@ -309,7 +341,13 @@ pub async fn call(db: &Db, who: &Actor, params: &Value) -> Value {
         .and_then(Value::as_object)
         .unwrap_or(&empty);
 
-    let result = dispatch(db, who, name, args).await;
+    let result = if allowed(who, name) {
+        dispatch(db, who, name, args).await
+    } else if who.scope.read_only {
+        Err(format!("el token es de solo lectura: «{name}» no está disponible"))
+    } else {
+        Err(format!("este token no puede usar «{name}»"))
+    };
     let (text, is_error) = match result {
         Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
         Err(e) => (e, true),
@@ -863,7 +901,7 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
             let unread_only = opt_bool(a, "unread_only")?.unwrap_or(true);
             let limit = opt_i64(a, "limit")?.unwrap_or(30);
             let items = db.inbox(who, unread_only, limit).await.map_err(err)?;
-            if opt_bool(a, "mark_read")?.unwrap_or(false) {
+            if opt_bool(a, "mark_read")?.unwrap_or(false) && !who.scope.read_only {
                 let ids: Vec<i64> = items.iter().map(|n| n.id).collect();
                 db.mark_read(who, Some(&ids)).await.map_err(err)?;
             }

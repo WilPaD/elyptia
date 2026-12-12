@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context};
 use clap::{Parser, Subcommand};
-use orbita_core::{Db, NewUser};
+use orbita_core::{Db, NewToken, NewUser};
 use orbita_server::{AppState, Options};
 use tracing_subscriber::EnvFilter;
 
@@ -56,7 +56,19 @@ enum UserCmd {
 #[derive(Subcommand)]
 enum TokenCmd {
     /// Crea un token y lo muestra una sola vez.
-    Add { username: String, name: String },
+    Add {
+        username: String,
+        name: String,
+        /// Solo lectura (la API solo acepta lecturas y el MCP solo consultas).
+        #[arg(long)]
+        read_only: bool,
+        /// Limitarlo a estos espacios (id; se puede repetir).
+        #[arg(long = "space", value_name = "ID")]
+        spaces: Vec<i64>,
+        /// Caduca a los N días.
+        #[arg(long, value_name = "DÍAS")]
+        expires_in_days: Option<i64>,
+    },
     List { username: Option<String> },
     Revoke { id: i64 },
 }
@@ -129,9 +141,16 @@ async fn main() -> anyhow::Result<()> {
             db.set_password(u.id, &password, None).await?;
             println!("Contraseña cambiada; sesiones de {} cerradas.", u.username);
         }
-        Cmd::Token(TokenCmd::Add { username, name }) => {
+        Cmd::Token(TokenCmd::Add { username, name, read_only, spaces, expires_in_days }) => {
             let u = find_user(&db, &username).await?;
-            let t = db.create_token(u.id, &name).await?;
+            let t = db
+                .create_token(u.id, NewToken {
+                    name,
+                    read_only,
+                    space_ids: (!spaces.is_empty()).then_some(spaces),
+                    expires_in_days,
+                })
+                .await?;
             eprintln!("Token «{}» para {} (guárdalo: no se volverá a mostrar):", t.info.name, u.username);
             println!("{}", t.secret);
         }
@@ -142,13 +161,25 @@ async fn main() -> anyhow::Result<()> {
             };
             for u in users {
                 for t in db.list_tokens(u.id).await? {
+                    let mut limits = Vec::new();
+                    if t.read_only {
+                        limits.push("solo lectura".to_string());
+                    }
+                    if let Some(s) = &t.space_ids {
+                        limits.push(format!("espacios {s:?}"));
+                    }
+                    if let Some(e) = &t.expires_at {
+                        limits.push(format!("caduca {}", &e[..10]));
+                    }
                     println!(
-                        "{:>4}  {:<12} {:<24} {:<12} usado: {}",
+                        "{:>4}  {:<12} {:<24} {:<12} usado: {}{}  {}",
                         t.id,
                         u.username,
                         t.name,
                         format!("{}…", t.prefix),
-                        t.last_used_at.as_deref().unwrap_or("nunca")
+                        t.last_used_at.as_deref().unwrap_or("nunca"),
+                        t.last_used_ip.as_deref().map(|ip| format!(" desde {ip}")).unwrap_or_default(),
+                        if limits.is_empty() { "acceso completo".into() } else { limits.join(", ") }
                     );
                 }
             }

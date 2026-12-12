@@ -5,7 +5,7 @@
 //! - `POST /mcp` en `orbita-server` (Streamable HTTP, sin sesiones): para agentes en cualquier lugar,
 //!   con un token de API.
 
-mod tools;
+pub mod tools;
 
 use orbita_core::{Actor, Db};
 use serde_json::{json, Value};
@@ -21,6 +21,12 @@ Todo lo que hagas queda registrado a nombre del usuario y del agente (tu token).
 /// Instrucciones generales más las que el usuario escribió para cada espacio.
 pub async fn instructions(db: &Db, who: &Actor) -> String {
     let mut text = BASE_INSTRUCTIONS.to_string();
+    if who.scope.read_only {
+        text.push_str(" Este token es de solo lectura: puedes consultar, pero no crear ni modificar nada.");
+    }
+    if who.scope.spaces.is_some() {
+        text.push_str(" Este token solo da acceso a algunos espacios (los que devuelve list_spaces).");
+    }
     if let Ok(tree) = db.tree(who).await {
         for s in tree.iter().filter(|s| !s.space.agent_instructions.is_empty()) {
             text.push_str(&format!(
@@ -47,6 +53,22 @@ pub async fn handle_payload(db: &Db, who: &Actor, payload: Value) -> Option<Valu
         }
         msg => handle_message(db, who, msg).await,
     }
+}
+
+/// Llama a una herramienta y devuelve su resultado (JSON) o el mensaje de error.
+/// Lo usa la CLI `orbita` en modo local.
+pub async fn call_tool(db: &Db, who: &Actor, name: &str, args: Value) -> Result<Value, String> {
+    let reply = tools::call(db, who, &json!({ "name": name, "arguments": args })).await;
+    tool_result(&reply)
+}
+
+/// Extrae el resultado de la respuesta de `tools/call` (texto JSON) o su error.
+pub fn tool_result(reply: &Value) -> Result<Value, String> {
+    let text = reply["content"][0]["text"].as_str().unwrap_or_default();
+    if reply["isError"].as_bool().unwrap_or(false) {
+        return Err(text.to_string());
+    }
+    Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_string())))
 }
 
 pub fn parse_error(e: impl std::fmt::Display) -> Value {
@@ -85,7 +107,7 @@ pub async fn handle_message(db: &Db, who: &Actor, msg: Value) -> Option<Value> {
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools::definitions() })),
+        "tools/list" => Ok(json!({ "tools": tools::definitions_for(who) })),
         "tools/call" => Ok(tools::call(db, who, &params).await),
         "resources/list" => Ok(json!({ "resources": [] })),
         "prompts/list" => Ok(json!({ "prompts": [] })),

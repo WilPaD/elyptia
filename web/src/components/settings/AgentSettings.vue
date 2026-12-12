@@ -5,7 +5,7 @@ import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import { confirmDelete } from '@/composables/dialog'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
-import { copyText, fmtDateTime } from '@/lib/format'
+import { copyText, describeUserAgent, fmtDateTime } from '@/lib/format'
 import type { CreatedToken, TokenInfo } from '@/lib/types'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
@@ -15,6 +15,10 @@ const ws = useWorkspace()
 
 const tokens = ref<TokenInfo[]>([])
 const newName = ref('')
+const access = ref<'write' | 'read'>('write')
+const allSpaces = ref(true)
+const chosenSpaces = ref<number[]>([])
+const expiresIn = ref<number | null>(null)
 const created = ref<CreatedToken | null>(null)
 const client = ref<'claude' | 'opencode' | 'codex'>('claude')
 const mcpUrl = `${location.origin}/mcp`
@@ -28,10 +32,25 @@ async function load() {
 async function create() {
   const name = newName.value.trim()
   if (!name) return
-  const t = await guard(() => api.createToken(name))
+  if (!allSpaces.value && !chosenSpaces.value.length) {
+    toast('Elige al menos un espacio', 'error')
+    return
+  }
+  const t = await guard(() =>
+    api.createToken({
+      name,
+      read_only: access.value === 'read',
+      space_ids: allSpaces.value ? null : chosenSpaces.value,
+      expires_in_days: expiresIn.value,
+    }),
+  )
   if (!t) return
   created.value = t
   newName.value = ''
+  access.value = 'write'
+  allSpaces.value = true
+  chosenSpaces.value = []
+  expiresIn.value = null
   await load()
 }
 
@@ -67,6 +86,16 @@ const snippet = computed(() => {
   return ''
 })
 
+/** "Solo lectura · Trabajo, Casa · caduca 10 ene" o "Acceso completo". */
+function limits(t: TokenInfo): string[] {
+  const out: string[] = []
+  if (t.read_only) out.push('Solo lectura')
+  if (t.space_ids) out.push(t.space_ids.map((id) => ws.findSpace(id)?.name ?? `espacio ${id}`).join(', '))
+  return out
+}
+
+const expired = (t: TokenInfo) => !!t.expires_at && t.expires_at <= new Date().toISOString()
+
 async function copy(text: string) {
   toast((await copyText(text)) ? 'Copiado' : 'No se pudo copiar')
 }
@@ -97,12 +126,44 @@ async function saveInstructions(spaceId: number) {
       afectar a los demás.
     </p>
 
-    <form class="inline-form" @submit.prevent="create">
+    <form class="token-form" @submit.prevent="create">
       <label>
         Nombre del agente
         <input v-model="newName" placeholder="p. ej. Claude Code" required maxlength="60" />
       </label>
-      <button class="primary"><KeyRound :size="14" />Crear token</button>
+      <label>
+        Permisos
+        <select v-model="access">
+          <option value="write">Leer y modificar</option>
+          <option value="read">Solo lectura</option>
+        </select>
+      </label>
+      <label>
+        Caduca
+        <select v-model="expiresIn">
+          <option :value="null">Nunca</option>
+          <option :value="7">En 7 días</option>
+          <option :value="30">En 30 días</option>
+          <option :value="90">En 90 días</option>
+          <option :value="365">En un año</option>
+        </select>
+      </label>
+      <fieldset class="token-spaces">
+        <legend>Espacios</legend>
+        <label class="toggle"><input v-model="allSpaces" type="radio" :value="true" />Todos (también los que crees después)</label>
+        <label class="toggle"><input v-model="allSpaces" type="radio" :value="false" />Solo estos:</label>
+        <div v-if="!allSpaces" class="chip-list">
+          <label v-for="s in ws.tree" :key="s.id" class="chip" :class="{ active: chosenSpaces.includes(s.id) }">
+            <input v-model="chosenSpaces" type="checkbox" :value="s.id" class="sr-only" />
+            <AvatarBadge :name="s.name" :color="s.color" />{{ s.name }}
+          </label>
+        </div>
+      </fieldset>
+      <div><button class="primary"><KeyRound :size="14" />Crear token</button></div>
+      <p class="hint">
+        Un token con límites (solo lectura o algunos espacios) tampoco puede gestionar tu cuenta: ni crear otros
+        tokens, ni ver tus sesiones, ni descargar la copia de seguridad.
+      </p>
     </form>
 
     <div v-if="created" class="secret-box" role="status">
@@ -135,14 +196,28 @@ async function saveInstructions(spaceId: number) {
 
     <table v-if="tokens.length" class="simple-table">
       <thead>
-        <tr><th>Agente</th><th>Token</th><th>Creado</th><th>Último uso</th><th /></tr>
+        <tr><th>Agente</th><th>Token</th><th>Último uso</th><th>Caduca</th><th /></tr>
       </thead>
       <tbody>
         <tr v-for="t in tokens" :key="t.id">
-          <td>{{ t.name }}</td>
-          <td><code class="mono">{{ t.prefix }}…</code></td>
-          <td>{{ fmtDateTime(t.created_at) }}</td>
-          <td>{{ t.last_used_at ? fmtDateTime(t.last_used_at) : 'Nunca' }}</td>
+          <td>
+            <strong>{{ t.name }}</strong>
+            <div class="token-limits">
+              <span v-for="l in limits(t)" :key="l" class="pill small token-pill">{{ l }}</span>
+              <span v-if="!limits(t).length" class="muted small">Acceso completo</span>
+            </div>
+          </td>
+          <td><code class="mono">{{ t.prefix }}…</code><div class="muted small">creado {{ fmtDateTime(t.created_at) }}</div></td>
+          <td>
+            {{ t.last_used_at ? fmtDateTime(t.last_used_at) : 'Nunca' }}
+            <div v-if="t.last_used_at" class="muted small">
+              {{ [t.last_used_ip, t.last_used_agent ? describeUserAgent(t.last_used_agent) : null].filter(Boolean).join(' · ') }}
+            </div>
+          </td>
+          <td>
+            <span v-if="!t.expires_at" class="muted">Nunca</span>
+            <span v-else :class="{ 'danger-text': expired(t) }">{{ expired(t) ? 'Caducó' : '' }} {{ fmtDateTime(t.expires_at) }}</span>
+          </td>
           <td class="right">
             <button class="icon-btn danger" title="Revocar" @click="revoke(t)"><Trash2 :size="14" /></button>
           </td>

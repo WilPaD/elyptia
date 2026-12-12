@@ -1,5 +1,6 @@
 import type {
   Activity,
+  NewToken,
   Automation,
   Dashboard,
   Doc,
@@ -104,7 +105,7 @@ export const api = {
   deleteSession: (id: string) => request<void>('DELETE', `/auth/sessions/${id}`),
   logoutOthers: () => request<{ closed: number }>('DELETE', '/auth/sessions/others'),
   tokens: () => request<TokenInfo[]>('GET', '/tokens'),
-  createToken: (name: string) => request<CreatedToken>('POST', '/tokens', { name }),
+  createToken: (body: NewToken) => request<CreatedToken>('POST', '/tokens', body),
   revokeToken: (id: number) => request<void>('DELETE', `/tokens/${id}`),
   backupUrl: `${API_BASE}/backup`,
 

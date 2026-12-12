@@ -74,14 +74,14 @@ Tres etapas, de menor a mayor riesgo: primero lo que da control y herramientas s
 de datos, después lo que mueve datos dentro y fuera de Orbita, y al final la sincronización sin
 conexión, que es lo más delicado y se apoya en todo lo anterior.
 
-### Etapa 4.1: acceso y herramientas
+### Etapa 4.1: acceso y herramientas ✅
 
-- [ ] Tokens con alcance limitado: solo lectura, solo ciertos espacios y caducidad opcional
-  (aplicado igual en la API, el MCP por HTTP y la CLI)
-- [ ] Registro de uso de cada token (último uso, desde dónde) en Ajustes › Agentes
-- [ ] CLI `orbita` para scripts y agentes: `orbita tasks`, `orbita add "… vence:viernes !alta"`,
-  `orbita done 12`, `orbita doc get 3`, salida en texto o `--json`; usa un token y la dirección
-  del servidor (o la base local)
+- [x] Tokens con alcance limitado: solo lectura, solo ciertos espacios y caducidad opcional
+  (aplicado igual en la API, el MCP por HTTP y la CLI); un token limitado no gestiona la cuenta
+- [x] Registro de uso de cada token (último uso, IP y cliente) en Ajustes › Agentes
+- [x] CLI `orbita` para scripts y agentes: `orbita tasks`, `orbita add "… vence:viernes !alta"`,
+  `orbita done 12`, `orbita doc show 3`, salida en texto o `--json`; usa un token y la dirección
+  del servidor, o la base local si se elige
 
 ### Etapa 4.2: tus datos, dentro y fuera
 

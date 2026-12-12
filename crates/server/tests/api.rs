@@ -694,3 +694,83 @@ async fn mcp_fase3() {
     let r = mcp.post("/mcp", call("update_task", json!({ "id": task["id"], "sprint": "Inexistente" }))).await;
     assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("Disponibles: Actual"));
 }
+
+#[tokio::test]
+async fn fase4_tokens_con_alcance() {
+    let (app, _, mut c) = logged_in().await;
+    let trabajo = c.post("/api/v1/spaces", json!({ "name": "Trabajo" })).await.json["id"].as_i64().unwrap();
+    let lista = c.post("/api/v1/lists", json!({ "space_id": trabajo, "name": "Clientes" })).await.json["id"].as_i64().unwrap();
+    c.post("/api/v1/tasks", json!({ "list_id": lista, "title": "Del trabajo" })).await;
+    c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Personal" })).await;
+
+    // Validación al crear
+    let bad = c.post("/api/v1/tokens", json!({ "name": "x", "space_ids": [999] })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.text);
+
+    // Solo lectura y solo el espacio Trabajo, 30 días
+    let r = c
+        .post("/api/v1/tokens", json!({ "name": "Lector", "read_only": true, "space_ids": [trabajo], "expires_in_days": 30 }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((r.json["read_only"].clone(), r.json["space_ids"].clone()), (json!(true), json!([trabajo])));
+    let secret = r.json["secret"].as_str().unwrap().to_string();
+    let mut t = Client::with_token(&app, &secret);
+
+    let tree = t.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().len(), 1, "solo ve su espacio");
+    let tasks = t.get("/api/v1/tasks").await.json;
+    assert_eq!(tasks.as_array().unwrap().iter().map(|x| x["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Del trabajo"]);
+    assert_eq!(t.get("/api/v1/lists/1").await.status, StatusCode::NOT_FOUND);
+
+    let w = t.post("/api/v1/tasks", json!({ "list_id": lista, "title": "No" })).await;
+    assert_eq!(w.status, StatusCode::FORBIDDEN);
+    assert!(w.text.contains("solo lectura"));
+    // No puede gestionar la cuenta (ni siquiera leer los tokens)
+    assert_eq!(t.get("/api/v1/tokens").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/v1/backup").await.status, StatusCode::FORBIDDEN);
+
+    // Último uso con IP (detrás de un proxy) y cliente
+    let mut req_ip = Client::with_token(&app, &secret);
+    req_ip.send("GET", "/api/v1/tree", None).await;
+    let list = c.get("/api/v1/tokens").await.json;
+    let info = list.as_array().unwrap().iter().find(|x| x["name"] == "Lector").unwrap().clone();
+    assert!(info["last_used_at"].is_string());
+
+    // Limitado a espacios pero con escritura: escribe en el suyo, no fuera ni crea espacios
+    let r = c.post("/api/v1/tokens", json!({ "name": "Agente del trabajo", "space_ids": [trabajo] })).await;
+    let mut w = Client::with_token(&app, r.json["secret"].as_str().unwrap());
+    assert_eq!(w.post("/api/v1/tasks", json!({ "list_id": lista, "title": "Sí" })).await.status, StatusCode::OK);
+    assert_eq!(w.post("/api/v1/tasks", json!({ "list_id": 1, "title": "No" })).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(w.post("/api/v1/spaces", json!({ "name": "Otro" })).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(w.post("/api/v1/tokens", json!({ "name": "Escalada" })).await.status, StatusCode::FORBIDDEN);
+
+    // MCP de solo lectura: solo herramientas de consulta
+    let mut mcp = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let tools = mcp.post("/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await.json;
+    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"list_tasks") && !names.contains(&"create_task"), "{names:?}");
+    let r = mcp
+        .post("/mcp", json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "create_task", "arguments": { "list_id": lista, "title": "x" } } }))
+        .await;
+    assert_eq!(r.json["result"]["isError"], true);
+    assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("solo lectura"));
+    let r = mcp
+        .post("/mcp", json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "list_tasks", "arguments": {} } }))
+        .await;
+    assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("Del trabajo"));
+    assert!(!r.json["result"]["content"][0]["text"].as_str().unwrap().contains("\"Personal\""));
+}
+
+#[tokio::test]
+async fn fase4_token_caducado() {
+    let (app, state, mut c) = logged_in().await;
+    let r = c.post("/api/v1/tokens", json!({ "name": "Temporal", "expires_in_days": 1 })).await;
+    let id = r.json["id"].as_i64().unwrap();
+    let mut t = Client::with_token(&app, r.json["secret"].as_str().unwrap());
+    assert_eq!(t.get("/api/v1/tree").await.status, StatusCode::OK);
+    // Se adelanta la caducidad
+    state.db.expire_token_for_tests(id).await;
+    let r = t.get("/api/v1/tree").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(r.text.contains("caducó"), "{}", r.text);
+}

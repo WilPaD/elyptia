@@ -23,15 +23,57 @@ pub struct Actor {
     pub user_id: i64,
     /// Nombre del agente o token (p. ej. "Claude Code"); `None` = la interfaz.
     pub via: Option<String>,
+    /// Límites del token con el que actúa (sin límites en la interfaz).
+    pub scope: Scope,
+}
+
+/// Límites de un token. El núcleo aplica `spaces`; `read_only` lo aplican la API (solo
+/// lecturas) y el MCP (solo herramientas de consulta).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scope {
+    #[serde(default)]
+    pub read_only: bool,
+    /// Espacios a los que da acceso; `None` = todos los del usuario.
+    #[serde(default)]
+    pub spaces: Option<Vec<i64>>,
+}
+
+impl Scope {
+    /// Tiene algún límite (no puede gestionar la cuenta ni crear otros tokens).
+    pub fn is_limited(&self) -> bool {
+        self.read_only || self.spaces.is_some()
+    }
+
+    pub fn allows_space(&self, space_id: i64) -> bool {
+        self.spaces.as_ref().is_none_or(|s| s.contains(&space_id))
+    }
+
+    /// Condición SQL extra para limitar `column` a los espacios permitidos (vacía si no hay
+    /// límite). Los ids son enteros, así que se pueden escribir en la consulta sin riesgo.
+    pub fn space_sql(&self, column: &str) -> String {
+        match &self.spaces {
+            None => String::new(),
+            Some(ids) if ids.is_empty() => " AND 0".into(),
+            Some(ids) => {
+                let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+                format!(" AND {column} IN ({})", list.join(","))
+            }
+        }
+    }
 }
 
 impl Actor {
     pub fn user(user_id: i64) -> Self {
-        Actor { user_id, via: None }
+        Actor { user_id, via: None, scope: Scope::default() }
     }
 
     pub fn via(user_id: i64, agent: impl Into<String>) -> Self {
-        Actor { user_id, via: Some(agent.into()) }
+        Actor { user_id, via: Some(agent.into()), scope: Scope::default() }
+    }
+
+    pub fn with_scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
     }
 }
 
@@ -76,7 +118,7 @@ pub struct SessionInfo {
     pub current: bool,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct TokenInfo {
     pub id: i64,
     pub name: String,
@@ -84,6 +126,39 @@ pub struct TokenInfo {
     pub prefix: String,
     pub created_at: String,
     pub last_used_at: Option<String>,
+    pub last_used_ip: Option<String>,
+    pub last_used_agent: Option<String>,
+    pub read_only: bool,
+    /// Espacios permitidos; `None` = todos.
+    pub space_ids: Option<Vec<i64>>,
+    pub expires_at: Option<String>,
+}
+
+impl TokenInfo {
+    pub fn scope(&self) -> Scope {
+        Scope { read_only: self.read_only, spaces: self.space_ids.clone() }
+    }
+}
+
+/// Datos para crear un token.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewToken {
+    pub name: String,
+    #[serde(default)]
+    pub read_only: bool,
+    /// Solo estos espacios (`None` = todos).
+    #[serde(default)]
+    pub space_ids: Option<Vec<i64>>,
+    /// Caduca a los N días (`None` = nunca).
+    #[serde(default)]
+    pub expires_in_days: Option<i64>,
+}
+
+/// Un token válido: su usuario y cómo puede actuar.
+#[derive(Debug, Clone)]
+pub struct TokenAuth {
+    pub user: User,
+    pub actor: Actor,
 }
 
 #[derive(Debug, Clone, Serialize)]

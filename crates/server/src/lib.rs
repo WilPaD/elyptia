@@ -9,10 +9,11 @@
 
 mod notify;
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -98,7 +99,8 @@ pub fn router(state: AppState) -> Router {
 /// Sirve la API y la interfaz en el listener dado (y arranca el planificador de recordatorios).
 pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> std::io::Result<()> {
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state)).await
+    // La dirección del cliente se anota en el último uso de cada token.
+    axum::serve(listener, router(state).into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
 /// Cada 20 s dispara los recordatorios vencidos: bandeja, ntfy/Telegram y escritorio.
@@ -274,16 +276,14 @@ impl FromRequestParts<AppState> for Auth {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         if let Some(token) = bearer(&parts.headers) {
-            let (user, name) = state
+            let ip = client_ip(parts);
+            let TokenAuth { user, actor } = state
                 .db
-                .token_user(token)
+                .token_user(token, ip.as_deref(), &user_agent(&parts.headers))
                 .await?
                 .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
-            return Ok(Auth {
-                actor: Actor::via(user.id, name),
-                user,
-                session_id: None,
-            });
+            token_policy(&actor.scope, &parts.method, parts.uri.path())?;
+            return Ok(Auth { actor, user, session_id: None });
         }
         if let Some(secret) = cookie_value(&parts.headers, SESSION_COOKIE) {
             if let Some((user, session_id)) = state.db.session_user(secret).await? {
@@ -306,6 +306,54 @@ impl FromRequestParts<AppState> for Auth {
             }
         }
         Err(Error::Unauthorized("inicia sesión para continuar".into()).into())
+    }
+}
+
+/// Qué no puede hacer un token con límites:
+/// - de solo lectura: nada que no sea leer;
+/// - cualquier token limitado: gestionar la cuenta (tokens, sesiones, contraseña, perfil, ajustes)
+///   ni descargar la copia de seguridad (que contiene todos los espacios). Así no sirve para
+///   conseguir más permisos.
+fn token_policy(scope: &Scope, method: &Method, path: &str) -> Result<()> {
+    if !scope.is_limited() {
+        return Ok(());
+    }
+    let read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    if scope.read_only && !read {
+        return Err(Error::Forbidden("este token es de solo lectura".into()));
+    }
+    let p = path.strip_prefix("/api/v1").unwrap_or(path);
+    let account = p.starts_with("/tokens")
+        || p.starts_with("/auth/sessions")
+        || p.starts_with("/auth/password")
+        || p.starts_with("/backup")
+        || (!read && (p.starts_with("/auth/me") || p.starts_with("/settings")));
+    if account {
+        return Err(Error::Forbidden("un token con límites no puede gestionar la cuenta".into()));
+    }
+    Ok(())
+}
+
+/// IP del cliente. Si la conexión llega de un proxy de la misma máquina o red (Caddy, Nginx…),
+/// se usa la primera dirección de `X-Forwarded-For`.
+fn client_ip(parts: &Parts) -> Option<String> {
+    let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    let forwarded = parts
+        .headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .and_then(|v| v.parse::<IpAddr>().ok());
+    let behind_proxy = |ip: IpAddr| match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+    };
+    match (peer, forwarded) {
+        (Some(p), Some(f)) if behind_proxy(p) => Some(f.to_string()),
+        (Some(p), _) => Some(p.to_string()),
+        // Sin dirección de la conexión (pruebas en memoria).
+        (None, f) => f.map(|f| f.to_string()),
     }
 }
 
@@ -496,13 +544,8 @@ async fn list_tokens(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<To
     Ok(Json(st.db.list_tokens(auth.user.id).await?))
 }
 
-#[derive(Deserialize)]
-struct TokenBody {
-    name: String,
-}
-
-async fn create_token(State(st): State<AppState>, auth: Auth, Json(b): Json<TokenBody>) -> ApiResult<CreatedToken> {
-    Ok(Json(st.db.create_token(auth.user.id, &b.name).await?))
+async fn create_token(State(st): State<AppState>, auth: Auth, Json(b): Json<NewToken>) -> ApiResult<CreatedToken> {
+    Ok(Json(st.db.create_token(auth.user.id, b).await?))
 }
 
 async fn revoke_token(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
@@ -544,16 +587,16 @@ fn chrono_stamp() -> String {
 // ---------- MCP por HTTP ----------
 
 /// `POST /mcp`: MCP Streamable HTTP sin sesiones. Requiere un token Bearer.
-async fn mcp(State(st): State<AppState>, headers: HeaderMap, body: String) -> Result<Response, ApiError> {
-    let token = bearer(&headers).ok_or_else(|| {
+async fn mcp(State(st): State<AppState>, parts: Parts, body: String) -> Result<Response, ApiError> {
+    let token = bearer(&parts.headers).ok_or_else(|| {
         Error::Unauthorized("el endpoint MCP necesita 'Authorization: Bearer <token>'".into())
     })?;
-    let (user, name) = st
+    let ip = client_ip(&parts);
+    let TokenAuth { actor: who, .. } = st
         .db
-        .token_user(token)
+        .token_user(token, ip.as_deref(), &user_agent(&parts.headers))
         .await?
         .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
-    let who = Actor::via(user.id, name);
 
     let reply = match serde_json::from_str::<Value>(&body) {
         Ok(payload) => orbita_mcp::handle_payload(&st.db, &who, payload).await,

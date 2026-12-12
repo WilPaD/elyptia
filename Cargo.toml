@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/server", "crates/mcp", "apps/desktop"]
+members = ["crates/core", "crates/server", "crates/mcp", "crates/cli", "apps/desktop"]
 # `cargo build` sin argumentos no compila la app de escritorio (requiere webkit2gtk).
-default-members = ["crates/core", "crates/server", "crates/mcp"]
+default-members = ["crates/core", "crates/server", "crates/mcp", "crates/cli"]
 
 [workspace.package]
 version = "0.1.0"
