@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { randomColor, statusForDone } from '@/lib/format'
-import type { Folder, List, NewTask, SavedView, SpaceTree, Status, Task, TaskPatch, TimeEntry } from '@/lib/types'
+import type { DocSummary, Folder, List, NewTask, SavedView, SpaceTree, Status, Task, TaskPatch, TimeEntry } from '@/lib/types'
 
 const POLL_MS = 2000
 
@@ -22,6 +22,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const timer = ref<TimeEntry | null>(null)
   /** Notificaciones sin leer. */
   const unread = ref(0)
+  /** Docs de todos los espacios (para la barra lateral). */
+  const docs = ref<DocSummary[]>([])
 
   const current = computed(() => (listId.value === null ? null : findList(listId.value)))
   const firstListId = computed(() => tree.value.find((s) => s.lists.length)?.lists[0]?.id ?? null)
@@ -66,9 +68,30 @@ export const useWorkspace = defineStore('workspace', () => {
     unread.value = (await api.inboxCount()).unread
   }
 
+  async function loadDocs() {
+    docs.value = await api.docs()
+  }
+
+  function docsOf(spaceId: number): DocSummary[] {
+    return docs.value.filter((d) => d.space_id === spaceId)
+  }
+
+  async function createDoc(spaceId: number, title: string) {
+    const doc = await api.createDoc({ space_id: spaceId, title })
+    await loadDocs()
+    void settle()
+    return doc
+  }
+
+  async function deleteDoc(id: number) {
+    await api.deleteDoc(id)
+    await loadDocs()
+    void settle()
+  }
+
   async function refresh() {
     await loadTree()
-    await Promise.all([loadTasks(), loadViews(), loadTimer(), loadUnread()])
+    await Promise.all([loadTasks(), loadViews(), loadTimer(), loadUnread(), loadDocs()])
   }
 
   // ---------- Sincronización con cambios externos ----------
@@ -113,6 +136,7 @@ export const useWorkspace = defineStore('workspace', () => {
     views.value = []
     timer.value = null
     unread.value = 0
+    docs.value = []
     loaded.value = false
     listId.value = null
     rev.value = null
@@ -283,6 +307,12 @@ export const useWorkspace = defineStore('workspace', () => {
     views,
     timer,
     unread,
+    docs,
+    docsOf,
+    loadDocs,
+    createDoc,
+    deleteDoc,
+    settle,
     current,
     firstListId,
     findList,

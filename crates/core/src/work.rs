@@ -8,7 +8,7 @@ use crate::db::{required_name, NOW};
 use crate::models::*;
 use crate::{Db, Error, Result};
 
-const VIEW_KINDS: [&str; 4] = ["list", "board", "table", "calendar"];
+const VIEW_KINDS: [&str; 5] = ["list", "board", "table", "calendar", "gantt"];
 const MAX_ENTRY_MINUTES: i64 = 7 * 24 * 60;
 
 #[derive(sqlx::FromRow)]
@@ -48,7 +48,7 @@ fn validate_view_kind(kind: &str) -> Result<String> {
     if VIEW_KINDS.contains(&k.as_str()) {
         Ok(k)
     } else {
-        Err(Error::Invalid(format!("tipo de vista desconocido '{kind}' (list, board, table o calendar)")))
+        Err(Error::Invalid(format!("tipo de vista desconocido '{kind}' (list, board, table, calendar o gantt)")))
     }
 }
 
@@ -131,6 +131,18 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         Ok((blocked_by, blocking))
+    }
+
+    /// Pares (tarea, de la que depende) entre tareas de una lista (para el Gantt).
+    pub async fn list_dependencies(&self, a: &Actor, list_id: i64) -> Result<Vec<(i64, i64)>> {
+        self.get_list(a, list_id).await?;
+        Ok(sqlx::query_as(
+            "SELECT d.task_id, d.depends_on FROM task_dependencies d
+             JOIN tasks t ON t.id = d.task_id WHERE t.list_id = ?",
+        )
+        .bind(list_id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// `task_id` queda bloqueada hasta que se termine `depends_on`.

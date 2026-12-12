@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeActivity } from './activityText'
+import { describeActivity, describeChange } from './activityText'
 
 describe('describeActivity', () => {
   it('describe cambios de campos', () => {
@@ -29,5 +29,14 @@ describe('describeActivity', () => {
     expect(describeActivity({ kind: 'comment_added', data: { body: 'Listo' } })).toBe('comentó: «Listo»')
     expect(describeActivity({ kind: 'task_recurred', data: { next_due: '2026-12-18' } })).toMatch(/se repetirá el 18 dic/)
     expect(describeActivity({ kind: 'dependency_added', data: { title: 'Diseño' } })).toBe('la hizo esperar a «Diseño»')
+  })
+})
+
+describe('fase 3', () => {
+  it('recordatorios, puntos y sprint', () => {
+    expect(describeActivity({ kind: 'reminder', data: { note: 'Llamar' } })).toBe('te recuerda: «Llamar»')
+    expect(describeActivity({ kind: 'reminder', data: { note: '' } })).toBe('te recuerda esta tarea')
+    expect(describeChange({ field: 'points', from: null, to: 3 })).toBe('puso los puntos: «3»')
+    expect(describeChange({ field: 'sprint', from: 'S1', to: 'S2' })).toBe('cambió el sprint de «S1» a «S2»')
   })
 })

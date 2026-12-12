@@ -21,6 +21,8 @@ const FIELD_NAMES: Record<string, string> = {
   list: 'la lista',
   assignees: 'los responsables',
   description: 'la descripción',
+  points: 'los puntos',
+  sprint: 'el sprint',
 }
 
 function show(field: string, v: unknown): string {
@@ -71,6 +73,8 @@ export function describeActivity(a: Pick<Activity, 'kind' | 'data'>): string {
       return `la hizo esperar a «${String(d.title ?? '')}»`
     case 'dependency_removed':
       return `quitó la espera a «${String(d.title ?? '')}»`
+    case 'reminder':
+      return d.note ? `te recuerda: «${String(d.note)}»` : 'te recuerda esta tarea'
     case 'task_updated': {
       const changes = (d.changes as Change[] | undefined) ?? []
       return changes.map(describeChange).join(', ') || 'actualizó la tarea'

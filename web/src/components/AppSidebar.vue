@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ChevronDown,
+  FilePlus,
+  FileText,
+  LayoutDashboard,
+  LayoutTemplate,
   Folder as FolderIcon,
   FolderPlus,
   Inbox,
@@ -26,7 +30,8 @@ import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { openPalette } from '@/composables/palette'
-import { guard } from '@/composables/toast'
+import { guard, toast } from '@/composables/toast'
+import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
 import type { Folder, List, SpaceTree } from '@/lib/types'
 import { usePrefs } from '@/stores/prefs'
@@ -39,6 +44,7 @@ const ws = useWorkspace()
 const prefs = usePrefs()
 const session = useSession()
 const router = useRouter()
+const route = useRoute()
 const { goToList, openTask } = useTaskNav()
 const addMenu = ref<number | null>(null)
 
@@ -83,6 +89,27 @@ async function addFolder(space: SpaceTree) {
   await guard(() => ws.createFolder(space.id, name))
   prefs.expandSpace(space.id)
 }
+
+async function addDoc(space: SpaceTree) {
+  addMenu.value = null
+  const title = await ask(`Nuevo doc en ${space.name}`)
+  if (!title) return
+  const doc = await guard(() => ws.createDoc(space.id, title))
+  if (!doc) return
+  prefs.expandSpace(space.id)
+  void router.push({ name: 'doc', params: { docId: doc.id } })
+  emit('navigate')
+}
+
+async function saveListTemplate(list: List) {
+  const name = await ask('Guardar la lista como plantilla', list.name)
+  if (!name) return
+  const tpl = await guard(() => api.saveListTemplate(list.id, name))
+  if (tpl) toast(`Plantilla «${tpl.name}» guardada. Úsala desde Plantillas del espacio.`)
+}
+
+const isSpacePage = (id: number) => route.name === 'space' && Number(route.params.spaceId) === id
+const isDoc = (id: number) => route.name === 'doc' && Number(route.params.docId) === id
 
 async function renameSpace(space: SpaceTree) {
   const name = await ask('Renombrar espacio', space.name)
@@ -163,6 +190,7 @@ async function removeList(list: List) {
               <div class="menu-list">
                 <button class="menu-item" @click="addList(space)"><ListPlus :size="14" />Nueva lista</button>
                 <button class="menu-item" @click="addFolder(space)"><FolderPlus :size="14" />Nueva carpeta</button>
+                <button class="menu-item" @click="addDoc(space)"><FilePlus :size="14" />Nuevo doc</button>
               </div>
             </PopoverMenu>
             <button class="icon-btn" title="Renombrar" @click="renameSpace(space)"><Pencil :size="13" /></button>
@@ -170,6 +198,14 @@ async function removeList(list: List) {
           </span>
         </div>
         <div class="lists">
+          <RouterLink
+            :to="{ name: 'space', params: { spaceId: space.id } }"
+            class="list-row"
+            :class="{ active: isSpacePage(space.id) }"
+            @click="emit('navigate')"
+          >
+            <LayoutDashboard :size="14" /><span class="name">Panel, sprints y más</span>
+          </RouterLink>
           <div
             v-for="folder in space.folders"
             :key="`f${folder.id}`"
@@ -192,12 +228,13 @@ async function removeList(list: List) {
                 :key="list.id"
                 :to="{ name: 'list', params: { listId: list.id } }"
                 class="list-row in-folder"
-                :class="{ active: list.id === ws.listId }"
+                :class="{ active: route.name === 'list' && list.id === ws.listId }"
                 @click="emit('navigate')"
               >
                 <ListIcon :size="14" />
                 <span class="name">{{ list.name }}</span>
                 <span class="row-actions" @click.prevent.stop>
+                  <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
                   <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
                   <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
                 </span>
@@ -210,17 +247,28 @@ async function removeList(list: List) {
             :key="list.id"
             :to="{ name: 'list', params: { listId: list.id } }"
             class="list-row"
-            :class="{ active: list.id === ws.listId }"
+            :class="{ active: route.name === 'list' && list.id === ws.listId }"
             @click="emit('navigate')"
           >
             <ListIcon :size="14" />
             <span class="name">{{ list.name }}</span>
             <span class="row-actions" @click.prevent.stop>
+              <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
               <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
               <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
             </span>
           </RouterLink>
           <div v-if="!space.lists.length && !space.folders.length" class="muted small empty-lists">Sin listas</div>
+          <RouterLink
+            v-for="doc in ws.docsOf(space.id)"
+            :key="`d${doc.id}`"
+            :to="{ name: 'doc', params: { docId: doc.id } }"
+            class="list-row"
+            :class="{ active: isDoc(doc.id) }"
+            @click="emit('navigate')"
+          >
+            <FileText :size="14" /><span class="name">{{ doc.title }}</span>
+          </RouterLink>
         </div>
       </div>
       <div v-if="ws.loaded && !ws.tree.length" class="muted small empty-lists">Crea tu primer espacio con +</div>

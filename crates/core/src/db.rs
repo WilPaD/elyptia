@@ -864,7 +864,7 @@ impl Db {
         let now_done = statuses.iter().find(|s| s.id == status_id).is_some_and(|s| s.is_done);
         let mut recurred: Option<String> = None;
         if let (true, false, Some(rule)) = (now_done, cur.is_done, recurrence) {
-            let today = chrono::Utc::now().date_naive();
+            let today = crate::today();
             due_date = Some(recurrence::advance(due_date.as_deref(), today, rule));
             start_date = start_date.map(|s| recurrence::advance(Some(&s), today, rule));
             status_id = statuses
@@ -1736,7 +1736,7 @@ mod tests {
             .unwrap();
         assert_eq!(v.config["filters"][0]["value"], 1);
         assert!(matches!(
-            db.create_view(&a, 1, NewView { name: "x".into(), kind: "gantt".into(), config: Value::Null }).await,
+            db.create_view(&a, 1, NewView { name: "x".into(), kind: "mapa".into(), config: Value::Null }).await,
             Err(Error::Invalid(_))
         ));
         let v = db.update_view(&a, v.id, ViewPatch { kind: Some("calendar".into()), ..Default::default() }).await.unwrap();

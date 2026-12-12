@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CalendarDays, Folder as FolderIcon, List as ListIcon, Pencil, Plus, SquareKanban, Table2, Trash2 } from '@lucide/vue'
+import { CalendarDays, ChartGantt, Folder as FolderIcon, List as ListIcon, Pencil, Plus, SquareKanban, Table2, Trash2 } from '@lucide/vue'
 import BoardView from '@/components/views/BoardView.vue'
 import CalendarView from '@/components/views/CalendarView.vue'
+import GanttView from '@/components/views/GanttView.vue'
 import ListView from '@/components/views/ListView.vue'
 import TableView from '@/components/views/TableView.vue'
 import ViewToolbar from '@/components/views/ViewToolbar.vue'
@@ -28,6 +29,7 @@ const KINDS: { kind: ViewKind; label: string; icon: unknown }[] = [
   { kind: 'board', label: 'Tablero', icon: SquareKanban },
   { kind: 'table', label: 'Tabla', icon: Table2 },
   { kind: 'calendar', label: 'Calendario', icon: CalendarDays },
+  { kind: 'gantt', label: 'Gantt', icon: ChartGantt },
 ]
 const iconFor = (k: ViewKind) => KINDS.find((x) => x.kind === k)?.icon ?? ListIcon
 
@@ -176,7 +178,7 @@ async function addList() {
     </div>
   </header>
 
-  <section id="content" :class="{ 'content-calendar': view.kind === 'calendar' }">
+  <section id="content" :class="{ 'content-calendar': view.kind === 'calendar', 'content-gantt': view.kind === 'gantt' }">
     <div v-if="ws.loaded && !ws.current" class="empty">
       <h2>Bienvenido a Orbita</h2>
       <p>Crea una lista para empezar a añadir tareas.</p>
@@ -186,6 +188,7 @@ async function addList() {
       <BoardView v-if="view.kind === 'board'" :list="ws.current.list" />
       <TableView v-else-if="view.kind === 'table'" :list="ws.current.list" />
       <CalendarView v-else-if="view.kind === 'calendar'" :list="ws.current.list" />
+      <GanttView v-else-if="view.kind === 'gantt'" :list="ws.current.list" />
       <ListView v-else :list="ws.current.list" />
     </template>
   </section>

@@ -253,7 +253,7 @@ impl Db {
 
     /// Sprint en curso (hoy entre sus fechas) del espacio.
     pub async fn current_sprint(&self, a: &Actor, space_id: i64) -> Result<Option<Sprint>> {
-        let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+        let today = crate::today().format("%Y-%m-%d").to_string();
         Ok(self
             .list_sprints(a, space_id)
             .await?
@@ -327,7 +327,7 @@ impl Db {
 
         let start = parse_day(&sprint.start_date)?;
         let end = parse_day(&sprint.end_date)?;
-        let today = Utc::now().date_naive();
+        let today = crate::today();
         let days = (end - start).num_days().max(0) + 1;
         let mut burndown = Vec::with_capacity(days as usize);
         for i in 0..days {
@@ -336,7 +336,7 @@ impl Db {
             // Lo completado antes del sprint cuenta como hecho desde el primer día.
             let done_by: f64 = rows
                 .iter()
-                .filter(|(_, c)| c.as_deref().is_some_and(|c| &c[..10] <= day.as_str()))
+                .filter(|(_, c)| c.as_deref().is_some_and(|c| crate::local_day(c) <= day))
                 .map(|(p, _)| weight(*p))
                 .sum();
             let ideal = if days > 1 { total * (1.0 - i as f64 / (days - 1) as f64) } else { 0.0 };
@@ -749,7 +749,7 @@ impl Db {
                 return Err(Error::Invalid("la lista es de otro espacio".into()));
             }
         }
-        let today = Utc::now().date_naive();
+        let today = crate::today();
         let today_s = today.format("%Y-%m-%d").to_string();
         let week_end = (today + Duration::days(6)).format("%Y-%m-%d").to_string();
         // Tareas del ámbito: (list) del espacio
@@ -829,13 +829,15 @@ impl Db {
         let this_monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
         let first_monday = this_monday - Duration::weeks(7);
         let completions: Vec<String> = sqlx::query_scalar(&format!(
-            "SELECT substr(t.completed_at, 1, 10) {scope} AND t.completed_at IS NOT NULL AND t.completed_at >= ?3"
+            "SELECT t.completed_at {scope} AND t.completed_at IS NOT NULL AND t.completed_at >= ?3"
         ))
         .bind(space_id)
         .bind(list_id)
-        .bind(first_monday.format("%Y-%m-%d").to_string())
+        // Un día de margen: se filtra después por el día local.
+        .bind((first_monday - Duration::days(1)).format("%Y-%m-%d").to_string())
         .fetch_all(&self.pool)
         .await?;
+        let completions: Vec<String> = completions.iter().map(|c| crate::local_day(c)).collect();
         let completed_per_week = (0..8)
             .map(|w| {
                 let start = first_monday + Duration::weeks(w);
@@ -944,7 +946,7 @@ mod tests {
     #[tokio::test]
     async fn sprints_y_burndown() {
         let (db, a) = setup().await;
-        let today = Utc::now().date_naive();
+        let today = crate::today();
         let start = (today - Duration::days(2)).format("%Y-%m-%d").to_string();
         let end = (today + Duration::days(2)).format("%Y-%m-%d").to_string();
         let sprint = db.create_sprint(&a, 1, NewSprint { name: "Sprint 1".into(), start_date: start, end_date: end, goal: "Beta".into() }).await.unwrap();
@@ -1037,7 +1039,7 @@ mod tests {
     #[tokio::test]
     async fn paneles_y_estadisticas() {
         let (db, a) = setup().await;
-        let yesterday = (Utc::now().date_naive() - Duration::days(1)).format("%Y-%m-%d").to_string();
+        let yesterday = (crate::today() - Duration::days(1)).format("%Y-%m-%d").to_string();
         let t1 = db.create_task(&a, NewTask { list_id: Some(1), title: "A".into(), priority: Some(1), due_date: Some(yesterday), points: Some(3.0), ..Default::default() }).await.unwrap();
         let t2 = db.create_task(&a, NewTask { list_id: Some(1), title: "B".into(), assignees: Some(vec![a.user_id]), points: Some(2.0), ..Default::default() }).await.unwrap();
         db.complete_task(&a, t2.id).await.unwrap();

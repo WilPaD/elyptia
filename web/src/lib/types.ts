@@ -142,6 +142,9 @@ export interface Task {
   due_date: string | null
   recurrence: Recurrence | null
   tags: string[]
+  sprint_id: number | null
+  points: number | null
+  completed_at: string | null
   assignees: UserRef[]
   /** Valores de campos personalizados por id de campo. */
   fields: Record<string, unknown>
@@ -210,7 +213,7 @@ export interface Notification extends Activity {
   read: boolean
 }
 
-export type ViewKind = 'list' | 'board' | 'table' | 'calendar'
+export type ViewKind = 'list' | 'board' | 'table' | 'calendar' | 'gantt'
 
 export interface SavedView {
   id: number
@@ -229,6 +232,8 @@ export interface TaskDetail extends Task {
   blocking: TaskRef[]
   time_entries: TimeEntry[]
   activity: Activity[]
+  mentioned_in: DocRef[]
+  reminders: Reminder[]
 }
 
 // ---------- Configuración de vistas ----------
@@ -259,6 +264,7 @@ export interface TaskFilter {
   folder_id?: number
   space_id?: number
   assignee_id?: number
+  sprint_id?: number
   due_from?: string
   due_to?: string
   status_id?: number
@@ -282,6 +288,8 @@ export interface NewTask {
   tags?: string[]
   assignees?: number[]
   fields?: Record<string, unknown>
+  sprint_id?: number
+  points?: number
 }
 
 export interface TaskPatch {
@@ -298,8 +306,135 @@ export interface TaskPatch {
   assignees?: number[]
   /** Cambia solo los campos indicados; `null` borra el valor. */
   fields?: Record<string, unknown>
+  sprint_id?: number | null
+  points?: number | null
   position?: number
   list_id?: number
   /** `null` convierte la subtarea en tarea principal. */
   parent_id?: number | null
+}
+
+// ---------- Fase 3 ----------
+
+export interface DocRef {
+  id: number
+  title: string
+}
+
+export interface DocSummary {
+  id: number
+  space_id: number
+  title: string
+  position: number
+  updated_at: string
+  updated_by_name: string | null
+  updated_via: string | null
+}
+
+export interface Doc extends DocSummary {
+  content: Record<string, unknown>
+  markdown: string
+  created_at: string
+  created_by_name: string | null
+  created_via: string | null
+  mentions: TaskRef[]
+}
+
+export interface Sprint {
+  id: number
+  space_id: number
+  name: string
+  start_date: string
+  end_date: string
+  goal: string
+}
+
+export interface SprintReport extends Sprint {
+  unit: 'points' | 'tasks'
+  total: number
+  done: number
+  total_tasks: number
+  done_tasks: number
+  burndown: { date: string; remaining: number | null; ideal: number }[]
+}
+
+export interface Automation {
+  id: number
+  space_id: number
+  list_id: number | null
+  name: string
+  enabled: boolean
+  trigger: { event: string; to?: unknown; from?: string }
+  conditions: { field: string; op: string; value?: unknown }[]
+  actions: ({ type: string } & Record<string, unknown>)[]
+  run_count: number
+  last_run_at: string | null
+  last_error: string | null
+}
+
+export interface Reminder {
+  id: number
+  task_id: number
+  task_title: string
+  user_id: number
+  remind_at: string
+  note: string
+  sent_at: string | null
+}
+
+export interface Template {
+  id: number
+  space_id: number
+  kind: 'task' | 'list'
+  name: string
+  data: Record<string, unknown>
+  created_at: string
+}
+
+export interface Widget {
+  type: 'totals' | 'by_status' | 'by_priority' | 'by_assignee' | 'by_list' | 'completed_per_week' | 'time_by_task' | 'overdue' | 'sprint'
+  title?: string
+  sprint_id?: number
+}
+
+export interface Dashboard {
+  id: number
+  space_id: number
+  name: string
+  widgets: Widget[]
+  position: number
+}
+
+export interface CountBy {
+  key: string
+  label: string
+  color: string | null
+  count: number
+}
+
+export interface SpaceStats {
+  totals: {
+    open: number
+    done: number
+    overdue: number
+    due_this_week: number
+    points_open: number
+    points_done: number
+    time_seconds: number
+  }
+  by_status: CountBy[]
+  by_priority: CountBy[]
+  by_assignee: CountBy[]
+  by_list: CountBy[]
+  completed_per_week: CountBy[]
+  time_by_task: CountBy[]
+  overdue: TaskRef[]
+}
+
+export interface UserSettings {
+  ntfy_url?: string
+  telegram_token?: string
+  telegram_token_set?: boolean
+  telegram_chat_id?: string
+  browser_notifications?: boolean
 }

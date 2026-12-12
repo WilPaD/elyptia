@@ -9,6 +9,7 @@ import AppDialog from '@/components/ui/AppDialog.vue'
 import { dialogState } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
 import { openPalette, paletteOpen } from '@/composables/palette'
+import { checkReminderAlerts } from '@/composables/reminderAlerts'
 import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
 import { onUnauthorized } from '@/lib/api'
 import { useSession } from '@/stores/session'
@@ -18,7 +19,10 @@ const ws = useWorkspace()
 const session = useSession()
 const router = useRouter()
 const route = useRoute()
-const { openTaskId, closeTask } = useTaskNav()
+const { openTaskId, closeTask, openTask } = useTaskNav()
+
+// Recordatorios nuevos → notificación del navegador (si está activada).
+watch(() => ws.unread, () => void checkReminderAlerts(openTask), { immediate: true })
 
 /** Barra lateral desplegada (solo en pantallas estrechas). */
 const sidebarOpen = ref(false)
@@ -48,7 +52,7 @@ watch(
       return
     }
     await guard(() => ws.loadTree())
-    await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread())])
+    await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread()), guard(() => ws.loadDocs())])
     ws.startSync(isBusy)
   },
   { immediate: true },

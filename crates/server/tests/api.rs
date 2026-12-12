@@ -669,7 +669,7 @@ async fn mcp_fase3() {
         assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
         serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
     };
-    let today = chrono::Utc::now().date_naive();
+    let today = orbita_core::today();
     let s = parse(&mcp.post("/mcp", call("create_sprint", json!({ "space_id": 1, "name": "Actual",
         "start_date": (today - chrono::Duration::days(1)).to_string(), "end_date": (today + chrono::Duration::days(6)).to_string() }))).await);
     let task = parse(&mcp.post("/mcp", call("create_task", json!({ "list_id": 1, "title": "Login", "sprint": "current", "points": 3 }))).await);

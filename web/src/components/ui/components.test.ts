@@ -4,38 +4,9 @@ import QuickAdd from './QuickAdd.vue'
 import StatusDot from './StatusDot.vue'
 import TaskMeta from './TaskMeta.vue'
 import type { Task } from '@/lib/types'
+import { makeTask } from '@/test/factories'
 
-const task = (over: Partial<Task> = {}): Task => ({
-  id: 1,
-  list_id: 1,
-  list_name: 'Tareas',
-  space_id: 1,
-  parent_id: null,
-  status_id: 1,
-  status_name: 'Por hacer',
-  status_color: '#94a3b8',
-  is_done: false,
-  title: 'Prueba',
-  description: '',
-  priority: 0,
-  start_date: null,
-  due_date: null,
-  recurrence: null,
-  tags: [],
-  assignees: [],
-  fields: {},
-  position: 1024,
-  subtask_count: 0,
-  blocked: false,
-  time_spent: 0,
-  created_at: '2026-12-01T00:00:00Z',
-  updated_at: '2026-12-01T00:00:00Z',
-  created_by_name: 'Yo',
-  updated_by_name: 'Yo',
-  created_via: null,
-  updated_via: null,
-  ...over,
-})
+const task = (over: Partial<Task> = {}): Task => makeTask({ title: 'Prueba', ...over })
 
 describe('StatusDot', () => {
   it('emite toggle sin propagar el clic', async () => {

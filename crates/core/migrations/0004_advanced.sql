@@ -125,3 +125,23 @@ CREATE TRIGGER templates_ad AFTER DELETE ON templates BEGIN UPDATE meta SET rev 
 CREATE TRIGGER dashboards_ai AFTER INSERT ON dashboards BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;
 CREATE TRIGGER dashboards_au AFTER UPDATE ON dashboards BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;
 CREATE TRIGGER dashboards_ad AFTER DELETE ON dashboards BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;
+
+-- ---------- Vistas: se añade el tipo "gantt" ----------
+-- SQLite no permite cambiar un CHECK: se recrea la tabla conservando los datos.
+CREATE TABLE views_new (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    list_id    INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('list', 'board', 'table', 'calendar', 'gantt')),
+    config     TEXT NOT NULL DEFAULT '{}',
+    position   REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO views_new (id, list_id, name, kind, config, position, created_at)
+    SELECT id, list_id, name, kind, config, position, created_at FROM views;
+DROP TABLE views;
+ALTER TABLE views_new RENAME TO views;
+CREATE INDEX views_list_idx ON views(list_id);
+CREATE TRIGGER views_ai AFTER INSERT ON views BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;
+CREATE TRIGGER views_au AFTER UPDATE ON views BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;
+CREATE TRIGGER views_ad AFTER DELETE ON views BEGIN UPDATE meta SET rev = rev + 1 WHERE id = 1; END;

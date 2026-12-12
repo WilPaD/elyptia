@@ -2,7 +2,7 @@
 // Paleta de comandos: buscar tareas, saltar a listas y crear tareas con una línea.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CirclePlus, Folder as FolderIcon, Inbox, List as ListIcon, Moon, Settings, SquareCheck } from '@lucide/vue'
+import { CirclePlus, FileText, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck } from '@lucide/vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import { closePalette, paletteInitial } from '@/composables/palette'
 import { useTaskNav } from '@/composables/navigation'
@@ -150,6 +150,36 @@ const items = computed<Item[]>(() => {
           },
         })
       }
+    }
+  }
+  for (const d of ws.docs) {
+    if (q && d.title.toLowerCase().includes(q)) {
+      out.push({
+        id: `d${d.id}`,
+        section: 'Docs',
+        label: d.title,
+        hint: ws.findSpace(d.space_id)?.name,
+        icon: FileText,
+        run: () => {
+          closePalette()
+          void router.push({ name: 'doc', params: { docId: d.id } })
+        },
+      })
+    }
+  }
+  for (const sp of ws.tree) {
+    const label = `${sp.name}: paneles, sprints y automatizaciones`
+    if (q && label.toLowerCase().includes(q)) {
+      out.push({
+        id: `s${sp.id}`,
+        section: 'Espacios',
+        label,
+        icon: LayoutDashboard,
+        run: () => {
+          closePalette()
+          void router.push({ name: 'space', params: { spaceId: sp.id } })
+        },
+      })
     }
   }
   const actions: Item[] = [

@@ -13,7 +13,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use serde_json::{json, Value};
 
 use crate::db::required_name;
@@ -406,7 +406,7 @@ impl Db {
                 }
                 "set_due_in_days" => {
                     let days = action.get("days").and_then(Value::as_i64).unwrap_or(0).clamp(-3650, 3650);
-                    let due = (Utc::now().date_naive() + Duration::days(days)).format("%Y-%m-%d").to_string();
+                    let due = (crate::today() + Duration::days(days)).format("%Y-%m-%d").to_string();
                     // Si el inicio quedara después, se ajusta.
                     let start = task.start_date.as_ref().filter(|s| s.as_str() > due.as_str()).map(|_| None);
                     self.update_task(actor, task.id, TaskPatch { due_date: Some(Some(due)), start_date: start, ..Default::default() })

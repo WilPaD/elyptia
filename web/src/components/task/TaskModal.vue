@@ -3,19 +3,24 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   AlignLeft,
   Ban,
+  Bell,
   Calendar,
   CalendarClock,
   Check,
   ChevronLeft,
   Circle,
+  FileText,
   Flag,
+  Gauge,
   Hash,
   Link2,
   List as ListIcon,
+  LayoutTemplate,
   ListTree,
   Play,
   Plus,
   Repeat,
+  Rocket,
   Square,
   Tag,
   Timer,
@@ -31,11 +36,12 @@ import StatusPill from '@/components/ui/StatusPill.vue'
 import FieldCreator from './FieldCreator.vue'
 import { ask, confirmDelete, dialogState } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
-import { guard } from '@/composables/toast'
+import { guard, toast } from '@/composables/toast'
 import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
 import { colorFor, fmtClock, fmtDateTime, fmtDuration, parseTags, PRIORITIES } from '@/lib/format'
-import type { Freq, List, Priority, SpaceTree, Task, TaskDetail, TaskPatch } from '@/lib/types'
+import type { Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
+import { reminderPresets, toIsoWithZone } from '@/lib/reminders'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -90,6 +96,57 @@ async function load() {
 }
 
 watch(() => props.taskId, load, { immediate: true })
+
+// Sprints del espacio de la tarea
+const sprints = ref<Sprint[]>([])
+watch(
+  () => task.value?.space_id,
+  async (sid) => {
+    sprints.value = sid ? ((await guard(() => api.sprints(sid))) ?? []) : []
+  },
+  { immediate: true },
+)
+
+function onPoints(e: Event) {
+  const raw = (e.target as HTMLInputElement).value.trim().replace(',', '.')
+  const points = raw === '' ? null : Number(raw)
+  if (points !== null && (!Number.isFinite(points) || points < 0)) {
+    ;(e.target as HTMLInputElement).value = task.value?.points?.toString() ?? ''
+    return
+  }
+  if (points !== task.value?.points) void save({ points })
+}
+
+// ---------- Recordatorios ----------
+
+const reminderAt = ref('')
+const reminderNote = ref('')
+const presets = computed(() => reminderPresets(new Date()))
+
+async function addReminder(at?: Date) {
+  if (!task.value) return
+  const when = at ?? (reminderAt.value ? new Date(reminderAt.value) : null)
+  if (!when || Number.isNaN(when.getTime())) return
+  const r = await guard(() => api.addReminder(task.value!.id, { remind_at: toIsoWithZone(when), note: reminderNote.value.trim() }))
+  if (!r) return
+  reminderAt.value = ''
+  reminderNote.value = ''
+  void ws.settle()
+  await load()
+}
+
+async function deleteReminder(id: number) {
+  await guard(() => api.deleteReminder(id))
+  await load()
+}
+
+async function saveAsTemplate() {
+  if (!task.value) return
+  const name = await ask('Guardar como plantilla', task.value.title)
+  if (!name) return
+  const tpl = await guard(() => api.saveTaskTemplate(task.value!.id, name))
+  if (tpl) toast(`Plantilla «${tpl.name}» guardada. Úsala desde Plantillas del espacio.`)
+}
 // Cambios hechos por un agente u otra ventana
 watch(() => ws.remoteTick, load)
 
@@ -263,6 +320,7 @@ onBeforeUnmount(() => {
         </template>
         <div class="spacer" />
         <span class="small">#{{ task.id }}</span>
+        <button class="icon-btn" title="Guardar como plantilla" @click="saveAsTemplate"><LayoutTemplate :size="15" /></button>
         <button class="icon-btn danger" title="Eliminar tarea" @click="remove"><Trash2 :size="15" /></button>
         <button class="icon-btn" title="Cerrar (Esc)" @click="emit('close')"><X :size="16" /></button>
       </div>
@@ -371,6 +429,20 @@ onBeforeUnmount(() => {
               />
             </div>
             <div class="field">
+              <span class="flabel"><Rocket :size="15" />Sprint</span>
+              <select
+                :value="task.sprint_id ?? ''"
+                @change="save({ sprint_id: Number(($event.target as HTMLSelectElement).value) || null })"
+              >
+                <option value="">Sin sprint</option>
+                <option v-for="sp in sprints" :key="sp.id" :value="sp.id">{{ sp.name }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <span class="flabel"><Gauge :size="15" />Puntos</span>
+              <input type="number" min="0" step="0.5" :value="task.points ?? ''" placeholder="—" @change="onPoints" />
+            </div>
+            <div class="field">
               <span class="flabel"><Timer :size="15" />Tiempo</span>
               <span class="time-cell">
                 <span>{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
@@ -444,6 +516,41 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+
+          <div class="section-title"><Bell :size="16" />Recordatorios</div>
+          <div class="reminders">
+            <div v-for="r in task.reminders" :key="r.id" class="reminder">
+              <Bell :size="13" class="muted" />
+              <strong>{{ fmtDateTime(r.remind_at) }}</strong>
+              <span v-if="r.note" class="muted">— {{ r.note }}</span>
+              <button class="icon-btn danger" title="Quitar recordatorio" @click="deleteReminder(r.id)"><X :size="13" /></button>
+            </div>
+            <div class="reminder-add">
+              <button v-for="p in presets" :key="p.label" class="chip" @click="addReminder(p.at)">{{ p.label }}</button>
+              <input v-model="reminderAt" type="datetime-local" aria-label="Fecha y hora del recordatorio" />
+              <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
+              <button class="ghost" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
+            </div>
+            <p class="muted small" style="margin: 0">
+              Llegan a tu bandeja y, si los configuras en Ajustes → Notificaciones, a ntfy, Telegram o el escritorio.
+            </p>
+          </div>
+
+          <template v-if="task.mentioned_in.length">
+            <div class="section-title"><FileText :size="16" />Mencionada en</div>
+            <div class="task-links">
+              <RouterLink
+                v-for="d in task.mentioned_in"
+                :key="d.id"
+                :to="{ name: 'doc', params: { docId: d.id } }"
+                class="task-link"
+                style="text-decoration: none"
+                @click="emit('close')"
+              >
+                <FileText :size="14" class="muted" />{{ d.title }}
+              </RouterLink>
+            </div>
+          </template>
 
           <template v-if="task.time_entries.length">
             <div class="section-title"><Timer :size="16" />Registros de tiempo</div>

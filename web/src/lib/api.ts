@@ -1,5 +1,16 @@
 import type {
   Activity,
+  Automation,
+  Dashboard,
+  Doc,
+  DocSummary,
+  Reminder,
+  SpaceStats,
+  Sprint,
+  SprintReport,
+  Template,
+  UserSettings,
+  Widget,
   AuthStatus,
   Comment,
   CreatedToken,
@@ -150,6 +161,8 @@ export const api = {
   deleteField: (id: number) => request<void>('DELETE', `/fields/${id}`),
 
   // Dependencias
+  listDependencies: (listId: number) =>
+    request<{ task_id: number; depends_on: number }[]>('GET', `/lists/${listId}/dependencies`),
   addDependency: (taskId: number, dependsOn: number) =>
     request<TaskDetail>('POST', `/tasks/${taskId}/dependencies`, { depends_on: dependsOn }),
   removeDependency: (taskId: number, dependsOn: number) =>
@@ -176,4 +189,51 @@ export const api = {
   updateView: (id: number, patch: { name?: string; kind?: ViewKind; config?: Partial<ViewConfig> }) =>
     request<SavedView>('PATCH', `/views/${id}`, patch),
   deleteView: (id: number) => request<void>('DELETE', `/views/${id}`),
+
+  // Docs
+  docs: (spaceId?: number, q?: string) => request<DocSummary[]>('GET', `/docs${toQuery({ space_id: spaceId, q })}`),
+  doc: (id: number) => request<Doc>('GET', `/docs/${id}`),
+  createDoc: (body: { space_id: number; title: string; markdown?: string }) => request<Doc>('POST', '/docs', body),
+  updateDoc: (id: number, patch: { title?: string; content?: unknown; position?: number }) =>
+    request<Doc>('PATCH', `/docs/${id}`, patch),
+  deleteDoc: (id: number) => request<void>('DELETE', `/docs/${id}`),
+
+  // Sprints
+  sprints: (spaceId: number) => request<Sprint[]>('GET', `/spaces/${spaceId}/sprints`),
+  createSprint: (spaceId: number, body: { name: string; start_date: string; end_date: string; goal?: string }) =>
+    request<Sprint>('POST', `/spaces/${spaceId}/sprints`, body),
+  updateSprint: (id: number, patch: Partial<Omit<Sprint, 'id' | 'space_id'>>) => request<Sprint>('PATCH', `/sprints/${id}`, patch),
+  deleteSprint: (id: number) => request<void>('DELETE', `/sprints/${id}`),
+  sprintReport: (id: number) => request<SprintReport>('GET', `/sprints/${id}/report`),
+
+  // Automatizaciones
+  automations: (spaceId: number) => request<Automation[]>('GET', `/spaces/${spaceId}/automations`),
+  createAutomation: (spaceId: number, body: Omit<Automation, 'id' | 'space_id' | 'run_count' | 'last_run_at' | 'last_error'>) =>
+    request<Automation>('POST', `/spaces/${spaceId}/automations`, body),
+  updateAutomation: (id: number, patch: Partial<Automation>) => request<Automation>('PATCH', `/automations/${id}`, patch),
+  deleteAutomation: (id: number) => request<void>('DELETE', `/automations/${id}`),
+
+  // Recordatorios y ajustes
+  addReminder: (taskId: number, body: { remind_at: string; note?: string }) =>
+    request<Reminder>('POST', `/tasks/${taskId}/reminders`, body),
+  deleteReminder: (id: number) => request<void>('DELETE', `/reminders/${id}`),
+  settings: () => request<UserSettings>('GET', '/settings'),
+  updateSettings: (patch: Partial<Record<keyof UserSettings, unknown>>) => request<UserSettings>('PATCH', '/settings', patch),
+  testNotification: () => request<{ ok: boolean; errors: string[] }>('POST', '/settings/test-notification'),
+
+  // Plantillas
+  templates: (spaceId: number) => request<Template[]>('GET', `/spaces/${spaceId}/templates`),
+  saveTaskTemplate: (taskId: number, name: string) => request<Template>('POST', `/tasks/${taskId}/template`, { name }),
+  saveListTemplate: (listId: number, name: string) => request<Template>('POST', `/lists/${listId}/template`, { name }),
+  applyTemplate: (id: number, body: { list_id?: number; space_id?: number; folder_id?: number | null; name?: string }) =>
+    request<Task | List>('POST', `/templates/${id}/apply`, body),
+  deleteTemplate: (id: number) => request<void>('DELETE', `/templates/${id}`),
+
+  // Paneles
+  dashboards: (spaceId: number) => request<Dashboard[]>('GET', `/spaces/${spaceId}/dashboards`),
+  createDashboard: (spaceId: number, body: { name: string; widgets: Widget[] }) =>
+    request<Dashboard>('POST', `/spaces/${spaceId}/dashboards`, body),
+  updateDashboard: (id: number, patch: { name?: string; widgets?: Widget[] }) => request<Dashboard>('PATCH', `/dashboards/${id}`, patch),
+  deleteDashboard: (id: number) => request<void>('DELETE', `/dashboards/${id}`),
+  stats: (spaceId: number, listId?: number) => request<SpaceStats>('GET', `/spaces/${spaceId}/stats${toQuery({ list_id: listId })}`),
 }

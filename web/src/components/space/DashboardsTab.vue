@@ -1,0 +1,149 @@
+<script setup lang="ts">
+// Paneles del espacio: widgets con estadísticas. Sin paneles guardados se muestra uno por defecto,
+// que se guarda en cuanto se personaliza.
+import { computed, ref, watch } from 'vue'
+import { Pencil, Plus, Trash2, X } from '@lucide/vue'
+import PopoverMenu from '@/components/ui/PopoverMenu.vue'
+import { ask, confirmDelete } from '@/composables/dialog'
+import { guard } from '@/composables/toast'
+import { api } from '@/lib/api'
+import { DEFAULT_WIDGETS, WIDGETS, widgetInfo } from '@/lib/dashboard'
+import type { Dashboard, SpaceStats, Sprint, Widget } from '@/lib/types'
+import { useWorkspace } from '@/stores/workspace'
+import DashboardWidget from './DashboardWidget.vue'
+
+const props = defineProps<{ spaceId: number }>()
+const ws = useWorkspace()
+
+const dashboards = ref<Dashboard[]>([])
+const activeId = ref<number | null>(null)
+const stats = ref<SpaceStats | null>(null)
+const sprints = ref<Sprint[]>([])
+const listId = ref<number | null>(null)
+const addOpen = ref(false)
+
+const space = computed(() => ws.findSpace(props.spaceId))
+const active = computed(() => dashboards.value.find((d) => d.id === activeId.value) ?? null)
+const widgets = computed<Widget[]>(() => active.value?.widgets ?? DEFAULT_WIDGETS)
+
+async function load() {
+  const [d, sp] = await Promise.all([guard(() => api.dashboards(props.spaceId)), guard(() => api.sprints(props.spaceId))])
+  dashboards.value = d ?? []
+  sprints.value = sp ?? []
+  if (!dashboards.value.some((x) => x.id === activeId.value)) activeId.value = dashboards.value[0]?.id ?? null
+}
+
+async function loadStats() {
+  stats.value = (await guard(() => api.stats(props.spaceId, listId.value ?? undefined))) ?? stats.value
+}
+
+watch(() => props.spaceId, () => {
+  listId.value = null
+  void load()
+}, { immediate: true })
+watch([() => props.spaceId, listId, () => ws.remoteTick, () => ws.tasks], loadStats, { immediate: true })
+
+/** Guarda los widgets (crea el panel si era el de por defecto). */
+async function saveWidgets(next: Widget[]) {
+  if (active.value) {
+    const d = await guard(() => api.updateDashboard(active.value!.id, { widgets: next }))
+    if (d) dashboards.value = dashboards.value.map((x) => (x.id === d.id ? d : x))
+  } else {
+    const d = await guard(() => api.createDashboard(props.spaceId, { name: 'Resumen', widgets: next }))
+    if (d) {
+      dashboards.value.push(d)
+      activeId.value = d.id
+    }
+  }
+}
+
+function addWidget(w: Widget) {
+  addOpen.value = false
+  void saveWidgets([...widgets.value, w])
+}
+
+function removeWidget(i: number) {
+  void saveWidgets(widgets.value.filter((_, j) => j !== i))
+}
+
+async function newDashboard() {
+  const name = await ask('Nuevo panel', 'Panel')
+  if (!name) return
+  const d = await guard(() => api.createDashboard(props.spaceId, { name, widgets: DEFAULT_WIDGETS }))
+  if (d) {
+    dashboards.value.push(d)
+    activeId.value = d.id
+  }
+}
+
+async function rename() {
+  if (!active.value) return
+  const name = await ask('Renombrar panel', active.value.name)
+  if (!name) return
+  const d = await guard(() => api.updateDashboard(active.value!.id, { name }))
+  if (d) dashboards.value = dashboards.value.map((x) => (x.id === d.id ? d : x))
+}
+
+async function remove() {
+  if (!active.value || !(await confirmDelete(`¿Eliminar el panel «${active.value.name}»?`, 'Los datos no se borran, solo el panel.'))) return
+  await guard(() => api.deleteDashboard(active.value!.id))
+  await load()
+}
+
+const titleOf = (w: Widget) => {
+  if (w.title) return w.title
+  if (w.type === 'sprint') return `Sprint: ${sprints.value.find((s) => s.id === w.sprint_id)?.name ?? '—'}`
+  return widgetInfo(w.type).title
+}
+</script>
+
+<template>
+  <div class="page">
+    <div class="page-head">
+      <div class="chip-list">
+        <button v-for="d in dashboards" :key="d.id" class="chip" :class="{ active: d.id === activeId }" @click="activeId = d.id">
+          {{ d.name }}
+        </button>
+        <span v-if="!dashboards.length" class="chip active">Resumen</span>
+        <button class="chip" title="Nuevo panel" @click="newDashboard"><Plus :size="13" />Panel</button>
+      </div>
+      <div class="spacer" />
+      <select v-model="listId" class="inline-input" aria-label="Ámbito">
+        <option :value="null">Todo el espacio</option>
+        <option v-for="l in space?.lists ?? []" :key="l.id" :value="l.id">{{ l.name }}</option>
+      </select>
+      <PopoverMenu v-model:open="addOpen" width="230px" align="right">
+        <template #trigger>
+          <button class="ghost" @click="addOpen = !addOpen"><Plus :size="14" />Widget</button>
+        </template>
+        <div class="menu-list">
+          <template v-for="w in WIDGETS" :key="w.type">
+            <template v-if="w.type === 'sprint'">
+              <button v-for="sp in sprints" :key="`s${sp.id}`" class="menu-item" @click="addWidget({ type: 'sprint', sprint_id: sp.id })">
+                Sprint: {{ sp.name }}
+              </button>
+            </template>
+            <button v-else class="menu-item" @click="addWidget({ type: w.type })">{{ w.title }}</button>
+          </template>
+        </div>
+      </PopoverMenu>
+      <template v-if="active">
+        <button class="icon-btn" title="Renombrar panel" @click="rename"><Pencil :size="14" /></button>
+        <button class="icon-btn danger" title="Eliminar panel" @click="remove"><Trash2 :size="14" /></button>
+      </template>
+    </div>
+
+    <div v-if="stats" class="cards">
+      <section v-for="(w, i) in widgets" :key="i" class="wcard" :class="{ wide: widgetInfo(w.type).wide }">
+        <div class="wcard-head">
+          {{ titleOf(w) }}
+          <span class="row-actions">
+            <button class="icon-btn" title="Quitar widget" @click="removeWidget(i)"><X :size="14" /></button>
+          </span>
+        </div>
+        <DashboardWidget :widget="w" :stats="stats" />
+      </section>
+    </div>
+    <p v-if="stats && !widgets.length" class="muted">Este panel está vacío. Añade widgets con el botón «Widget».</p>
+  </div>
+</template>

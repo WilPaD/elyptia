@@ -170,6 +170,7 @@ fn api_v1() -> Router<AppState> {
         .route("/folders/{id}", patch(update_folder).delete(delete_folder))
         .route("/lists/{id}/views", get(list_views).post(create_view))
         .route("/views/{id}", patch(update_view).delete(delete_view))
+        .route("/lists/{id}/dependencies", get(list_dependencies))
         .route("/tasks/{id}/dependencies", post(add_dependency))
         .route("/tasks/{id}/dependencies/{other}", delete(remove_dependency))
         .route("/tasks/{id}/activity", get(task_activity))
@@ -817,6 +818,11 @@ async fn update_view(
 async fn delete_view(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
     st.db.delete_view(&auth.actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_dependencies(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Value> {
+    let pairs = st.db.list_dependencies(&auth.actor, id).await?;
+    Ok(Json(json!(pairs.iter().map(|(t, d)| json!({ "task_id": t, "depends_on": d })).collect::<Vec<_>>())))
 }
 
 #[derive(Deserialize)]

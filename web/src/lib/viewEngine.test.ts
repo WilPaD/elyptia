@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, applyFilters, daysBetween, groupTasks, normalizeConfig, sortTasks, type Ctx } from './viewEngine'
 import type { CustomField, Task } from './types'
+import { makeTask } from '@/test/factories'
 
 const field: CustomField = {
   id: 7,
@@ -28,41 +29,7 @@ const ctx: Ctx = {
   ],
 }
 
-let seq = 0
-function task(over: Partial<Task> = {}): Task {
-  seq++
-  return {
-    id: seq,
-    list_id: 1,
-    list_name: 'L',
-    space_id: 1,
-    parent_id: null,
-    status_id: 1,
-    status_name: 'Por hacer',
-    status_color: '#999',
-    is_done: false,
-    title: `T${seq}`,
-    description: '',
-    priority: 0,
-    start_date: null,
-    due_date: null,
-    recurrence: null,
-    tags: [],
-    assignees: [],
-    fields: {},
-    position: seq * 1024,
-    subtask_count: 0,
-    blocked: false,
-    time_spent: 0,
-    created_at: '2026-12-01T00:00:00Z',
-    updated_at: '2026-12-01T00:00:00Z',
-    created_by_name: null,
-    updated_by_name: null,
-    created_via: null,
-    updated_via: null,
-    ...over,
-  }
-}
+const task = (over: Partial<Task> = {}): Task => makeTask({ list_name: 'L', status_color: '#999', ...over })
 
 const me = { id: 1, username: 'yo', name: 'Yo' }
 const ana = { id: 2, username: 'ana', name: 'Ana' }
