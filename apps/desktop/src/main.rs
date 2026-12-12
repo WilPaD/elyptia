@@ -350,6 +350,20 @@ fn open_capture(app: &AppHandle) {
     });
 }
 
+/// Icono simbólico de la bandeja: una sola tinta, como los iconos del sistema (ver assets/tray-*.svg).
+/// - Linux: blanco, para la barra oscura de GNOME (y la mayoría de paneles).
+/// - macOS: negro como «plantilla»; el sistema lo recolorea según la barra.
+/// - Windows: el logo a color (los iconos de su bandeja suelen serlo).
+fn tray_icon() -> Option<tauri::image::Image<'static>> {
+    #[cfg(target_os = "linux")]
+    let bytes: Option<&[u8]> = Some(include_bytes!("../icons/tray-light.png"));
+    #[cfg(target_os = "macos")]
+    let bytes: Option<&[u8]> = Some(include_bytes!("../icons/tray-dark.png"));
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let bytes: Option<&[u8]> = None;
+    bytes.and_then(|b| tauri::image::Image::from_bytes(b).ok())
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "tray-open", "Abrir Orbita", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "tray-capture", "Captura rápida", true, Some("Ctrl+Shift+Space"))?;
@@ -370,9 +384,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_main(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
+    tray = match tray_icon() {
+        Some(icon) if cfg!(target_os = "macos") => tray.icon_templated(icon),
+        Some(icon) => tray.icon(icon),
+        None => match app.default_window_icon() {
+            Some(icon) => tray.icon(icon.clone()),
+            None => tray,
+        },
+    };
     tray.build(app)?;
     Ok(())
 }

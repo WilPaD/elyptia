@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="58 58 396 396" width="64" height="64">
+  <!-- Orbita · icono simbólico de la bandeja (tinta negra, para barras claras y plantilla de macOS).
+       Una sola tinta sobre fondo transparente, como los iconos del sistema; los huecos entre
+       anillo, planeta y luna están recortados para que se lea a 16–22 px. -->
+  <defs>
+    <clipPath id="front"><rect x="-200" y="256" width="912" height="400"/></clipPath>
+    <clipPath id="back"><rect x="-200" y="-200" width="912" height="456"/></clipPath>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <g transform="rotate(-22 256 256)">
+        <!-- Mitad trasera del anillo -->
+        <ellipse cx="256" cy="256" rx="186" ry="74" fill="none" stroke="#fff" stroke-width="40" clip-path="url(#back)"/>
+        <!-- Luna con un hueco alrededor -->
+        <circle cx="404" cy="206" r="72" fill="#000"/>
+        <circle cx="404" cy="206" r="50" fill="#fff"/>
+      </g>
+      <!-- Planeta separado del anillo y con la marca recortada -->
+      <circle cx="256" cy="256" r="160" fill="#000"/>
+      <circle cx="256" cy="256" r="138" fill="#fff"/>
+      <path d="M190 258 l46 46 l88 -98" fill="none" stroke="#000" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Mitad delantera del anillo, por encima del planeta -->
+      <g transform="rotate(-22 256 256)" clip-path="url(#front)">
+        <ellipse cx="256" cy="256" rx="186" ry="74" fill="none" stroke="#000" stroke-width="84"/>
+        <ellipse cx="256" cy="256" rx="186" ry="74" fill="none" stroke="#fff" stroke-width="40"/>
+      </g>
+    </mask>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" fill="#000000" mask="url(#m)"/>
+</svg>
