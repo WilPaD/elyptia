@@ -12,6 +12,7 @@ terceros con licencias compatibles. Las principales dependencias directas:
 | [Pinia](https://github.com/vuejs/pinia) | MIT |
 | [vue-draggable-plus](https://github.com/Alfred-Skyblue/vue-draggable-plus) / [SortableJS](https://github.com/SortableJS/Sortable) | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) (iconos) | ISC; partes derivadas de Feather (MIT) |
+| [TipTap](https://github.com/ueberdosis/tiptap) / [ProseMirror](https://github.com/ProseMirror) (editor de docs) | MIT |
 
 ## Servidor y escritorio (Rust)
 
@@ -19,7 +20,8 @@ terceros con licencias compatibles. Las principales dependencias directas:
 |---|---|
 | [axum](https://github.com/tokio-rs/axum), [tokio](https://github.com/tokio-rs/tokio) | MIT |
 | [sqlx](https://github.com/launchbadge/sqlx) | MIT o Apache-2.0 |
-| [Tauri](https://github.com/tauri-apps/tauri) | MIT o Apache-2.0 |
+| [Tauri](https://github.com/tauri-apps/tauri) y sus plugins (notificaciones, atajo global, instancia única) | MIT o Apache-2.0 |
+| [ureq](https://github.com/algesten/ureq) (ntfy, Telegram) | MIT o Apache-2.0 |
 | [rust-embed](https://github.com/pyrossh/rust-embed) | MIT |
 | [serde](https://github.com/serde-rs/serde), [clap](https://github.com/clap-rs/clap), [chrono](https://github.com/chronotope/chrono) | MIT o Apache-2.0 |
 | [SQLite](https://sqlite.org) | Dominio público |

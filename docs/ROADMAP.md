@@ -57,16 +57,22 @@ Mejoras pendientes de la fase 2: campos personalizados por lista o carpeta (hoy 
 recurrencia "crear copia" además de "reabrir", vista semanal del calendario, mover listas entre
 carpetas arrastrando.
 
-## Fase 3: avanzado
+## Fase 3: avanzado ✅
 
-- [ ] Docs: editor de texto enriquecido (TipTap) con @menciones a tareas
-- [ ] Vista Gantt (con dependencias)
-- [ ] Paneles (dashboards) con gráficos
-- [ ] Sprints y puntos
-- [ ] Automatizaciones (disparador → condición → acción)
-- [ ] Recordatorios (notificaciones del sistema, ntfy, Telegram)
-- [ ] Escritorio: atajo global de captura rápida e icono en la bandeja del sistema
-- [ ] Plantillas de tareas y listas
+- [x] Docs: editor de texto enriquecido (TipTap) con @menciones a tareas; los agentes los leen y
+  escriben en Markdown
+- [x] Vista Gantt: arrastrar para mover o estirar, flechas de dependencia
+- [x] Paneles con widgets y gráficos (SVG propios, sin librerías)
+- [x] Sprints, puntos y burndown
+- [x] Automatizaciones (disparador → condiciones → acciones), sin cadenas entre ellas
+- [x] Recordatorios: bandeja, notificaciones del sistema (escritorio), del navegador, ntfy y Telegram
+- [x] Escritorio: captura rápida (atajo global o `orbita-desktop --capture`) e icono en la bandeja
+- [x] Plantillas de tareas (con subtareas) y de listas (con estados y tareas)
+
+Mejoras pendientes de la fase 3: edición colaborativa en tiempo real de los docs (Yjs, fase 4),
+docs anidados y dentro de listas, más disparadores (fecha de vencimiento alcanzada, a una hora),
+recordatorios relativos al vencimiento, widgets configurables (filtros, rangos de fechas) y
+cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión).
 
 ## Fase 4: en todas partes
 

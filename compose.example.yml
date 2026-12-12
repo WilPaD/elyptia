@@ -14,6 +14,9 @@ services:
     image: orbita:latest
     build: .
     restart: unless-stopped
+    environment:
+      TZ: Europe/Madrid                              # tu zona horaria
+      ORBITA_PUBLIC_URL: https://orbita.example.org  # enlaces en ntfy/Telegram
     volumes:
       - orbita-data:/data
 

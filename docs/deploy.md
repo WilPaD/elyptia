@@ -99,3 +99,11 @@ actualizar.
 | `ORBITA_PORT` | `3000` | Puerto |
 | `ORBITA_DB` | `/data/orbita.db` | Archivo de la base de datos |
 | `RUST_LOG` | `info` | Nivel del registro (`debug`, `warn`…) |
+| `TZ` | UTC | Zona horaria (p. ej. `America/Mexico_City`): decide qué es «hoy» para vencidas, recurrencias y sprints |
+| `ORBITA_PUBLIC_URL` | — | Dirección pública, para los enlaces de los recordatorios en ntfy y Telegram |
+
+## Recordatorios
+
+El servidor revisa cada 20 s los recordatorios vencidos. Siempre llegan a la bandeja; además, cada
+persona puede recibirlos por **ntfy** o **Telegram** (Ajustes › Notificaciones). Si el servidor no
+tiene salida a Internet, usa un servidor ntfy propio en tu red.

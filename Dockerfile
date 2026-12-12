@@ -29,6 +29,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # 3) Imagen final
 FROM debian:bookworm-slim
+# tzdata: "hoy" (vencidas, recurrencias, sprints) se calcula en la zona horaria de TZ.
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin orbita \
     && mkdir -p /data && chown orbita:orbita /data
 COPY --from=build /usr/local/bin/orbita-server /usr/local/bin/orbita-server
