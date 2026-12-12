@@ -81,6 +81,27 @@
       <p class="error" id="error" hidden></p>
     </section>
 
+    <section class="option" id="opt-move" hidden>
+      <h2>Mover mis datos a un servidor</h2>
+      <p>
+        Copia todo lo de este equipo (espacios, tareas, docs, historial…) a tu servidor, como espacios nuevos de tu
+        cuenta. Aquí no se borra nada. Crea antes en el servidor un token sin límites en <strong>Ajustes › Agentes</strong>.
+      </p>
+      <form id="form-move" style="display: flex; flex-direction: column; gap: 10px">
+        <input id="move-url" placeholder="https://orbita.ejemplo.com" autocomplete="url" required>
+        <input id="move-token" type="password" placeholder="Token (orb_…)" autocomplete="off" required>
+        <button id="btn-move">Copiar mis datos</button>
+      </form>
+      <p class="error" id="move-error" hidden></p>
+      <div id="move-done" hidden>
+        <p id="move-summary"></p>
+        <div class="row" style="margin-top: 10px">
+          <button id="btn-move-open">Usar el servidor desde ahora</button>
+          <button class="ghost" id="btn-move-stay">Seguir en este equipo</button>
+        </div>
+      </div>
+    </section>
+
     <footer>
       <span class="small" style="color: var(--muted)">Orbita <span id="version"></span></span>
       <button class="ghost" id="btn-cancel" hidden>Volver sin cambiar</button>
@@ -103,7 +124,44 @@
       if (info.mode === 'local') { $('cur-local').hidden = false; $('opt-local').classList.add('current') }
       if (info.mode === 'server') { $('cur-server').hidden = false; $('opt-server').classList.add('current') }
       $('btn-cancel').hidden = !info.mode
+      // Mover los datos: solo tiene sentido si se usaba este equipo.
+      $('opt-move').hidden = info.mode !== 'local'
+      if (location.hash === '#mover' && info.mode === 'local') {
+        $('opt-move').scrollIntoView()
+        $('move-url').focus()
+      }
     }
+
+    let movedTo = null
+    $('form-move').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      $('move-error').hidden = true
+      busy(true)
+      $('btn-move').textContent = 'Copiando…'
+      try {
+        const res = await invoke('move_to_server', { url: $('move-url').value, token: $('move-token').value })
+        movedTo = res.server
+        const c = res.report.counts || {}
+        const n = (k) => c[k] || 0
+        const spaces = (res.report.spaces || []).map((s) => s.name).join(', ')
+        $('move-summary').textContent =
+          `Listo: ${n('tasks')} tareas, ${n('docs')} docs y ${n('comments')} comentarios copiados a ${res.server} (${spaces}).` +
+          ((res.report.warnings || []).length ? ' ' + res.report.warnings.join(' ') : '')
+        $('form-move').hidden = true
+        $('move-done').hidden = false
+        $('move-token').value = ''
+      } catch (err) {
+        $('move-error').textContent = String(err)
+        $('move-error').hidden = false
+      }
+      $('btn-move').textContent = 'Copiar mis datos'
+      busy(false)
+    })
+    $('btn-move-open').addEventListener('click', async () => {
+      busy(true)
+      try { await invoke('use_server', { url: movedTo }) } catch (e) { $('move-error').textContent = String(e); $('move-error').hidden = false; busy(false) }
+    })
+    $('btn-move-stay').addEventListener('click', () => invoke('resume'))
 
     $('btn-local').addEventListener('click', async () => {
       busy(true)

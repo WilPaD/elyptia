@@ -83,15 +83,19 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
   `orbita done 12`, `orbita doc show 3`, salida en texto o `--json`; usa un token y la dirección
   del servidor, o la base local si se elige
 
-### Etapa 4.2: tus datos, dentro y fuera
+### Etapa 4.2: tus datos, dentro y fuera ✅
 
-- [ ] Exportar un espacio o todo: JSON completo (reimportable), CSV de tareas y docs en Markdown
-- [ ] Importar un export JSON de Orbita (restaurar o duplicar un espacio)
-- [ ] Importar desde ClickUp por su API: espacios, carpetas, listas, estados, tareas, subtareas,
-  campos personalizados, comentarios y docs, con vista previa y un informe de lo que no se pudo traer
-- [ ] Importar CSV (por ejemplo, desde una hoja de cálculo o Trello/Asana exportados)
-- [ ] Mover los datos de «este equipo» a un servidor desde la app de escritorio, conservando autores,
+- [x] Exportar un espacio o todo: JSON completo (reimportable), CSV de tareas y docs en Markdown (ZIP)
+- [x] Importar un export JSON de Orbita (restaurar o duplicar espacios; nunca sobrescribe)
+- [x] Importar desde ClickUp por su API: espacios, carpetas, listas, estados, tareas, subtareas,
+  campos personalizados, dependencias, comentarios y docs, con vista previa, progreso y un informe de
+  lo que no se pudo traer
+- [x] Importar CSV (hojas de cálculo, ClickUp, Trello, Asana…) con vista previa de las columnas
+- [x] Mover los datos de «este equipo» a un servidor desde la app de escritorio, conservando
   actividad y fechas, y cambiar después al modo servidor
+
+Pendiente de la 4.2: importar el tiempo registrado y las asignaciones a otras personas de ClickUp
+(hoy se avisa y se omiten), y exportar/importar desde la CLI.
 
 ### Etapa 4.3: móvil y sin conexión
 

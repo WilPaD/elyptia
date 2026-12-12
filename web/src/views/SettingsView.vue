@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Bell, Bot, DatabaseBackup, MonitorSmartphone, UserRound } from '@lucide/vue'
+import { ArrowLeftRight, Bell, Bot, DatabaseBackup, MonitorSmartphone, UserRound } from '@lucide/vue'
 import AccountSettings from '@/components/settings/AccountSettings.vue'
 import AgentSettings from '@/components/settings/AgentSettings.vue'
 import BackupSettings from '@/components/settings/BackupSettings.vue'
+import DataSettings from '@/components/settings/DataSettings.vue'
 import NotificationSettings from '@/components/settings/NotificationSettings.vue'
 import SessionSettings from '@/components/settings/SessionSettings.vue'
 import { useSession } from '@/stores/session'
@@ -17,6 +18,7 @@ const sections = computed(() =>
     { id: 'account', label: 'Cuenta', icon: UserRound, show: true },
     { id: 'notifications', label: 'Notificaciones', icon: Bell, show: true },
     { id: 'agents', label: 'Agentes', icon: Bot, show: true },
+    { id: 'data', label: 'Importar y exportar', icon: ArrowLeftRight, show: true },
     { id: 'sessions', label: 'Sesiones', icon: MonitorSmartphone, show: !session.local },
     { id: 'backup', label: 'Copia de seguridad', icon: DatabaseBackup, show: !!session.user?.is_admin },
   ].filter((s) => s.show),
@@ -48,6 +50,7 @@ const current = computed(() => {
       <AccountSettings v-if="current === 'account'" />
       <NotificationSettings v-else-if="current === 'notifications'" />
       <AgentSettings v-else-if="current === 'agents'" />
+      <DataSettings v-else-if="current === 'data'" />
       <SessionSettings v-else-if="current === 'sessions'" />
       <BackupSettings v-else-if="current === 'backup'" />
     </div>

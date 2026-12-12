@@ -1,5 +1,9 @@
 import type {
   Activity,
+  ClickUpPreview,
+  CsvReport,
+  ImportJob,
+  ImportReport,
   NewToken,
   Automation,
   Dashboard,
@@ -58,16 +62,25 @@ export function onUnauthorized(fn: () => void) {
   unauthorizedHandler = fn
 }
 
+/** Cuerpo ya preparado (p. ej. un CSV) en lugar de JSON. */
+class RawBody {
+  constructor(
+    readonly text: string,
+    readonly type: string,
+  ) {}
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {
     // Protección CSRF: el servidor rechaza cambios con cookie que no traigan esta cabecera.
     'X-Requested-With': 'orbita',
   }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const raw = body instanceof RawBody
+  if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json'
   const res = await fetch(API_BASE + path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : raw ? body.text : JSON.stringify(body),
   })
   if (!res.ok) {
     let message = res.statusText || `Error ${res.status}`
@@ -108,6 +121,21 @@ export const api = {
   createToken: (body: NewToken) => request<CreatedToken>('POST', '/tokens', body),
   revokeToken: (id: number) => request<void>('DELETE', `/tokens/${id}`),
   backupUrl: `${API_BASE}/backup`,
+
+  // Exportar e importar
+  exportUrl: (format: 'json' | 'csv' | 'markdown', spaceId?: number | null) =>
+    `${API_BASE}/export${toQuery({ format, space_id: spaceId ?? undefined })}`,
+  importJson: (data: unknown, dryRun: boolean) => request<ImportReport>('POST', `/import${toQuery({ dry_run: dryRun || undefined })}`, data),
+  importCsv: (text: string, opts: { space_id: number; list_id?: number | null; dry_run: boolean }) =>
+    request<CsvReport>(
+      'POST',
+      `/import/csv${toQuery({ space_id: opts.space_id, list_id: opts.list_id ?? undefined, dry_run: opts.dry_run || undefined })}`,
+      new RawBody(text, 'text/csv; charset=utf-8'),
+    ),
+  clickupPreview: (token: string) => request<ClickUpPreview>('POST', '/import/clickup/preview', { token }),
+  clickupImport: (body: { token: string; team_id: string; space_ids: string[]; include_comments: boolean; include_docs: boolean }) =>
+    request<{ job_id: string }>('POST', '/import/clickup', body),
+  importJob: (id: string) => request<ImportJob>('GET', `/import/jobs/${id}`),
 
   // Datos
   revision: () => request<{ rev: number }>('GET', '/rev'),

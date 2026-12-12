@@ -7,13 +7,15 @@
 //! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
 //!   token queda firmado con su nombre ("vía Claude Code").
 
+mod clickup;
 mod notify;
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -49,6 +51,8 @@ pub struct Options {
     pub on_reminder: Option<ReminderHook>,
     /// Dirección pública (p. ej. `https://orbita.example.org`) para los enlaces de las notificaciones.
     pub public_url: Option<String>,
+    /// API de ClickUp (por defecto la real; las pruebas usan una falsa).
+    pub clickup_base: Option<String>,
 }
 
 #[derive(Clone)]
@@ -62,6 +66,20 @@ struct Inner {
     local_key: Option<String>,
     on_reminder: Option<ReminderHook>,
     public_url: Option<String>,
+    clickup_base: String,
+    /// Importaciones en curso o terminadas (desde ClickUp), por id.
+    jobs: Mutex<HashMap<String, ImportJob>>,
+}
+
+/// Una importación larga que corre en segundo plano.
+#[derive(Clone)]
+struct ImportJob {
+    user_id: i64,
+    status: &'static str,
+    progress: Arc<Mutex<clickup::Progress>>,
+    report: Option<Value>,
+    error: Option<String>,
+    started: std::time::Instant,
 }
 
 impl AppState {
@@ -74,6 +92,8 @@ impl AppState {
                 local_key: opts.local_key,
                 on_reminder: opts.on_reminder,
                 public_url: opts.public_url.map(|u| u.trim_end_matches('/').to_string()),
+                clickup_base: opts.clickup_base.unwrap_or_else(|| clickup::DEFAULT_BASE.into()),
+                jobs: Mutex::new(HashMap::new()),
             }),
         })
     }
@@ -204,6 +224,13 @@ fn api_v1() -> Router<AppState> {
         .route("/spaces/{id}/dashboards", get(list_dashboards).post(create_dashboard))
         .route("/dashboards/{id}", patch(update_dashboard).delete(delete_dashboard))
         .route("/spaces/{id}/stats", get(space_stats))
+        // Fase 4.2: exportar e importar
+        .route("/export", get(export))
+        .route("/import", post(import_json).layer(DefaultBodyLimit::max(IMPORT_LIMIT)))
+        .route("/import/csv", post(import_csv).layer(DefaultBodyLimit::max(IMPORT_LIMIT)))
+        .route("/import/clickup/preview", post(clickup_preview))
+        .route("/import/clickup", post(clickup_import))
+        .route("/import/jobs/{id}", get(import_job))
         .fallback(api_not_found)
 }
 
@@ -578,6 +605,200 @@ async fn backup(State(st): State<AppState>, auth: Auth) -> Result<Response, ApiE
         bytes,
     )
         .into_response())
+}
+
+// ---------- Exportar e importar ----------
+
+/// Tamaño máximo de un archivo importado.
+const IMPORT_LIMIT: usize = 256 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    /// json (completo), csv (tareas) o markdown (docs en un ZIP)
+    #[serde(default = "default_export_format")]
+    format: String,
+    space_id: Option<i64>,
+}
+
+fn default_export_format() -> String {
+    "json".into()
+}
+
+/// Nombre de archivo sin caracteres problemáticos.
+fn file_slug(s: &str) -> String {
+    let slug: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c.to_lowercase().next().unwrap_or(c) } else { '-' })
+        .collect();
+    let slug = slug.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    if slug.is_empty() { "espacio".into() } else { slug.chars().take(40).collect() }
+}
+
+async fn export(State(st): State<AppState>, auth: Auth, Query(q): Query<ExportQuery>) -> Result<Response, ApiError> {
+    let scope = match q.space_id {
+        Some(id) => file_slug(&st.db.get_space(&auth.actor, id).await?.name),
+        None => "todo".into(),
+    };
+    let stamp = chrono::Local::now().format("%Y-%m-%d");
+    let (mime, ext, bytes): (&str, &str, Vec<u8>) = match q.format.as_str() {
+        "json" => {
+            let v = st.db.export_json(&auth.actor, q.space_id).await?;
+            ("application/json", "json", serde_json::to_vec_pretty(&v).map_err(|e| Error::Invalid(e.to_string()))?)
+        }
+        "csv" => ("text/csv; charset=utf-8", "csv", st.db.export_tasks_csv(&auth.actor, q.space_id).await?.into_bytes()),
+        "markdown" => {
+            let files = st.db.export_docs_markdown(&auth.actor, q.space_id).await?;
+            ("application/zip", "zip", zip_files(&files).map_err(|e| Error::Invalid(format!("no se pudo crear el ZIP: {e}")))?)
+        }
+        other => return Err(Error::Invalid(format!("formato desconocido '{other}' (json, csv o markdown)")).into()),
+    };
+    let name = format!("orbita-{scope}-{stamp}.{ext}");
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+fn zip_files(files: &[(String, String)]) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (path, content) in files {
+            zip.start_file(path.as_str(), opts)?;
+            zip.write_all(content.as_bytes())?;
+        }
+        if files.is_empty() {
+            zip.start_file("LEEME.txt", opts)?;
+            zip.write_all("No hay docs que exportar.\n".as_bytes())?;
+        }
+        zip.finish()?;
+    }
+    Ok(buf.into_inner())
+}
+
+#[derive(Deserialize)]
+struct DryRun {
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn import_json(State(st): State<AppState>, auth: Auth, Query(q): Query<DryRun>, Json(body): Json<Value>) -> ApiResult<transfer::ImportReport> {
+    Ok(Json(st.db.import_json(&auth.actor, &body, q.dry_run).await?))
+}
+
+#[derive(Deserialize)]
+struct CsvQuery {
+    space_id: i64,
+    list_id: Option<i64>,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn import_csv(State(st): State<AppState>, auth: Auth, Query(q): Query<CsvQuery>, body: String) -> ApiResult<csv_import::CsvReport> {
+    let opts = csv_import::CsvOptions { space_id: q.space_id, list_id: q.list_id };
+    Ok(Json(st.db.import_csv(&auth.actor, &body, opts, q.dry_run).await?))
+}
+
+#[derive(Deserialize)]
+struct ClickUpTokenBody {
+    token: String,
+}
+
+async fn clickup_preview(State(st): State<AppState>, auth: Auth, Json(b): Json<ClickUpTokenBody>) -> ApiResult<Value> {
+    if auth.actor.scope.is_limited() {
+        return Err(Error::Forbidden("un token con límites no puede importar".into()).into());
+    }
+    let base = st.inner.clickup_base.clone();
+    let v = tokio::task::spawn_blocking(move || {
+        let c = clickup::Client::new(&base, &b.token);
+        clickup::preview(&c).map(|mut v| {
+            // Cuántas llamadas hará, para estimar el tiempo (100 por minuto).
+            v["calls"] = json!(*c.calls.lock().unwrap());
+            v
+        })
+    })
+    .await
+    .map_err(|e| Error::Invalid(e.to_string()))?
+    .map_err(Error::Invalid)?;
+    Ok(Json(v))
+}
+
+async fn clickup_import(State(st): State<AppState>, auth: Auth, Json(req): Json<clickup::ImportRequest>) -> ApiResult<Value> {
+    if auth.actor.scope.is_limited() {
+        return Err(Error::Forbidden("un token con límites no puede importar".into()).into());
+    }
+    if req.space_ids.is_empty() {
+        return Err(Error::Invalid("elige al menos un espacio de ClickUp".into()).into());
+    }
+    let id = auth::random_secret(12);
+    let progress = Arc::new(Mutex::new(clickup::Progress { step: "Empezando…".into(), calls: 0 }));
+    st.inner.jobs.lock().unwrap().insert(
+        id.clone(),
+        ImportJob { user_id: auth.user.id, status: "running", progress: progress.clone(), report: None, error: None, started: std::time::Instant::now() },
+    );
+    let (state, job_id, actor, user) = (st.clone(), id.clone(), auth.actor.clone(), auth.user.clone());
+    tokio::spawn(async move {
+        let base = state.inner.clickup_base.clone();
+        let p2 = progress.clone();
+        let built = tokio::task::spawn_blocking(move || {
+            let c = clickup::Client::new(&base, &req.token);
+            clickup::build_export(&c, &req, (&user.username, &user.name), &p2)
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+        let result = match built {
+            Ok((export, warnings)) => match state.db.import_json(&actor, &export, false).await {
+                Ok(mut report) => {
+                    report.warnings.retain(|w| !w.contains("a tu nombre"));
+                    report.warnings.extend(warnings);
+                    Ok(serde_json::to_value(report).unwrap_or(Value::Null))
+                }
+                Err(e) => Err(e.to_string()),
+            },
+            Err(e) => Err(e),
+        };
+        if let Some(job) = state.inner.jobs.lock().unwrap().get_mut(&job_id) {
+            match result {
+                Ok(r) => {
+                    job.status = "done";
+                    job.report = Some(r);
+                }
+                Err(e) => {
+                    job.status = "error";
+                    job.error = Some(e);
+                }
+            }
+        }
+    });
+    Ok(Json(json!({ "job_id": id })))
+}
+
+async fn import_job(State(st): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Value> {
+    let mut jobs = st.inner.jobs.lock().unwrap();
+    // Se olvidan los trabajos terminados hace más de un día.
+    jobs.retain(|_, j| j.status == "running" || j.started.elapsed() < Duration::from_secs(86_400));
+    let job = jobs
+        .get(&id)
+        .filter(|j| j.user_id == auth.user.id)
+        .cloned()
+        .ok_or_else(|| Error::NotFound("importación".into()))?;
+    let p = job.progress.lock().unwrap().clone();
+    Ok(Json(json!({
+        "status": job.status,
+        "step": p.step,
+        "calls": p.calls,
+        "seconds": job.started.elapsed().as_secs(),
+        "report": job.report,
+        "error": job.error,
+    })))
 }
 
 fn chrono_stamp() -> String {

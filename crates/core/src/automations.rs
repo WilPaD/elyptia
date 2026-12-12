@@ -253,7 +253,7 @@ impl Db {
         before: Option<&'a Task>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
-            if a.via.as_deref().is_some_and(|v| v.starts_with(AUTOMATION_VIA)) {
+            if a.is_importing() || a.via.as_deref().is_some_and(|v| v.starts_with(AUTOMATION_VIA)) {
                 return Ok(());
             }
             let rows: Vec<AutomationRow> = sqlx::query_as(&format!(

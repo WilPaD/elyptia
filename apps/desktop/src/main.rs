@@ -256,6 +256,45 @@ async fn use_server(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Copia todos los datos de este equipo a un servidor (como espacios nuevos) con un token de la
+/// cuenta de destino. Los datos de este equipo no se tocan. Devuelve el informe de la importación.
+#[tauri::command]
+async fn move_to_server(url: String, token: String) -> Result<serde_json::Value, String> {
+    let token = token.trim().to_string();
+    if !token.starts_with("orb_") {
+        return Err("Pega un token de Orbita (empieza por «orb_»). Créalo en el servidor: Ajustes › Agentes.".into());
+    }
+    let url = tauri::async_runtime::spawn_blocking(move || check_server(&url)).await.map_err(|e| e.to_string())??;
+    // Exportación completa de la base de este equipo, como su usuario.
+    let db = Db::open(&Db::default_path()).await.map_err(|e| e.to_string())?;
+    let system = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "yo".into());
+    let user = db.ensure_local_user(&system).await.map_err(|e| e.to_string())?;
+    let export = db.export_json(&orbita_core::Actor::user(user.id), None).await.map_err(|e| e.to_string())?;
+    let report = tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(600)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let mut res = agent
+            .post(&format!("{url}/api/v1/import"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .send_json(&export)
+            .map_err(|e| format!("No se pudo enviar a {url}: {e}"))?;
+        let status = res.status().as_u16();
+        let body: serde_json::Value = res.body_mut().read_json().unwrap_or_default();
+        match status {
+            200 => Ok(serde_json::json!({ "server": url, "report": body })),
+            401 => Err("El servidor no acepta ese token (¿revocado o caducado?).".into()),
+            403 => Err(format!("El token no puede importar: {}", body["error"].as_str().unwrap_or("usa un token sin límites"))),
+            _ => Err(format!("El servidor respondió {status}: {}", body["error"].as_str().unwrap_or("error desconocido"))),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(report)
+}
+
 /// Vuelve a lo elegido sin cambiar nada (botón "Cancelar" de la pantalla de conexión).
 #[tauri::command]
 async fn resume(app: AppHandle) -> Result<(), String> {
@@ -399,10 +438,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let change = MenuItem::with_id(app, "change-server", "Cambiar de servidor…", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Captura rápida", true, None::<&str>)?;
+    let move_data = MenuItem::with_id(app, "move-data", "Mover mis datos a un servidor…", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Recargar", true, Some("CmdOrCtrl+R"))?;
     let quit = PredefinedMenuItem::quit(app, Some("Salir"))?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &reload, &sep, &quit])?;
+    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &move_data, &reload, &sep, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Editar",
@@ -442,7 +482,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![connect_info, use_local, use_server, resume])
+        .invoke_handler(tauri::generate_handler![connect_info, use_local, use_server, resume, move_to_server])
         .setup(move |app| {
             let handle = app.handle().clone();
             *app.state::<AppState>().settings.lock().unwrap() = load_settings(&handle);
@@ -472,6 +512,11 @@ fn main() {
                         let _ = window.reload();
                     }
                     "capture" => open_capture(app),
+                    "move-data" => {
+                        let mut url = connect_url();
+                        url.set_fragment(Some("mover"));
+                        let _ = window.navigate(url);
+                    }
                     _ => {}
                 }
             });

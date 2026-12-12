@@ -453,3 +453,43 @@ export interface UserSettings {
   /** Ya vio la introducción. */
   onboarding_done?: boolean
 }
+
+// ---------- Exportar e importar ----------
+
+export interface ImportReport {
+  spaces: { id: number; name: string }[]
+  counts: Record<string, number>
+  warnings: string[]
+  dry_run: boolean
+}
+
+export type CsvRole =
+  | 'title' | 'description' | 'status' | 'done' | 'priority' | 'due' | 'start' | 'tags' | 'assignees'
+  | 'list' | 'folder' | 'points' | 'sprint' | 'id' | 'parent' | 'created' | 'completed' | 'field' | 'ignored'
+
+export interface CsvReport {
+  columns: { name: string; role: CsvRole; field?: string }[]
+  rows: number
+  created: number
+  lists_created: string[]
+  statuses_created: string[]
+  warnings: string[]
+  errors: string[]
+  sample: { title: string; list: string | null; status: string | null; done: boolean; priority: number | null; due_date: string | null; tags: string[]; parent: string | null }[]
+  dry_run: boolean
+}
+
+export interface ClickUpPreview {
+  user: { username: string; email: string }
+  teams: { id: string; name: string; spaces: { id: string; name: string; lists: number; tasks: number }[] }[]
+  calls: number
+}
+
+export interface ImportJob {
+  status: 'running' | 'done' | 'error'
+  step: string
+  calls: number
+  seconds: number
+  report: ImportReport | null
+  error: string | null
+}

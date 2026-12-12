@@ -71,6 +71,9 @@ impl Db {
         .await?;
 
         let mut recipients: BTreeSet<i64> = BTreeSet::new();
+        if a.is_importing() {
+            return Ok(activity_id);
+        }
         if let Some(tid) = task_id {
             let ids: Vec<i64> = sqlx::query_scalar(
                 "SELECT user_id FROM task_assignees WHERE task_id = ?1

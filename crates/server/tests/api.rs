@@ -25,6 +25,7 @@ struct Res {
     headers: axum::http::HeaderMap,
     json: Value,
     text: String,
+    bytes: Vec<u8>,
 }
 
 impl Client {
@@ -37,6 +38,13 @@ impl Client {
     }
 
     async fn send(&mut self, method: &str, uri: &str, body: Option<Value>) -> Res {
+        match body {
+            Some(v) => self.send_raw(method, uri, "application/json", v.to_string()).await,
+            None => self.send_raw(method, uri, "", String::new()).await,
+        }
+    }
+
+    async fn send_raw(&mut self, method: &str, uri: &str, content_type: &str, body: String) -> Res {
         let mut req = Request::builder().method(method).uri(uri);
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, format!("orbita_session={c}"));
@@ -47,12 +55,11 @@ impl Client {
         if self.csrf {
             req = req.header("X-Requested-With", "orbita");
         }
-        let body = match body {
-            Some(v) => {
-                req = req.header(header::CONTENT_TYPE, "application/json");
-                Body::from(v.to_string())
-            }
-            None => Body::empty(),
+        let body = if content_type.is_empty() {
+            Body::empty()
+        } else {
+            req = req.header(header::CONTENT_TYPE, content_type);
+            Body::from(body)
         };
         let res = self.app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
         let status = res.status();
@@ -65,7 +72,7 @@ impl Client {
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Res { status, headers, json, text }
+        Res { status, headers, json, text, bytes: bytes.to_vec() }
     }
 
     async fn get(&mut self, uri: &str) -> Res {
@@ -773,4 +780,223 @@ async fn fase4_token_caducado() {
     let r = t.get("/api/v1/tree").await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert!(r.text.contains("caducó"), "{}", r.text);
+}
+
+#[tokio::test]
+async fn fase4_exportar_e_importar() {
+    let (_, _, mut c) = logged_in().await;
+    let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Exportable", "priority": 2 })).await.json["id"].as_i64().unwrap();
+    c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("Ver [@Exportable](orbita://task/{t})") })).await;
+
+    // JSON completo
+    let r = c.get("/api/v1/export?format=json&space_id=1").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.headers[header::CONTENT_DISPOSITION].to_str().unwrap().contains("orbita-personal-"));
+    assert_eq!(r.json["format"], "orbita-export");
+    let export = r.json.clone();
+
+    // Vista previa y luego importación de verdad
+    let preview = c.post("/api/v1/import?dry_run=true", export.clone()).await;
+    assert_eq!((preview.json["dry_run"].clone(), preview.json["counts"]["tasks"].clone()), (json!(true), json!(1)));
+    assert_eq!(c.get("/api/v1/tree").await.json.as_array().unwrap().len(), 1);
+    let r = c.post("/api/v1/import", export).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let new_space = r.json["spaces"][0]["id"].as_i64().unwrap();
+    let tasks = c.get(&format!("/api/v1/tasks?space_id={new_space}")).await.json;
+    assert_eq!(tasks[0]["title"], "Exportable");
+    let bad = c.post("/api/v1/import", json!({ "format": "otra-cosa" })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // CSV de tareas
+    let r = c.get("/api/v1/export?format=csv").await;
+    assert!(r.headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/csv"));
+    assert!(r.text.contains("Exportable"));
+
+    // Docs en ZIP
+    let r = c.get("/api/v1/export?format=markdown&space_id=1").await;
+    assert_eq!(r.headers[header::CONTENT_TYPE], "application/zip");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.bytes.clone())).unwrap();
+    let mut md = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("Personal/Plan.md").unwrap(), &mut md).unwrap();
+    assert!(md.contains(&format!("orbita://task/{t}")));
+
+    // Importar CSV (vista previa y de verdad)
+    let csv = "Nombre;Estado;Vencimiento\nComprar pan;Por hacer;20/12/2026\nPagar luz;Hecho;\n";
+    let r = c.send_raw("POST", "/api/v1/import/csv?space_id=1&list_id=1&dry_run=true", "text/csv", csv.into()).await;
+    assert_eq!((r.json["rows"].clone(), r.json["created"].clone()), (json!(2), json!(0)), "{}", r.text);
+    let r = c.send_raw("POST", "/api/v1/import/csv?space_id=1&list_id=1", "text/csv", csv.into()).await;
+    assert_eq!(r.json["created"], 2, "{}", r.text);
+    let tasks = c.get("/api/v1/tasks?list_id=1&include_done=true&q=Comprar").await.json;
+    assert_eq!(tasks[0]["due_date"], "2026-12-20");
+    // Un token de solo lectura puede exportar pero no importar
+    let ro = c.post("/api/v1/tokens", json!({ "name": "Lector", "read_only": true })).await.json["secret"].as_str().unwrap().to_string();
+    let (app2, _, _) = (c.app.clone(), (), ());
+    let mut t = Client::with_token(&app2, &ro);
+    assert_eq!(t.get("/api/v1/export?format=json").await.status, StatusCode::OK);
+    assert_eq!(t.post("/api/v1/import", json!({})).await.status, StatusCode::FORBIDDEN);
+}
+
+/// API de ClickUp de mentira, con las formas de la documentación oficial.
+async fn fake_clickup() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let handler = move |headers: axum::http::HeaderMap, uri: axum::http::Uri| {
+        let counter = counter.clone();
+        async move {
+            counter.fetch_add(1, Ordering::SeqCst);
+            if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("pk_test") {
+                return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "err": "Token invalid", "ECODE": "OAUTH_025" })));
+            }
+            let path = uri.path();
+            let q = uri.query().unwrap_or("");
+            let page = if q.contains("page=1") { 1 } else { 0 };
+            let ms = |d: &str| (chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp_millis()).to_string();
+            let fields = json!([
+                { "id": "cf-dd", "name": "Fase", "type": "drop_down", "value": 1,
+                  "type_config": { "options": [{ "id": "op-1", "name": "Idea", "orderindex": 0 }, { "id": "op-2", "name": "Diseño", "orderindex": 1 }] } },
+                { "id": "cf-num", "name": "Horas", "type": "number", "value": "8" },
+                { "id": "cf-rel", "name": "Relacionada", "type": "tasks", "value": [{ "id": "t3", "name": "Tres" }] },
+                { "id": "cf-usr", "name": "Revisor", "type": "users", "value": [{ "id": 9, "username": "wil" }] },
+                { "id": "cf-f", "name": "Fórmula", "type": "formula", "value": 3 },
+                { "id": "cf-empty", "name": "Vacío", "type": "short_text" }
+            ]);
+            let body = match path {
+                "/api/v2/user" => json!({ "user": { "id": 9, "username": "wil", "email": "wil@example.org" } }),
+                "/api/v2/team" => json!({ "teams": [{ "id": "t1", "name": "Mi workspace", "members": [] }] }),
+                "/api/v2/team/t1/space" => json!({ "spaces": [{ "id": "s1", "name": "Producto", "color": "#ff5500", "statuses": [
+                    { "status": "to do", "type": "open", "orderindex": 0, "color": "#d3d3d3" },
+                    { "status": "complete", "type": "closed", "orderindex": 1, "color": "#6bc950" }] }] }),
+                "/api/v2/space/s1/folder" => json!({ "folders": [{ "id": "f1", "name": "Clientes", "lists": [] }] }),
+                "/api/v2/folder/f1/list" => json!({ "lists": [{ "id": "l1", "name": "Acme", "task_count": "3" }] }),
+                "/api/v2/space/s1/list" => json!({ "lists": [{ "id": "l2", "name": "Backlog", "task_count": 1 }] }),
+                "/api/v2/list/l1" => json!({ "id": "l1", "statuses": [
+                    { "status": "to do", "type": "open", "orderindex": 0, "color": "#d3d3d3" },
+                    { "status": "in review", "type": "custom", "orderindex": 1, "color": "#ffcc00" },
+                    { "status": "complete", "type": "closed", "orderindex": 2, "color": "#6bc950" }] }),
+                "/api/v2/list/l2" => json!({ "id": "l2" }),
+                "/api/v2/list/l1/task" if page == 0 => json!({ "last_page": false, "tasks": [
+                    { "id": "t1", "name": "Uno", "markdown_description": "**Importante**", "status": { "status": "in review", "type": "custom" },
+                      "priority": { "id": "1", "priority": "urgent" }, "due_date": ms("2026-12-20"), "start_date": ms("2026-12-15"),
+                      "date_created": "1765000000000", "tags": [{ "name": "web" }], "parent": null,
+                      "assignees": [{ "id": 9, "username": "wil" }, { "id": 5, "username": "otra" }], "creator": { "id": 9, "username": "wil" },
+                      "points": 3, "custom_fields": fields, "dependencies": [] },
+                    { "id": "t2", "name": "Sub de uno", "status": { "status": "complete", "type": "closed" }, "priority": null,
+                      "date_done": "1765100000000", "parent": "t1", "creator": { "id": 5, "username": "otra" }, "tags": [], "assignees": [] }
+                ] }),
+                "/api/v2/list/l1/task" => json!({ "last_page": true, "tasks": [
+                    { "id": "t3", "name": "Tres", "status": { "status": "to do", "type": "open" }, "priority": { "id": "3" },
+                      "tags": [], "assignees": [], "creator": { "id": 9 },
+                      "dependencies": [{ "task_id": "t3", "depends_on": "t1", "type": 1 }] }
+                ] }),
+                "/api/v2/list/l2/task" => json!({ "last_page": true, "tasks": [
+                    { "id": "t4", "name": "Idea suelta", "text_content": "texto", "status": { "status": "to do", "type": "open" }, "tags": [], "assignees": [] }
+                ] }),
+                "/api/v2/task/t1/comment" => json!({ "comments": [
+                    { "id": "c2", "comment_text": "Revisado", "user": { "id": 5, "username": "otra" }, "date": "1765300000000" },
+                    { "id": "c1", "comment_text": "Empiezo", "user": { "id": 9, "username": "wil" }, "date": "1765200000000" }
+                ] }),
+                p if p.starts_with("/api/v2/task/") => json!({ "comments": [] }),
+                "/api/v3/workspaces/t1/docs" => json!({ "docs": [
+                    { "id": "d1", "name": "Manual", "parent": { "id": "s1", "type": 4 }, "date_created": 1765400000000_i64 }
+                ], "next_cursor": "" }),
+                "/api/v3/workspaces/t1/docs/d1/pages" => json!([
+                    { "name": "Manual", "content": "# Hola\n\n- [ ] Revisar", "pages": [{ "name": "Detalle", "content": "Texto", "pages": [] }] }
+                ]),
+                _ => return (StatusCode::NOT_FOUND, axum::Json(json!({ "err": format!("ruta desconocida {path}") }))),
+            };
+            (StatusCode::OK, axum::Json(body))
+        }
+    };
+    let app = Router::new().fallback(handler);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), calls)
+}
+
+#[tokio::test]
+async fn fase4_importar_desde_clickup() {
+    let (base, calls) = fake_clickup().await;
+    let db = Db::open_in_memory().await.unwrap();
+    let state = AppState::new(db, Options { clickup_base: Some(base), ..Default::default() }).await.unwrap();
+    let app = router(state.clone());
+    let mut c = Client::new(&app);
+    let code = state.setup_code().unwrap();
+    c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
+
+    // Token incorrecto: error claro
+    let r = c.post("/api/v1/import/clickup/preview", json!({ "token": "pk_malo" })).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.text.contains("token"), "{}", r.text);
+
+    // Vista previa
+    let r = c.post("/api/v1/import/clickup/preview", json!({ "token": "pk_test" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["user"]["username"], "wil");
+    assert_eq!(r.json["teams"][0]["spaces"][0]["tasks"], 4);
+
+    // Importación en segundo plano
+    let r = c
+        .post("/api/v1/import/clickup", json!({ "token": "pk_test", "team_id": "t1", "space_ids": ["s1"], "include_comments": true, "include_docs": true }))
+        .await;
+    let job = r.json["job_id"].as_str().unwrap().to_string();
+    let mut status = Value::Null;
+    for _ in 0..200 {
+        status = c.get(&format!("/api/v1/import/jobs/{job}")).await.json;
+        if status["status"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(status["status"], "done", "{status}");
+    let report = &status["report"];
+    assert_eq!((report["counts"]["tasks"].clone(), report["counts"]["docs"].clone(), report["counts"]["comments"].clone()), (json!(4), json!(2), json!(2)), "{report}");
+    let warnings = report["warnings"].to_string();
+    assert!(warnings.contains("asignaciones a otras personas"), "{warnings}");
+    assert!(warnings.contains("formula"), "{warnings}");
+    assert!(calls.load(std::sync::atomic::Ordering::SeqCst) > 10);
+
+    // Lo importado
+    let space = report["spaces"][0]["id"].as_i64().unwrap();
+    let tree = c.get("/api/v1/tree").await.json;
+    let s = tree.as_array().unwrap().iter().find(|s| s["id"] == space).unwrap();
+    assert_eq!(s["name"], "Producto");
+    assert_eq!(s["folders"][0]["name"], "Clientes");
+    let acme = s["lists"].as_array().unwrap().iter().find(|l| l["name"] == "Acme").unwrap();
+    let names: Vec<&str> = acme["statuses"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["To do", "In review", "Complete"]);
+    let backlog = s["lists"].as_array().unwrap().iter().find(|l| l["name"] == "Backlog").unwrap();
+    assert_eq!(backlog["statuses"].as_array().unwrap().len(), 2, "estados del espacio");
+
+    let tasks = c.get(&format!("/api/v1/tasks?space_id={space}&include_done=true")).await.json;
+    let find = |t: &str| tasks.as_array().unwrap().iter().find(|x| x["title"] == t).unwrap().clone();
+    let (uno, sub, tres) = (find("Uno"), find("Sub de uno"), find("Tres"));
+    assert_eq!((uno["priority"].clone(), uno["status_name"].clone(), uno["due_date"].clone(), uno["start_date"].clone()), (json!(1), json!("In review"), json!("2026-12-20"), json!("2026-12-15")));
+    assert_eq!((uno["tags"].clone(), uno["points"].clone(), uno["assignees"][0]["username"].clone()), (json!(["web"]), json!(3.0), json!("ana")));
+    assert_eq!(uno["description"], "**Importante**");
+    assert_eq!(uno["created_via"], "ClickUp");
+    assert_eq!((sub["parent_id"].clone(), sub["is_done"].clone()), (uno["id"].clone(), json!(true)));
+    assert!(sub["completed_at"].as_str().unwrap().starts_with("2025-12"));
+    assert_eq!(sub["created_via"], "ClickUp: otra");
+    // Campos: selección por orderindex, número, relación y persona
+    let field_id = |n: &str| s["fields"].as_array().unwrap().iter().find(|f| f["name"] == n).unwrap()["id"].to_string();
+    let fase_opts = s["fields"].as_array().unwrap().iter().find(|f| f["name"] == "Fase").unwrap()["options"].clone();
+    assert_eq!(uno["fields"][field_id("Fase")], json!("op-2"), "{fase_opts}");
+    assert_eq!(uno["fields"][field_id("Horas")], json!(8.0));
+    assert_eq!(uno["fields"][field_id("Relacionada")], json!([tres["id"]]));
+    assert_eq!(uno["fields"][field_id("Revisor")], uno["assignees"][0]["id"]);
+    assert!(s["fields"].as_array().unwrap().iter().all(|f| f["name"] != "Fórmula"));
+    // Dependencia y comentarios (en orden, con su autor)
+    let d = c.get(&format!("/api/v1/tasks/{}", tres["id"])).await.json;
+    assert_eq!(d["blocked_by"][0]["id"], uno["id"]);
+    let d = c.get(&format!("/api/v1/tasks/{}", uno["id"])).await.json;
+    let comments: Vec<(String, String)> = d["comments"].as_array().unwrap().iter().map(|c| (c["body"].as_str().unwrap().into(), c["via"].as_str().unwrap_or("").into())).collect();
+    assert_eq!(comments, [("Empiezo".into(), "ClickUp".into()), ("Revisado".into(), "ClickUp: otra".into())]);
+    // Docs con subpáginas
+    let docs = c.get(&format!("/api/v1/docs?space_id={space}")).await.json;
+    let titles: Vec<&str> = docs.as_array().unwrap().iter().map(|d| d["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Manual", "Manual / Detalle"]);
+    let doc = c.get(&format!("/api/v1/docs/{}", docs[0]["id"])).await.json;
+    assert_eq!(doc["content"]["content"][1]["type"], "taskList");
 }

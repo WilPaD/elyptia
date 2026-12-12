@@ -17,6 +17,8 @@ pub struct User {
     pub created_at: String,
 }
 
+pub const IMPORT_VIA: &str = "Importación";
+
 /// Quién hace una operación: un usuario, directamente (interfaz) o a través de un agente.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
@@ -69,6 +71,16 @@ impl Actor {
 
     pub fn via(user_id: i64, agent: impl Into<String>) -> Self {
         Actor { user_id, via: Some(agent.into()), scope: Scope::default() }
+    }
+
+    /// Para importaciones: firma «vía Importación: <origen>», no dispara automatizaciones ni
+    /// crea notificaciones (serían cientos).
+    pub fn importing(&self, source: &str) -> Self {
+        Actor { via: Some(format!("{IMPORT_VIA}: {source}")), ..self.clone() }
+    }
+
+    pub fn is_importing(&self) -> bool {
+        self.via.as_deref().is_some_and(|v| v.starts_with(IMPORT_VIA))
     }
 
     pub fn with_scope(mut self, scope: Scope) -> Self {

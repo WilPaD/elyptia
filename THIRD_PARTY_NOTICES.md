@@ -21,7 +21,8 @@ terceros con licencias compatibles. Las principales dependencias directas:
 | [axum](https://github.com/tokio-rs/axum), [tokio](https://github.com/tokio-rs/tokio) | MIT |
 | [sqlx](https://github.com/launchbadge/sqlx) | MIT o Apache-2.0 |
 | [Tauri](https://github.com/tauri-apps/tauri) y sus plugins (notificaciones, atajo global, instancia única) | MIT o Apache-2.0 |
-| [ureq](https://github.com/algesten/ureq) (ntfy, Telegram) | MIT o Apache-2.0 |
+| [ureq](https://github.com/algesten/ureq) (ntfy, Telegram, ClickUp) | MIT o Apache-2.0 |
+| [zip](https://github.com/zip-rs/zip2) (exportar docs) | MIT |
 | [rust-embed](https://github.com/pyrossh/rust-embed) | MIT |
 | [serde](https://github.com/serde-rs/serde), [clap](https://github.com/clap-rs/clap), [chrono](https://github.com/chronotope/chrono) | MIT o Apache-2.0 |
 | [SQLite](https://sqlite.org) | Dominio público |

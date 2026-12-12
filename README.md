@@ -11,6 +11,8 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
 - **Paneles** con gráficos, **sprints** con puntos y burndown, **automatizaciones**
   («cuando… si… entonces…») y **plantillas** de tareas y listas.
 - **Recordatorios** en la bandeja, el escritorio, el navegador, ntfy o Telegram.
+- **Importar y exportar**: copia completa en JSON (reimportable), tareas en CSV, docs en Markdown;
+  importar desde **ClickUp** (por su API), desde CSV (hojas de cálculo, Trello, Asana…) o una copia de Orbita.
 - **Actividad** de cada tarea y **bandeja de entrada** con lo que hacen tus agentes en tu nombre.
 - **Paleta Ctrl/⌘ K**: busca, salta y crea tareas con una línea
   (`Revisar PR vence:viernes !alta #backend @yo lista:Sprint repite:semanal`).
@@ -63,7 +65,9 @@ La primera vez pregunta **dónde viven tus tareas**:
 - **Mi servidor**: escribe su dirección (`https://orbita.tudominio.com` o `192.168.1.10:3000`) y
   entra con tu cuenta.
 
-Se cambia en el menú **Orbita › Cambiar de servidor…**. Los ajustes de la app están en
+Se cambia en el menú **Orbita › Cambiar de servidor…**. Para pasar a un servidor lo que tienes en este
+equipo: **Orbita › Mover mis datos a un servidor…** (copia todo a tu cuenta del servidor con un token; aquí
+no se borra nada). Los ajustes de la app están en
 `~/.config/app.orbita.desktop/settings.json`.
 
 - **Captura rápida**: `Ctrl+Shift+Espacio` abre una ventanita para crear una tarea con una línea.
@@ -133,6 +137,21 @@ prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repeti
 (`"fields": {"Cliente": "Acme", "Horas": 3}`). En los docs, una tarea se menciona con
 `[@Título](orbita://task/12)`.
 Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
+
+## Importar y exportar
+
+En **Ajustes › Importar y exportar**:
+
+- **Exportar** un espacio o todos: copia completa en JSON (tareas, docs, comentarios, tiempo, historial,
+  vistas, automatizaciones…), tareas en CSV (para hojas de cálculo) o docs en Markdown (ZIP).
+- **Importar un archivo**: una copia de Orbita se importa como espacios nuevos (nunca sobrescribe); un CSV
+  se importa como tareas, reconociendo las columnas por su nombre en español o inglés (también los CSV de
+  ClickUp, Trello o Asana), con vista previa de cómo se va a interpretar cada columna.
+- **Desde ClickUp**: con tu token personal (`pk_…`) eliges workspace y espacios; trae carpetas, listas con
+  sus estados, tareas y subtareas, campos personalizados, dependencias y, si quieres, comentarios y docs.
+  Va a unas 100 consultas por minuto (el límite de ClickUp) y al final muestra lo que no se pudo traer.
+
+Lo importado va firmado «vía Importación» o «vía ClickUp» y no dispara automatizaciones ni notificaciones.
 
 ## CLI `orbita`
 
@@ -209,6 +228,9 @@ salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401
 | POST | `/templates/{id}/apply` · DELETE `/templates/{id}` | Usar o borrar una plantilla |
 | GET/POST | `/spaces/{id}/dashboards` · PATCH/DELETE `/dashboards/{id}` | Paneles |
 | GET | `/spaces/{id}/stats?list_id=` | Estadísticas para los paneles |
+| GET | `/export?format=json\|csv\|markdown&space_id=` | Exportar |
+| POST | `/import?dry_run=` · POST `/import/csv?space_id=&list_id=&dry_run=` | Importar una copia de Orbita o un CSV |
+| POST | `/import/clickup/preview` · POST `/import/clickup` · GET `/import/jobs/{id}` | Importar desde ClickUp (en segundo plano) |
 | GET | `/rev` | Contador de cambios (para refrescar) |
 
 ## Desarrollo

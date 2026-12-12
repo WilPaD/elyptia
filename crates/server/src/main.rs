@@ -22,6 +22,9 @@ struct Args {
     /// Dirección pública (p. ej. https://orbita.example.org), para los enlaces de las notificaciones.
     #[arg(long, env = "ORBITA_PUBLIC_URL")]
     public_url: Option<String>,
+    /// API de ClickUp (solo para pruebas).
+    #[arg(long, env = "ORBITA_CLICKUP_API", hide = true)]
+    clickup_api: Option<String>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -107,7 +110,7 @@ async fn main() -> anyhow::Result<()> {
 
     match args.cmd.unwrap_or(Cmd::Serve) {
         Cmd::Serve => {
-            let state = AppState::new(db, Options { public_url: args.public_url.clone(), ..Default::default() }).await?;
+            let state = AppState::new(db, Options { public_url: args.public_url.clone(), clickup_base: args.clickup_api.clone(), ..Default::default() }).await?;
             let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port)).await?;
             tracing::info!("Base de datos: {}", path.display());
             tracing::info!("Orbita en http://{}", listener.local_addr()?);
