@@ -39,19 +39,23 @@ notas (al estilo de Notion o Capacities). Solo tomamos ideas: Vasta es AGPL y no
 Pendiente para cuando haya más personas: invitaciones por enlace, gestión de miembros y roles
 desde la interfaz (el modelo de datos y los permisos ya están).
 
-## Fase 2: núcleo de ClickUp
+## Fase 2: núcleo de ClickUp ✅
 
-- [ ] Carpetas (espacio → carpeta → lista)
-- [ ] Campos personalizados (texto, número, fecha, selección, casilla, URL, persona, relación)
-- [ ] Responsables
-- [ ] Vista de tabla editable
-- [ ] Vista de calendario (arrastrar para cambiar fechas)
-- [ ] Filtros, orden, agrupación y vistas guardadas
-- [ ] Fecha de inicio, tareas recurrentes y dependencias (bloquea / bloqueada por)
-- [ ] Control de tiempo (temporizador y registros)
-- [ ] Paleta ⌘K: buscar, saltar y crear con una línea (`/tarea Revisar PR vence:viernes prioridad:alta`)
-- [ ] Registro de actividad, notificaciones y bandeja de entrada
-- [ ] Interfaz adaptada a móvil
+- [x] Carpetas (espacio → carpeta → lista)
+- [x] Campos personalizados (texto, número, fecha, selección, casilla, URL, persona, relación), por espacio
+- [x] Responsables
+- [x] Vista de tabla editable
+- [x] Vista de calendario (arrastrar para cambiar fechas; tareas sin fecha en un panel)
+- [x] Filtros, orden, agrupación y vistas guardadas
+- [x] Fecha de inicio, tareas recurrentes (se reabren al completarlas) y dependencias (bloquea / bloqueada por)
+- [x] Control de tiempo (temporizador y registros)
+- [x] Paleta Ctrl/⌘K: buscar, saltar y crear con una línea (`Revisar PR vence:viernes !alta #tag @yo lista:Sprint`)
+- [x] Registro de actividad, notificaciones y bandeja de entrada
+- [x] Interfaz adaptada a móvil
+
+Mejoras pendientes de la fase 2: campos personalizados por lista o carpeta (hoy son por espacio),
+recurrencia "crear copia" además de "reabrir", vista semanal del calendario, mover listas entre
+carpetas arrastrando.
 
 ## Fase 3: avanzado
 

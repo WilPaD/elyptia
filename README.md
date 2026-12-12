@@ -1,9 +1,17 @@
 # Orbita
 
-Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado: espacios → listas →
-tareas → subtareas, con vista de lista, tablero Kanban, prioridades, fechas, etiquetas y
-comentarios. Tus **agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas
-mediante **MCP**, y cada cambio queda firmado («vía Claude Code»).
+Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
+
+- **Organización**: espacios → carpetas → listas → tareas → subtareas.
+- **Vistas**: lista, tablero Kanban, tabla editable y calendario, con filtros, orden, agrupación
+  y **vistas guardadas**.
+- **Tareas**: estados por lista, responsables, prioridad, fechas de inicio y límite, **repetición**,
+  etiquetas, **campos personalizados**, **dependencias**, **control de tiempo** y comentarios.
+- **Actividad** de cada tarea y **bandeja de entrada** con lo que hacen tus agentes en tu nombre.
+- **Paleta Ctrl/⌘ K**: busca, salta y crea tareas con una línea
+  (`Revisar PR vence:viernes !alta #backend @yo lista:Sprint repite:semanal`).
+- Tus **agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas mediante
+  **MCP**, y cada cambio queda firmado («vía Claude Code»).
 
 - **App de escritorio**: en este equipo (sin servidor ni cuentas) o conectada a tu servidor.
 - **Servidor**: un contenedor Docker y un archivo SQLite. Ver [docs/deploy.md](docs/deploy.md).
@@ -93,10 +101,14 @@ firma con el nombre de `ORBITA_AGENT`:
 }
 ```
 
-Herramientas: `list_spaces`, `create_space`, `create_list`, `list_tasks`, `get_task`,
-`create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`. Los estados y
-prioridades se indican por nombre (`"status": "En progreso"`, `"priority": "high"`). Las
-**instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
+Herramientas: `list_spaces`, `create_space`, `create_folder`, `create_list`, `list_tasks`,
+`get_task`, `create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`,
+`add_dependency`, `remove_dependency`, `start_timer`, `stop_timer`, `log_time`, `get_inbox`.
+
+Todo se indica por nombre, como lo diría una persona: estados (`"status": "En progreso"`),
+prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repetición
+(`"recurrence": "weekly"`) y campos personalizados (`"fields": {"Cliente": "Acme", "Horas": 3}`).
+Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
 
 ## Seguridad
 
@@ -124,9 +136,18 @@ salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401
 | POST | `/spaces` · GET/PATCH/DELETE `/spaces/{id}` | `agent_instructions` en PATCH |
 | POST | `/lists` · GET/PATCH/DELETE `/lists/{id}` | |
 | GET/POST | `/lists/{id}/statuses` · PATCH/DELETE `/statuses/{id}` | |
-| GET | `/tasks?list_id=&space_id=&status_id=&parent_id=&top_level=&q=&include_done=` | |
+| GET | `/tasks?list_id=&folder_id=&space_id=&status_id=&assignee_id=&due_from=&due_to=&parent_id=&top_level=&q=&include_done=` | |
 | POST | `/tasks` · GET/PATCH/DELETE `/tasks/{id}` · POST `/tasks/{id}/complete` | |
 | GET/POST | `/tasks/{id}/comments` | |
+| POST | `/folders` · PATCH/DELETE `/folders/{id}` | Carpetas |
+| GET | `/spaces/{id}/members` | Miembros (responsables posibles) |
+| GET/POST | `/spaces/{id}/fields` · PATCH/DELETE `/fields/{id}` | Campos personalizados |
+| GET/POST | `/lists/{id}/views` · PATCH/DELETE `/views/{id}` | Vistas guardadas |
+| POST | `/tasks/{id}/dependencies` · DELETE `/tasks/{id}/dependencies/{otra}` | Dependencias |
+| GET | `/tasks/{id}/activity` | Actividad |
+| POST | `/tasks/{id}/timer` · POST `/timer/stop` · GET `/timer` | Temporizador |
+| POST | `/tasks/{id}/time` · DELETE `/time/{id}` | Registros de tiempo |
+| GET | `/inbox?unread=` · GET `/inbox/count` · POST `/inbox/read` | Bandeja |
 | GET | `/rev` | Contador de cambios (para refrescar) |
 
 ## Desarrollo
