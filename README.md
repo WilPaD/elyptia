@@ -7,7 +7,8 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
   agrupación y **vistas guardadas**.
 - **Tareas**: estados por lista, responsables, prioridad, fechas de inicio y límite, **repetición**,
   etiquetas, **campos personalizados**, **dependencias**, **control de tiempo** y comentarios.
-- **Docs** con editor enriquecido y **@menciones** a tareas.
+- **Docs** con editor enriquecido, **@menciones** a tareas y **edición en tiempo real** entre
+  personas y agentes (cursores de quién está escribiendo).
 - **Paneles** con gráficos, **sprints** con puntos y burndown, **automatizaciones**
   («cuando… si… entonces…») y **plantillas** de tareas y listas.
 - **Recordatorios** en la bandeja, el escritorio, el navegador, ntfy o Telegram.
@@ -20,6 +21,9 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
   **MCP**, y cada cambio queda firmado («vía Claude Code»).
 
 - **App de escritorio**: en este equipo (sin servidor ni cuentas) o conectada a tu servidor.
+- **En el móvil**: la web se instala como app (PWA), recibe **notificaciones push** y sigue
+  funcionando **sin conexión**: lo visto queda guardado y los cambios de tareas y comentarios se
+  envían al volver (si dos dispositivos cambian lo mismo, gana el último cambio, campo a campo).
 - **Servidor**: un contenedor Docker y un archivo SQLite. Ver [docs/deploy.md](docs/deploy.md).
 - Hacia dónde va: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -188,6 +192,8 @@ Todas las órdenes aceptan `--json`. También se configura con `ORBITA_URL` y `O
 - El MCP por HTTP solo acepta tokens, y cada token se revoca por separado.
 - Los tokens pueden ser de solo lectura, limitados a espacios y con caducidad; uno limitado no puede
   gestionar la cuenta ni crear otros tokens.
+- El WebSocket de los docs solo acepta conexiones de la propia Orbita (cabecera `Origin`).
+- Lo guardado sin conexión (IndexedDB) se borra del dispositivo al cerrar sesión.
 
 ## API REST v1
 

@@ -97,14 +97,27 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
 Pendiente de la 4.2: importar el tiempo registrado y las asignaciones a otras personas de ClickUp
 (hoy se avisa y se omiten), y exportar/importar desde la CLI.
 
-### Etapa 4.3: móvil y sin conexión
+### Etapa 4.3: móvil y sin conexión ✅
 
-- [ ] PWA instalable en el móvil (manifiesto, iconos, pantalla de inicio, atajos)
-- [ ] Notificaciones push web para los recordatorios (además de ntfy/Telegram)
-- [ ] Trabajo sin conexión: réplica SQLite en el navegador y la app, cola de cambios y
-  sincronización con resolución por campo (relojes por campo, gana el último cambio)
-- [ ] Docs con edición colaborativa en tiempo real y sin conexión (Yjs)
-- [ ] Indicador de estado de sincronización y de cambios pendientes
+- [x] PWA instalable en el móvil (manifiesto, iconos, pantalla de inicio, atajos) y aviso de
+  versión nueva
+- [x] Notificaciones push web para los recordatorios (además de ntfy/Telegram), con clave VAPID
+  propia y cifrado RFC 8291, sin servicios de terceros
+- [x] Trabajo sin conexión: lecturas guardadas en IndexedDB, cola de cambios (crear, cambiar,
+  completar y borrar tareas, comentar) y sincronización con resolución por campo (relojes por
+  campo, gana el último cambio) e idempotencia
+- [x] Docs con edición colaborativa en tiempo real (Yjs): varias personas y los agentes a la vez,
+  con cursores; si se corta la conexión con el doc abierto se sigue escribiendo y se envía al volver
+- [x] Indicador de estado de sincronización y de cambios pendientes
+
+Decisiones y pendientes de la 4.3:
+- En lugar de una réplica SQLite en el navegador (más de 1 MB de WebAssembly) se guarda en
+  IndexedDB lo que ya se ha visto, con la cola de cambios encima. La app de escritorio en «este
+  equipo» no lo necesita (la base está en el propio equipo).
+- Sin conexión no se pueden crear listas, espacios ni docs, ni cambiar el resto de ajustes.
+- Un doc que no se había abierto con conexión se ve en solo lectura hasta que vuelve. El estado Yjs
+  no se guarda en el navegador a propósito: al restaurar una copia del servidor se mezclaría con
+  el antiguo y duplicaría texto.
 
 ## Mejoras menores
 

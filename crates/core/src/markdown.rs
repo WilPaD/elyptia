@@ -128,15 +128,24 @@ fn inline_md(nodes: &[Value]) -> String {
                 let has = |name: &str| marks.iter().any(|m| node_type(m) == name);
                 if has("code") {
                     text = format!("`{text}`");
-                } else {
-                    if has("bold") {
-                        text = format!("**{text}**");
-                    }
-                    if has("italic") {
-                        text = format!("*{text}*");
-                    }
-                    if has("strike") {
-                        text = format!("~~{text}~~");
+                } else if has("bold") || has("italic") || has("strike") {
+                    // Los espacios de los bordes van fuera: «** hola**» no es negrita en Markdown.
+                    let core = text.trim();
+                    if !core.is_empty() {
+                        let start = text.len() - text.trim_start().len();
+                        let (lead, rest) = text.split_at(start);
+                        let trail = &rest[core.len()..];
+                        let mut inner = core.to_string();
+                        if has("bold") {
+                            inner = format!("**{inner}**");
+                        }
+                        if has("italic") {
+                            inner = format!("*{inner}*");
+                        }
+                        if has("strike") {
+                            inner = format!("~~{inner}~~");
+                        }
+                        text = format!("{lead}{inner}{trail}");
                     }
                 }
                 if let Some(link) = marks.iter().find(|m| node_type(m) == "link") {
@@ -606,6 +615,16 @@ Fin ~~borrado~~.";
             { "type": "bulletList", "content": [{ "type": "listItem", "content": [{ "type": "paragraph" }] }] }
         ] });
         assert_eq!(to_markdown(&doc), "Hola ***mundo***\n[@Revisar](orbita://task/7)\n\n-");
+        // Espacios en el borde de una marca: fuera de los delimitadores
+        let spaced = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "Y B añade" },
+            { "type": "text", "text": " est", "marks": [{ "type": "bold" }] },
+            { "type": "text", "text": "o y " },
+            { "type": "text", "text": "fin ", "marks": [{ "type": "italic" }, { "type": "strike" }] },
+        ] }] });
+        let md = to_markdown(&spaced);
+        assert_eq!(md, "Y B añade **est**o y ~~*fin*~~");
+        assert_eq!(to_markdown(&from_markdown(&md)), md);
         assert_eq!(mentions(&doc), vec![7]);
     }
 

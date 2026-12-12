@@ -8,6 +8,7 @@
 //!   token queda firmado con su nombre ("vía Claude Code").
 
 mod clickup;
+mod collab_ws;
 mod notify;
 pub mod push;
 
@@ -16,7 +17,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, State, WebSocketUpgrade};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -141,7 +142,18 @@ pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> std::i
 }
 
 /// Cada 20 s dispara los recordatorios vencidos: bandeja, ntfy/Telegram y escritorio.
+/// Y cada segundo guarda los docs editados en colaboración.
 pub fn spawn_scheduler(state: AppState) {
+    let docs = state.db.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            tick.tick().await;
+            if let Err(e) = docs.persist_dirty_docs().await {
+                tracing::warn!("docs: {e}");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(20));
         loop {
@@ -226,6 +238,7 @@ fn api_v1() -> Router<AppState> {
         // Fase 3
         .route("/docs", get(list_docs).post(create_doc))
         .route("/docs/{id}", get(get_doc).patch(update_doc).delete(delete_doc))
+        .route("/docs/{id}/ws", get(doc_ws))
         .route("/spaces/{id}/sprints", get(list_sprints).post(create_sprint))
         .route("/sprints/{id}", patch(update_sprint).delete(delete_sprint))
         .route("/sprints/{id}/report", get(sprint_report))
@@ -1239,6 +1252,26 @@ struct ReadBody {
 async fn inbox_read(State(st): State<AppState>, auth: Auth, Json(b): Json<ReadBody>) -> ApiResult<Value> {
     let n = st.db.mark_read(&auth.actor, b.ids.as_deref()).await?;
     Ok(Json(json!({ "marked": n })))
+}
+
+// ---------- Edición colaborativa ----------
+
+/// El navegador manda la cookie también en WebSockets abiertos desde otras webs: solo se aceptan
+/// los de la propia Orbita (mismo host) o sin `Origin` (clientes que no son navegadores).
+fn same_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let origin_host = origin.split("://").nth(1).unwrap_or("").trim_end_matches('/');
+    !host.is_empty() && origin_host.eq_ignore_ascii_case(host)
+}
+
+async fn doc_ws(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Path(id): Path<i64>, ws: WebSocketUpgrade) -> Result<Response, ApiError> {
+    if !same_origin(&headers) {
+        return Err(Error::Forbidden("origen no permitido".into()).into());
+    }
+    let live = st.db.live_doc(&auth.actor, id).await?;
+    let db = st.db.clone();
+    Ok(ws.on_upgrade(move |socket| collab_ws::session(db, auth.actor, live, socket)))
 }
 
 // ---------- Handlers: fase 3 ----------

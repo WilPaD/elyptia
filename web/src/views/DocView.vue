@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Página de un doc: título, editor con guardado automático y tareas mencionadas.
+// Página de un doc: título, editor colaborativo (se guarda solo en el servidor) y tareas mencionadas.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { Check, FileText, Loader, Trash2 } from '@lucide/vue'
+import { Check, CloudOff, FileText, Loader, Trash2, Users } from '@lucide/vue'
 import DocEditor from '@/components/docs/DocEditor.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import { confirmDelete } from '@/composables/dialog'
@@ -10,19 +10,22 @@ import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { fmtDateTime } from '@/lib/format'
-import type { Doc } from '@/lib/types'
+import type { CollabStatus, Doc } from '@/lib/types'
+import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
 const ws = useWorkspace()
 const route = useRoute()
 const router = useRouter()
 const { openTask } = useTaskNav()
+const session = useSession()
+const collab = ref<CollabStatus>({ state: 'connecting', others: [] })
 
 const doc = ref<Doc | null>(null)
 const title = ref('')
 const missing = ref(false)
-/** Cambios pendientes de guardar. */
-let pending: { title?: string; content?: Record<string, unknown> } = {}
+/** Cambios del título pendientes de guardar (el contenido va por el editor colaborativo). */
+let pending: { title?: string } = {}
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 const saving = ref(false)
 const dirty = ref(false)
@@ -44,13 +47,13 @@ async function load(id: number) {
 
 watch(docId, (id) => void load(id), { immediate: true })
 
-// Cambios de fuera (un agente, otra ventana): se recarga si no hay nada pendiente.
+// Cambios de fuera: título, quién editó y tareas mencionadas (el texto llega en vivo al editor).
 watch(
   () => ws.remoteTick,
   async () => {
     if (dirty.value || saving.value || !doc.value) return
     const d = await api.doc(doc.value.id).catch(() => null)
-    if (d && !dirty.value && d.updated_at !== doc.value.updated_at) {
+    if (d && !dirty.value && d.id === doc.value.id && d.updated_at !== doc.value.updated_at) {
       doc.value = d
       title.value = d.title
     }
@@ -67,7 +70,6 @@ async function flush() {
   saving.value = false
   dirty.value = Object.keys(pending).length > 0
   if (updated && doc.value?.id === updated.id) {
-    // Se conserva el contenido local (puede haber cambiado mientras se guardaba).
     doc.value = { ...updated, content: doc.value.content }
     if (patch.title) void ws.loadDocs()
     void ws.settle()
@@ -79,11 +81,6 @@ function schedule(change: typeof pending) {
   dirty.value = true
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void flush(), 700)
-}
-
-function onContent(content: Record<string, unknown>) {
-  if (doc.value) doc.value.content = content
-  schedule({ content })
 }
 
 function onTitle() {
@@ -127,7 +124,13 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <div class="spacer" />
       <span v-if="doc" class="muted small save-state">
         <template v-if="saving || dirty"><Loader :size="13" />Guardando…</template>
+        <span v-else-if="collab.state === 'offline'" class="collab-state offline" title="Puedes seguir escribiendo: se envía al servidor cuando vuelva la conexión (mantén la pestaña abierta)"><CloudOff :size="13" />Sin conexión: se enviará al volver</span>
+        <span v-else-if="collab.state === 'readonly'" class="collab-state offline" title="Para editar el doc hace falta conexión con el servidor"><CloudOff :size="13" />Sin conexión: solo lectura</span>
+        <template v-else-if="collab.state === 'connecting'"><Loader :size="13" />Conectando…</template>
         <template v-else><Check :size="13" />Guardado</template>
+      </span>
+      <span v-if="collab.others.length" class="muted small collab-state" :title="`También editando: ${collab.others.join(', ')}`">
+        <Users :size="13" />{{ collab.others.length === 1 ? collab.others[0] : `${collab.others.length} personas` }}
       </span>
       <button v-if="doc" class="icon-btn danger" title="Eliminar doc" @click="remove"><Trash2 :size="15" /></button>
     </div>
@@ -150,7 +153,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <span>Editado {{ fmtDateTime(doc.updated_at) }}<template v-if="doc.updated_by_name"> por {{ doc.updated_by_name }}</template></span>
         <span v-if="doc.updated_via" class="via">vía {{ doc.updated_via }}</span>
       </div>
-      <DocEditor :content="doc.content" :space-id="doc.space_id" @change="onContent" @open-task="openTask" />
+      <DocEditor :doc-id="doc.id" :content="doc.content" :space-id="doc.space_id" :user="session.user" @status="collab = $event" @open-task="openTask" />
       <div v-if="doc.mentions.length" class="doc-mentions">
         <div class="section-title">Tareas mencionadas</div>
         <div class="task-links">

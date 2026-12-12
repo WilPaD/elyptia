@@ -14,6 +14,7 @@ pub mod recurrence;
 pub mod transfer;
 pub mod csv_import;
 pub mod push_store;
+pub mod collab;
 mod sync;
 mod work;
 

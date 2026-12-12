@@ -42,6 +42,23 @@ Redirige todo el tráfico al puerto 3000 del contenedor y envía la cabecera
 `X-Forwarded-Proto: https`, para que la cookie de sesión se marque `Secure`. El endpoint MCP
 (`/mcp`) responde JSON normal, sin streaming: no necesita configuración especial.
 
+La edición colaborativa de docs usa **WebSocket** (`/api/v1/docs/{id}/ws`): el proxy debe dejar
+pasar `Upgrade` y conservar la cabecera `Host` original (se compara con `Origin` para rechazar
+conexiones desde otras webs). Caddy lo hace solo; en Nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;   # map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h;
+}
+```
+
 ## Conectar agentes
 
 En la app: **Ajustes › Agentes › Crear token**. Te muestra el comando listo para Claude Code,
@@ -107,3 +124,9 @@ actualizar.
 El servidor revisa cada 20 s los recordatorios vencidos. Siempre llegan a la bandeja; además, cada
 persona puede recibirlos por **ntfy** o **Telegram** (Ajustes › Notificaciones). Si el servidor no
 tiene salida a Internet, usa un servidor ntfy propio en tu red.
+
+También pueden llegar como **notificaciones push** del navegador o del móvil (Ajustes ›
+Notificaciones › «En este dispositivo»), sin cuentas de terceros: el servidor firma los avisos con
+su propia clave (VAPID, se crea sola). El navegador solo lo permite con **HTTPS** (o en
+`localhost`), y el servidor necesita salida a Internet para llegar al servicio de push del
+navegador (Google, Mozilla o Apple).

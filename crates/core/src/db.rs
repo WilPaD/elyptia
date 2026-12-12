@@ -46,6 +46,8 @@ pub(crate) const DEFAULT_STATUSES: [(&str, &str, bool); 3] = [
 #[derive(Clone)]
 pub struct Db {
     pub(crate) pool: SqlitePool,
+    /// Docs abiertos para edición colaborativa.
+    pub(crate) live: crate::collab::LiveRegistry,
 }
 
 impl Db {
@@ -96,7 +98,7 @@ impl Db {
 
     async fn init(pool: SqlitePool) -> Result<Self> {
         sqlx::migrate!("./migrations").run(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { pool, live: Default::default() })
     }
 
     /// Número que cambia con cada modificación de datos.

@@ -501,3 +501,14 @@ export interface PushDevice {
   created_at: string
   last_ok_at: string | null
 }
+
+/**
+ * Edición colaborativa de un doc. `live`: en vivo; `connecting`: aún no ha llegado; `offline`: se
+ * perdió la conexión con el doc abierto (se sigue editando y se envía al volver); `readonly`: sin
+ * conexión desde el principio, se muestra lo guardado.
+ */
+export interface CollabStatus {
+  state: 'connecting' | 'live' | 'offline' | 'readonly'
+  /** Nombres de las demás personas con el doc abierto. */
+  others: string[]
+}

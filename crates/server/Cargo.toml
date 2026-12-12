@@ -15,7 +15,7 @@ path = "src/main.rs"
 orbita-core.workspace = true
 orbita-mcp.workspace = true
 anyhow.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
 chrono.workspace = true
 clap.workspace = true
 rust-embed = { version = "8", features = ["interpolate-folder-path", "debug-embed", "mime-guess"] }
@@ -32,7 +32,10 @@ aes-gcm = "0.10"
 sha2 = "0.10"
 base64 = "0.22"
 rand_core = { version = "0.6", features = ["getrandom"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
+tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["util"] }
+yrs = "0.28"

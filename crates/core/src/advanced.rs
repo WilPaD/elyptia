@@ -6,6 +6,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use serde_json::{json, Value};
 
 use crate::auth::ts;
+use yrs::{ReadTxn, Transact};
 use crate::db::{required_name, NOW};
 use crate::markdown;
 use crate::models::*;
@@ -122,6 +123,10 @@ impl Db {
     }
 
     /// Guarda texto plano y menciones (solo tareas del mismo espacio).
+    pub(crate) async fn index_doc_pub(&self, doc_id: i64, space_id: i64, content: &Value) -> Result<()> {
+        self.index_doc(doc_id, space_id, content).await
+    }
+
     async fn index_doc(&self, doc_id: i64, space_id: i64, content: &Value) -> Result<()> {
         sqlx::query("UPDATE docs SET content_text = ? WHERE id = ?")
             .bind(markdown::plain_text(content))
@@ -170,6 +175,8 @@ impl Db {
         .bind(&a.via)
         .fetch_one(&self.pool)
         .await?;
+        let state = crate::collab::doc_from_json(&content).transact().encode_state_as_update_v1(&yrs::StateVector::default());
+        sqlx::query("UPDATE docs SET ydoc = ? WHERE id = ?").bind(state).bind(id).execute(&self.pool).await?;
         self.index_doc(id, new.space_id, &content).await?;
         self.get_doc(a, id).await
     }
@@ -180,12 +187,22 @@ impl Db {
             Some(t) => required_name(&t)?,
             None => row.title.clone(),
         };
-        let current: Value = serde_json::from_str(&row.content).unwrap_or_else(|_| markdown::empty_doc());
-        let content = match (patch.content, patch.markdown, patch.append_markdown) {
-            (Some(c), _, _) => Some(c),
-            (None, Some(md), _) => Some(markdown::from_markdown(&md)),
-            (None, None, Some(md)) => Some(markdown::append_markdown(&current, &md)),
+        // El contenido pasa por el documento Yjs (que puede tener cambios de un editor abierto) y
+        // se recalcula desde él: así API, MCP y editores ven lo mismo.
+        let change = match (patch.content, patch.markdown, patch.append_markdown) {
+            (Some(c), _, _) => Some((c, false)),
+            (None, Some(md), _) => Some((markdown::from_markdown(&md), false)),
+            (None, None, Some(md)) => Some((markdown::from_markdown(&md), true)),
             _ => None,
+        };
+        let content = match change {
+            Some((c, append)) => {
+                Self::check_content(&c)?;
+                self.set_doc_content(id, &c, append.then_some(&c)).await?;
+                let full = self.live_doc_raw(id).await?.to_json();
+                Some(full)
+            }
+            None => None,
         };
         let raw = match &content {
             Some(c) => Self::check_content(c)?,

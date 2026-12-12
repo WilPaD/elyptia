@@ -1147,3 +1147,130 @@ async fn fase4_sin_conexion_ultimo_cambio_e_idempotencia() {
     }
     assert_eq!(c.get(&format!("/api/v1/tasks/{id}")).await.json["comments"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn fase4_docs_colaborativos_por_websocket() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+    use yrs::updates::decoder::Decode;
+    use yrs::updates::encoder::Encode;
+    use yrs::{GetString, ReadTxn, Text, Transact, XmlFragment};
+
+    let db = Db::open_in_memory().await.unwrap();
+    let state = AppState::new(db, Options::default()).await.unwrap();
+    let app = router(state.clone());
+    let mut c = Client::new(&app);
+    let code = state.setup_code().unwrap();
+    c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
+    let doc_id = c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Acta", "markdown": "Hola" })).await.json["id"].as_i64().unwrap();
+    let cookie = format!("orbita_session={}", c.cookie.clone().unwrap());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let st2 = state.clone();
+    tokio::spawn(async move { orbita_server::serve(st2, listener).await.unwrap() });
+
+    // Lectura de un mensaje de y-websocket: (tipo, subtipo, datos)
+    fn parse(m: &[u8]) -> (u8, u8, Vec<u8>) {
+        let len_start = 2;
+        let mut pos = len_start;
+        let mut n = 0usize;
+        let mut shift = 0;
+        loop {
+            let b = m[pos];
+            pos += 1;
+            n |= ((b & 0x7f) as usize) << shift;
+            if b < 0x80 { break; }
+            shift += 7;
+        }
+        (m[0], m[1], m[pos..pos + n].to_vec())
+    }
+    fn frame(sub: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = vec![0, sub];
+        let mut n = payload.len();
+        while n >= 0x80 { out.push((n as u8 & 0x7f) | 0x80); n >>= 7; }
+        out.push(n as u8);
+        out.extend_from_slice(payload);
+        out
+    }
+    // Un «navegador»: se conecta y se sincroniza
+    let connect = |origin: Option<&'static str>| {
+        let cookie = cookie.clone();
+        async move {
+            let mut req = format!("ws://{addr}/api/v1/docs/{doc_id}/ws").into_client_request().unwrap();
+            req.headers_mut().insert("Cookie", cookie.parse().unwrap());
+            if let Some(o) = origin {
+                req.headers_mut().insert("Origin", o.parse().unwrap());
+            }
+            tokio_tungstenite::connect_async(req).await
+        }
+    };
+    let new_client = || {
+        let d = orbita_core::collab::new_doc();
+        d.get_or_insert_xml_fragment("default");
+        d
+    };
+    async fn sync(ws: &mut (impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + SinkExt<Message> + Unpin), doc: &yrs::Doc) {
+        // Paso 1 del servidor → respondemos; pedimos lo que nos falta
+        let Some(Ok(Message::Binary(m))) = ws.next().await else { panic!("paso 1") };
+        let (_, sub, _) = parse(&m);
+        assert_eq!(sub, 0);
+        let sv = doc.transact().state_vector().encode_v1();
+        let _ = ws.send(Message::Binary(frame(0, &sv).into())).await;
+        let Some(Ok(Message::Binary(m))) = ws.next().await else { panic!("paso 2") };
+        let (_, sub, diff) = parse(&m);
+        assert_eq!(sub, 1);
+        doc.transact_mut().apply_update(yrs::Update::decode_v1(&diff).unwrap()).unwrap();
+    }
+    let text_of = |doc: &yrs::Doc| -> String {
+        let f = doc.get_or_insert_xml_fragment("default");
+        let txn = doc.transact();
+        let mut out = Vec::new();
+        for i in 0..f.len(&txn) {
+            if let Some(yrs::types::xml::XmlOut::Element(p)) = f.get(&txn, i) {
+                out.push(p.get_string(&txn));
+            }
+        }
+        out.join("|")
+    };
+
+    // Desde otra web: rechazado
+    assert!(connect(Some("http://malvado.example")).await.is_err());
+
+    let (mut a, _) = connect(None).await.unwrap();
+    let (mut b, _) = connect(Some(Box::leak(format!("http://{addr}").into_boxed_str()))).await.unwrap();
+    let (doc_a, doc_b) = (new_client(), new_client());
+    sync(&mut a, &doc_a).await;
+    sync(&mut b, &doc_b).await;
+    assert_eq!(text_of(&doc_a), "<paragraph>Hola</paragraph>");
+
+    // A escribe: le llega a B
+    let update = {
+        let f = doc_a.get_or_insert_xml_fragment("default");
+        let mut txn = doc_a.transact_mut();
+        let Some(yrs::types::xml::XmlOut::Element(p)) = f.get(&txn, 0) else { panic!() };
+        let Some(yrs::types::xml::XmlOut::Text(t)) = p.get(&txn, 0) else { panic!() };
+        t.insert(&mut txn, 4, ", equipo");
+        txn.encode_update_v1()
+    };
+    a.send(Message::Binary(frame(2, &update).into())).await.unwrap();
+    let Some(Ok(Message::Binary(m))) = tokio::time::timeout(std::time::Duration::from_secs(5), b.next()).await.unwrap() else { panic!() };
+    let (_, sub, upd) = parse(&m);
+    assert_eq!(sub, 2);
+    doc_b.transact_mut().apply_update(yrs::Update::decode_v1(&upd).unwrap()).unwrap();
+    assert_eq!(text_of(&doc_b), "<paragraph>Hola, equipo</paragraph>");
+
+    // Se guarda (cada segundo) y los agentes lo leen en Markdown
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let r = c.get(&format!("/api/v1/docs/{doc_id}")).await.json;
+    assert_eq!(r["markdown"], "Hola, equipo");
+
+    // Un agente añade por la API: llega a los dos editores
+    c.send("PATCH", &format!("/api/v1/docs/{doc_id}"), Some(json!({ "append_markdown": "- Punto nuevo" }))).await;
+    for (ws, doc) in [(&mut a, &doc_a), (&mut b, &doc_b)] {
+        let Some(Ok(Message::Binary(m))) = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await.unwrap() else { panic!() };
+        let (_, _, upd) = parse(&m);
+        doc.transact_mut().apply_update(yrs::Update::decode_v1(&upd).unwrap()).unwrap();
+        assert!(text_of(doc).contains("Punto nuevo"), "{}", text_of(doc));
+    }
+}

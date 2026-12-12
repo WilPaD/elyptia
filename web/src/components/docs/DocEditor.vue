@@ -1,8 +1,14 @@
 <script setup lang="ts">
 // Editor de texto enriquecido de los docs (TipTap). Escribe @ para mencionar una tarea del espacio.
-import { onBeforeUnmount, watch } from 'vue'
-import { EditorContent, VueRenderer, useEditor } from '@tiptap/vue-3'
+// La edición es colaborativa (Yjs por WebSocket): varias personas y los agentes a la vez. Sin
+// conexión se muestra el contenido guardado en solo lectura hasta que vuelve.
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { EditorContent, VueRenderer, useEditor, type AnyExtension } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
+import Collaboration from '@tiptap/extension-collaboration'
+import CollaborationCaret from '@tiptap/extension-collaboration-caret'
+import * as Y from 'yjs'
+import { WebsocketProvider } from 'y-websocket'
 import Mention from '@tiptap/extension-mention'
 import { TaskList } from '@tiptap/extension-task-list'
 import { TaskItem } from '@tiptap/extension-task-item'
@@ -25,11 +31,56 @@ import {
 } from '@lucide/vue'
 import { ask } from '@/composables/dialog'
 import { api } from '@/lib/api'
-import type { TaskRef } from '@/lib/types'
+import type { CollabStatus, TaskRef } from '@/lib/types'
 import MentionList from './MentionList.vue'
 
-const props = defineProps<{ content: Record<string, unknown>; spaceId: number }>()
-const emit = defineEmits<{ change: [content: Record<string, unknown>]; openTask: [id: number] }>()
+const props = defineProps<{ docId: number; content: Record<string, unknown>; spaceId: number; user: { id: number; name: string } | null }>()
+const emit = defineEmits<{ openTask: [id: number]; status: [status: CollabStatus] }>()
+
+
+const COLORS = ['#e11d48', '#d97706', '#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#c026d3', '#ea580c']
+const me = { name: props.user?.name ?? 'Yo', color: COLORS[(props.user?.id ?? 0) % COLORS.length] }
+
+const ydoc = new Y.Doc()
+const provider = new WebsocketProvider(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/docs`, `${props.docId}/ws`, ydoc, {
+  // Si el servidor rechaza el doc (borrado, sin acceso), no se reintenta sin fin.
+  maxBackoffTime: 10_000,
+})
+const synced = ref(false)
+const online = ref(navigator.onLine)
+const connected = ref(false)
+const others = ref<string[]>([])
+provider.on('sync', (s: boolean) => {
+  if (s) synced.value = true
+})
+provider.on('status', ({ status }: { status: string }) => {
+  connected.value = status === 'connected'
+})
+provider.awareness.on('change', () => {
+  const names: string[] = []
+  provider.awareness.getStates().forEach((st, client) => {
+    const u = (st as { user?: { name?: string } }).user
+    if (client !== ydoc.clientID && u?.name) names.push(u.name)
+  })
+  others.value = names
+})
+const status = computed<CollabStatus>(() => ({
+  state: synced.value ? (connected.value ? 'live' : 'offline') : online.value ? 'connecting' : 'readonly',
+  others: connected.value ? others.value : [],
+}))
+watch(status, (st) => emit('status', st), { immediate: true })
+// Sin conexión del navegador: se nota antes que el cierre del WebSocket.
+const onOffline = () => {
+  online.value = false
+  connected.value = false
+}
+const onOnline = () => {
+  online.value = true
+  connected.value = provider.wsconnected
+  if (!provider.wsconnected) provider.connect()
+}
+window.addEventListener('offline', onOffline)
+window.addEventListener('online', onOnline)
 
 /** Busca tareas del espacio para las menciones. */
 async function findTasks(query: string): Promise<TaskRef[]> {
@@ -41,11 +92,23 @@ async function findTasks(query: string): Promise<TaskRef[]> {
   }
 }
 
-const editor = useEditor({
-  content: props.content,
-  extensions: [
+function extensions(collab: boolean): AnyExtension[] {
+  return [
     // Subrayado desactivado: no tiene equivalente en Markdown (lo que ven los agentes).
-    StarterKit.configure({ underline: false, link: { openOnClick: false, autolink: true } }),
+    // En colaboración: deshacer lo lleva Yjs (solo los cambios propios), y sin párrafo vacío
+    // automático al final (cada editor abierto añadiría el suyo).
+    StarterKit.configure({
+      underline: false,
+      link: { openOnClick: false, autolink: true },
+      undoRedo: collab ? false : undefined,
+      trailingNode: collab ? false : undefined,
+    }),
+    ...(collab
+      ? [
+          Collaboration.configure({ document: ydoc, field: 'default' }),
+          CollaborationCaret.configure({ provider, user: me }),
+        ]
+      : []),
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder: 'Escribe algo… usa @ para mencionar una tarea' }),
@@ -89,21 +152,38 @@ const editor = useEditor({
         },
       },
     }),
-  ],
-  editorProps: { attributes: { class: 'prose-body', spellcheck: 'true' } },
-  onUpdate: ({ editor }) => emit('change', editor.getJSON() as Record<string, unknown>),
-})
+  ]
+}
 
-// Contenido nuevo desde fuera (otro doc, o cambio de un agente).
+const live = useEditor({
+  extensions: extensions(true),
+  editorProps: { attributes: { class: 'prose-body', spellcheck: 'true' } },
+})
+/** Lo guardado (solo lectura) mientras no llega el doc en vivo. */
+const saved = useEditor({
+  content: props.content,
+  editable: false,
+  extensions: extensions(false),
+  editorProps: { attributes: { class: 'prose-body' } },
+})
+const editor = computed(() => (synced.value ? live.value : saved.value))
+
 watch(
   () => props.content,
   (c) => {
-    const e = editor.value
+    const e = saved.value
     if (e && JSON.stringify(e.getJSON()) !== JSON.stringify(c)) e.commands.setContent(c, { emitUpdate: false })
   },
 )
 
-onBeforeUnmount(() => editor.value?.destroy())
+onBeforeUnmount(() => {
+  window.removeEventListener('offline', onOffline)
+  window.removeEventListener('online', onOnline)
+  live.value?.destroy()
+  saved.value?.destroy()
+  provider.destroy()
+  ydoc.destroy()
+})
 
 /** Clic en una mención: abre la tarea. */
 function onClick(e: MouseEvent) {
@@ -125,7 +205,7 @@ const isActive = (name: string, attrs?: Record<string, unknown>) => editor.value
 </script>
 
 <template>
-  <div v-if="editor" class="editor-toolbar" role="toolbar" aria-label="Formato">
+  <div v-if="editor" class="editor-toolbar" :class="{ disabled: !synced }" role="toolbar" aria-label="Formato" :inert="!synced">
     <button class="icon-btn" :class="{ on: isActive('heading', { level: 1 }) }" title="Título 1" @click="editor.chain().focus().toggleHeading({ level: 1 }).run()"><Heading1 :size="16" /></button>
     <button class="icon-btn" :class="{ on: isActive('heading', { level: 2 }) }" title="Título 2" @click="editor.chain().focus().toggleHeading({ level: 2 }).run()"><Heading2 :size="16" /></button>
     <button class="icon-btn" :class="{ on: isActive('heading', { level: 3 }) }" title="Título 3" @click="editor.chain().focus().toggleHeading({ level: 3 }).run()"><Heading3 :size="16" /></button>
@@ -144,5 +224,6 @@ const isActive = (name: string, attrs?: Record<string, unknown>) => editor.value
     <button class="icon-btn" :class="{ on: isActive('codeBlock') }" title="Bloque de código" @click="editor.chain().focus().toggleCodeBlock().run()"><SquareCode :size="16" /></button>
     <button class="icon-btn" title="Separador" @click="editor.chain().focus().setHorizontalRule().run()"><Minus :size="16" /></button>
   </div>
-  <EditorContent :editor="editor" class="prose" @click="onClick" />
+  <EditorContent v-if="synced" :editor="live" class="prose" @click="onClick" />
+  <EditorContent v-else :editor="saved" class="prose readonly" @click="onClick" />
 </template>

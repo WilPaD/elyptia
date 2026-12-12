@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.89.0",
+    "@tiptap/extension-collaboration": "^3.35.2",
+    "@tiptap/extension-collaboration-caret": "^3.35.2",
     "@tiptap/extension-mention": "^3.35.2",
     "@tiptap/extension-task-item": "^3.35.2",
     "@tiptap/extension-task-list": "^3.35.2",
@@ -21,10 +23,13 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/suggestion": "^3.35.2",
     "@tiptap/vue-3": "^3.35.2",
+    "@tiptap/y-tiptap": "^3.3.2",
     "pinia": "^4.1.0",
     "vue": "^3.5.47",
     "vue-draggable-plus": "^0.6.1",
-    "vue-router": "^5.7.0"
+    "vue-router": "^5.7.0",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
