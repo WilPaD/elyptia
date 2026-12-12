@@ -493,3 +493,11 @@ export interface ImportJob {
   report: ImportReport | null
   error: string | null
 }
+
+export interface PushDevice {
+  id: number
+  endpoint: string
+  user_agent: string
+  created_at: string
+  last_ok_at: string | null
+}

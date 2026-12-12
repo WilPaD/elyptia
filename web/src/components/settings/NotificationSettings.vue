@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // Canales por los que llegan los recordatorios: ntfy, Telegram y notificaciones del navegador.
 import { onMounted, ref } from 'vue'
-import { Send } from '@lucide/vue'
+import { Send, Smartphone, Trash2 } from '@lucide/vue'
+import { disablePush, enablePush, pushActive, pushSupported, refreshPush } from '@/composables/push'
+import { describeUserAgent, fmtDateTime } from '@/lib/format'
+import type { PushDevice } from '@/lib/types'
 import { browserNotify } from '@/composables/reminderAlerts'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -15,8 +18,33 @@ const ntfy = ref('')
 const tgToken = ref('')
 const tgChat = ref('')
 const testing = ref(false)
+const devices = ref<PushDevice[]>([])
+const pushBusy = ref(false)
+
+async function loadDevices() {
+  devices.value = (await guard(() => api.pushDevices())) ?? []
+}
+
+async function togglePush(e: Event) {
+  const on = (e.target as HTMLInputElement).checked
+  pushBusy.value = true
+  const error = on ? await enablePush().catch((err: unknown) => String(err)) : (await disablePush(), null)
+  pushBusy.value = false
+  if (error) {
+    ;(e.target as HTMLInputElement).checked = false
+    toast(error, 'error')
+  }
+  await loadDevices()
+}
+
+async function removeDevice(d: PushDevice) {
+  await guard(() => api.removePushDevice(d.id))
+  await refreshPush()
+  await loadDevices()
+}
 
 onMounted(async () => {
+  void refreshPush().then(loadDevices)
   const s = await guard(() => api.settings())
   if (!s) return
   settings.value = s
@@ -51,8 +79,8 @@ async function test() {
   const r = await guard(() => api.testNotification())
   testing.value = false
   if (!r) return
-  if (!settings.value.ntfy_url && !settings.value.telegram_token_set) toast('No hay ningún canal configurado.', 'error')
-  else if (r.ok) toast('Enviado. Comprueba que ha llegado.')
+  if (!settings.value.ntfy_url && !settings.value.telegram_token_set && !r.push_devices) toast('No hay ningún canal configurado.', 'error')
+  else if (r.ok) toast(r.push_devices ? `Enviado (también a ${r.push_devices} ${r.push_devices === 1 ? 'dispositivo' : 'dispositivos'} por push). Comprueba que ha llegado.` : 'Enviado. Comprueba que ha llegado.')
   else toast(r.errors.join(' · '), 'error')
 }
 
@@ -80,10 +108,25 @@ async function toggleBrowser(e: Event) {
 
     <h3>En este dispositivo</h3>
     <p v-if="session.local" class="muted">La app de escritorio muestra una notificación del sistema con cada recordatorio.</p>
-    <label v-else class="toggle">
-      <input type="checkbox" :checked="browserNotify" @change="toggleBrowser" />
-      Notificaciones del navegador mientras Orbita esté abierto
-    </label>
+    <template v-else>
+      <label v-if="pushSupported" class="toggle">
+        <input type="checkbox" :checked="pushActive" :disabled="pushBusy" @change="togglePush" />
+        Notificaciones push en este dispositivo (llegan aunque Orbita esté cerrada; también en el móvil con la app instalada)
+      </label>
+      <label v-if="!pushActive" class="toggle">
+        <input type="checkbox" :checked="browserNotify" @change="toggleBrowser" />
+        Notificaciones del navegador mientras Orbita esté abierto
+      </label>
+      <div v-if="devices.length" class="push-devices">
+        <p class="muted small">Dispositivos con notificaciones push:</p>
+        <div v-for="d in devices" :key="d.id" class="push-device">
+          <Smartphone :size="14" />
+          <span>{{ describeUserAgent(d.user_agent) }}</span>
+          <span class="muted small">{{ d.last_ok_at ? `último aviso ${fmtDateTime(d.last_ok_at)}` : `desde ${fmtDateTime(d.created_at)}` }}</span>
+          <button class="icon-btn danger" title="Quitar este dispositivo" @click="removeDevice(d)"><Trash2 :size="13" /></button>
+        </div>
+      </div>
+    </template>
 
     <h3>ntfy</h3>
     <p class="muted small">

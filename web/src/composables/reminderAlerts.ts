@@ -1,6 +1,7 @@
 // Avisos de recordatorio en el navegador (la app de escritorio usa notificaciones del sistema).
 import { ref, watch } from 'vue'
 import { api } from '@/lib/api'
+import { pushActive } from './push'
 
 const KEY = 'orbita.browserNotify'
 
@@ -24,7 +25,7 @@ export async function checkReminderAlerts(open: (taskId: number) => void, native
   }
   const fresh = items.filter((n) => n.notification_id > lastSeen! && n.kind === 'reminder')
   lastSeen = Math.max(lastSeen, max)
-  if (!browserNotify.value || Notification.permission !== 'granted') return
+  if (!browserNotify.value || pushActive.value || Notification.permission !== 'granted') return
   for (const n of fresh) {
     const note = String(n.data?.note ?? '')
     const alert = new Notification(n.task_title ?? 'Recordatorio', { body: note || 'Recordatorio de Orbita', tag: `orbita-${n.notification_id}` })

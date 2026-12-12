@@ -1,5 +1,6 @@
 import type {
   Activity,
+  PushDevice,
   ClickUpPreview,
   CsvReport,
   ImportJob,
@@ -248,7 +249,12 @@ export const api = {
   deleteReminder: (id: number) => request<void>('DELETE', `/reminders/${id}`),
   settings: () => request<UserSettings>('GET', '/settings'),
   updateSettings: (patch: Partial<Record<keyof UserSettings, unknown>>) => request<UserSettings>('PATCH', '/settings', patch),
-  testNotification: () => request<{ ok: boolean; errors: string[] }>('POST', '/settings/test-notification'),
+  testNotification: () => request<{ ok: boolean; errors: string[]; push_devices: number }>('POST', '/settings/test-notification'),
+  pushKey: () => request<{ public_key: string }>('GET', '/push/key'),
+  pushDevices: () => request<PushDevice[]>('GET', '/push/subscriptions'),
+  addPushSubscription: (sub: PushSubscriptionJSON) => request<PushDevice>('POST', '/push/subscriptions', sub),
+  removePushSubscription: (endpoint: string) => request<void>('DELETE', '/push/subscriptions', { endpoint }),
+  removePushDevice: (id: number) => request<void>('DELETE', `/push/subscriptions/${id}`),
 
   // Plantillas
   templates: (spaceId: number) => request<Template[]>('GET', `/spaces/${spaceId}/templates`),

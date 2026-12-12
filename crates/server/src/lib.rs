@@ -9,6 +9,7 @@
 
 mod clickup;
 mod notify;
+pub mod push;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -53,6 +54,8 @@ pub struct Options {
     pub public_url: Option<String>,
     /// API de ClickUp (por defecto la real; las pruebas usan una falsa).
     pub clickup_base: Option<String>,
+    /// Admitir suscripciones push a direcciones locales o sin HTTPS (solo pruebas).
+    pub push_allow_local: bool,
 }
 
 #[derive(Clone)]
@@ -69,6 +72,9 @@ struct Inner {
     clickup_base: String,
     /// Importaciones en curso o terminadas (desde ClickUp), por id.
     jobs: Mutex<HashMap<String, ImportJob>>,
+    /// Clave para firmar los avisos push (VAPID).
+    vapid: push::Vapid,
+    push_allow_local: bool,
 }
 
 /// Una importación larga que corre en segundo plano.
@@ -85,6 +91,15 @@ struct ImportJob {
 impl AppState {
     pub async fn new(db: Db, opts: Options) -> Result<Self> {
         let setup_code = (db.user_count().await? == 0).then(auth::setup_code);
+        // Clave VAPID: se crea la primera vez y se conserva (las suscripciones dependen de ella).
+        let vapid = match db.server_setting("vapid_private").await?.and_then(|k| push::Vapid::from_private(&k)) {
+            Some(v) => v,
+            None => {
+                let v = push::Vapid::generate();
+                db.set_server_setting("vapid_private", &v.private_b64()).await?;
+                v
+            }
+        };
         Ok(AppState {
             db,
             inner: Arc::new(Inner {
@@ -94,6 +109,8 @@ impl AppState {
                 public_url: opts.public_url.map(|u| u.trim_end_matches('/').to_string()),
                 clickup_base: opts.clickup_base.unwrap_or_else(|| clickup::DEFAULT_BASE.into()),
                 jobs: Mutex::new(HashMap::new()),
+                vapid,
+                push_allow_local: opts.push_allow_local,
             }),
         })
     }
@@ -146,6 +163,8 @@ pub async fn deliver_reminders(state: &AppState) -> Result<usize> {
         let settings = state.db.user_settings(r.user_id).await?;
         let link = state.inner.public_url.as_ref().map(|u| format!("{u}/?task={}", r.task_id));
         let body = if r.note.is_empty() { "Recordatorio de Orbita".to_string() } else { r.note.clone() };
+        let payload = json!({ "title": r.task_title, "body": body, "url": format!("/?task={}", r.task_id), "tag": format!("reminder-{}", r.id) });
+        push_to_user(state, r.user_id, payload).await;
         for e in notify::send(settings, r.task_title.clone(), body, link).await {
             tracing::warn!("recordatorio {}: {e}", r.id);
         }
@@ -231,6 +250,9 @@ fn api_v1() -> Router<AppState> {
         .route("/import/clickup/preview", post(clickup_preview))
         .route("/import/clickup", post(clickup_import))
         .route("/import/jobs/{id}", get(import_job))
+        .route("/push/key", get(push_key))
+        .route("/push/subscriptions", get(list_push).post(add_push).delete(remove_push))
+        .route("/push/subscriptions/{id}", delete(remove_push_by_id))
         .fallback(api_not_found)
 }
 
@@ -354,6 +376,7 @@ fn token_policy(scope: &Scope, method: &Method, path: &str) -> Result<()> {
         || p.starts_with("/auth/sessions")
         || p.starts_with("/auth/password")
         || p.starts_with("/backup")
+        || p.starts_with("/push")
         || (!read && (p.starts_with("/auth/me") || p.starts_with("/settings")));
     if account {
         return Err(Error::Forbidden("un token con límites no puede gestionar la cuenta".into()));
@@ -1283,8 +1306,81 @@ async fn update_settings(State(st): State<AppState>, auth: Auth, Json(b): Json<V
 
 async fn test_notification(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
     let settings = st.db.user_settings(auth.user.id).await?;
-    let errors = notify::send(settings, "Prueba de Orbita".into(), "Si lees esto, los recordatorios llegarán aquí.".into(), None).await;
-    Ok(Json(json!({ "ok": errors.is_empty(), "errors": errors })))
+    let mut errors = notify::send(settings, "Prueba de Orbita".into(), "Si lees esto, los recordatorios llegarán aquí.".into(), None).await;
+    let pushed = push_to_user(&st, auth.user.id, json!({ "title": "Prueba de Orbita", "body": "Si lees esto, los recordatorios llegarán a este dispositivo.", "url": "/settings/notifications", "tag": "test" })).await;
+    errors.extend(pushed.errors);
+    Ok(Json(json!({ "ok": errors.is_empty(), "errors": errors, "push_devices": pushed.sent })))
+}
+
+// ---------- Push ----------
+
+struct PushResult {
+    sent: usize,
+    errors: Vec<String>,
+}
+
+/// Envía un aviso a todos los dispositivos suscritos del usuario y olvida los que ya no existen.
+async fn push_to_user(state: &AppState, user_id: i64, payload: Value) -> PushResult {
+    let mut out = PushResult { sent: 0, errors: Vec::new() };
+    let subs = match state.db.push_subscriptions(user_id).await {
+        Ok(s) => s,
+        Err(e) => {
+            out.errors.push(e.to_string());
+            return out;
+        }
+    };
+    let subject = state.inner.public_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_else(|| "mailto:orbita@example.com".into());
+    for sub in subs {
+        let (vapid, subject, payload) = (state.inner.vapid.clone(), subject.clone(), payload.clone());
+        let (endpoint, p256dh, auth) = (sub.endpoint.clone(), sub.p256dh.clone(), sub.auth.clone());
+        let result = tokio::task::spawn_blocking(move || push::send(&vapid, &subject, &endpoint, &p256dh, &auth, &payload)).await;
+        match result {
+            Ok(push::Sent::Ok) => {
+                out.sent += 1;
+                let _ = state.db.push_delivered(sub.id).await;
+            }
+            Ok(push::Sent::Gone(why)) => {
+                tracing::info!("suscripción push {} olvidada: {why}", sub.id);
+                let _ = state.db.drop_push_subscription(sub.id).await;
+            }
+            Ok(push::Sent::Failed(e)) => {
+                tracing::warn!("push a {}: {e}", sub.endpoint);
+                out.errors.push(format!("push: {e}"));
+            }
+            Err(e) => out.errors.push(e.to_string()),
+        }
+    }
+    out
+}
+
+async fn push_key(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {
+    Ok(Json(json!({ "public_key": st.inner.vapid.public_b64() })))
+}
+
+async fn list_push(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<push_store::PushSubscription>> {
+    Ok(Json(st.db.push_subscriptions(auth.user.id).await?))
+}
+
+async fn add_push(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Json(b): Json<push_store::NewPushSubscription>) -> ApiResult<push_store::PushSubscription> {
+    if !push::valid_endpoint(&b.endpoint, st.inner.push_allow_local) {
+        return Err(Error::Invalid("dirección de suscripción no válida (debe ser HTTPS)".into()).into());
+    }
+    Ok(Json(st.db.add_push_subscription(auth.user.id, &b, &user_agent(&headers)).await?))
+}
+
+#[derive(Deserialize)]
+struct EndpointBody {
+    endpoint: String,
+}
+
+async fn remove_push(State(st): State<AppState>, auth: Auth, Json(b): Json<EndpointBody>) -> Empty {
+    st.db.delete_push_subscription(auth.user.id, &b.endpoint).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_push_by_id(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_push_subscription_by_id(auth.user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_templates(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Template>> {

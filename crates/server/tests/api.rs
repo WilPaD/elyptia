@@ -1000,3 +1000,109 @@ async fn fase4_importar_desde_clickup() {
     let doc = c.get(&format!("/api/v1/docs/{}", docs[0]["id"])).await.json;
     assert_eq!(doc["content"]["content"][1]["type"], "taskList");
 }
+
+/// Descifra un aviso push como lo haría el navegador (RFC 8291), para comprobar el envío.
+fn decrypt_push(body: &[u8], ua_secret: &p256::SecretKey, auth: &[u8]) -> Vec<u8> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    let salt = &body[..16];
+    assert_eq!(u32::from_be_bytes(body[16..20].try_into().unwrap()), 4096);
+    assert_eq!(body[20], 65);
+    let as_public = &body[21..86];
+    let as_key = p256::PublicKey::from_sec1_bytes(as_public).unwrap();
+    let shared = p256::ecdh::diffie_hellman(ua_secret.to_nonzero_scalar(), as_key.as_affine());
+    let ua_public = ua_secret.public_key().to_encoded_point(false);
+    let mut info = b"WebPush: info\0".to_vec();
+    info.extend_from_slice(ua_public.as_bytes());
+    info.extend_from_slice(as_public);
+    let mut ikm = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(auth), shared.raw_secret_bytes().as_slice()).expand(&info, &mut ikm).unwrap();
+    let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), &ikm);
+    let (mut cek, mut nonce) = ([0u8; 16], [0u8; 12]);
+    hk.expand(b"Content-Encoding: aes128gcm\0", &mut cek).unwrap();
+    hk.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
+    let mut plain = aes_gcm::Aes128Gcm::new_from_slice(&cek).unwrap().decrypt(aes_gcm::Nonce::from_slice(&nonce), &body[86..]).unwrap();
+    assert_eq!(plain.pop(), Some(2), "delimitador de relleno");
+    plain
+}
+
+#[tokio::test]
+async fn fase4_notificaciones_push() {
+    use base64::Engine;
+    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    use std::sync::{Arc, Mutex};
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    // Servicio de push falso: guarda lo recibido; /gone responde 410 (suscripción anulada)
+    let received: Arc<Mutex<Vec<(axum::http::HeaderMap, Vec<u8>)>>> = Arc::default();
+    let sink = received.clone();
+    let push_service = Router::new()
+        .route("/push/ok", axum::routing::post(move |h: axum::http::HeaderMap, body: axum::body::Bytes| {
+            let sink = sink.clone();
+            async move {
+                sink.lock().unwrap().push((h, body.to_vec()));
+                StatusCode::CREATED
+            }
+        }))
+        .route("/push/gone", axum::routing::post(|| async { StatusCode::GONE }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, push_service).await.unwrap() });
+
+    let db = Db::open_in_memory().await.unwrap();
+    let state = AppState::new(db, Options { push_allow_local: true, ..Default::default() }).await.unwrap();
+    let app = router(state.clone());
+    let mut c = Client::new(&app);
+    let code = state.setup_code().unwrap();
+    c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
+
+    let key = c.get("/api/v1/push/key").await.json["public_key"].as_str().unwrap().to_string();
+    assert_eq!(b64.decode(&key).unwrap().len(), 65);
+    // El «navegador»: su par de claves y su secreto
+    let ua_secret = p256::SecretKey::random(&mut rand_core::OsRng);
+    let ua_public = b64.encode(ua_secret.public_key().to_encoded_point(false).as_bytes());
+    let auth = [7u8; 16];
+    for path in ["ok", "gone"] {
+        let r = c
+            .post("/api/v1/push/subscriptions", json!({ "endpoint": format!("http://{addr}/push/{path}"), "keys": { "p256dh": ua_public, "auth": b64.encode(auth) } }))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    }
+    assert_eq!(c.get("/api/v1/push/subscriptions").await.json.as_array().unwrap().len(), 2);
+
+    // Un recordatorio vencido llega por push, cifrado para este navegador
+    let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Pagar la luz" })).await.json["id"].as_i64().unwrap();
+    c.post(&format!("/api/v1/tasks/{t}/reminders"), json!({ "remind_at": "2020-01-01T09:00:00Z", "note": "Vence hoy" })).await;
+    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 1);
+    let got = received.lock().unwrap().clone();
+    assert_eq!(got.len(), 1);
+    let (headers, body) = &got[0];
+    assert_eq!(headers["content-encoding"], "aes128gcm");
+    let authz = headers["authorization"].to_str().unwrap();
+    assert!(authz.starts_with("vapid t=") && authz.ends_with(&format!("k={key}")), "{authz}");
+    let payload: Value = serde_json::from_slice(&decrypt_push(body, &ua_secret, &auth)).unwrap();
+    assert_eq!((payload["title"].as_str(), payload["body"].as_str()), (Some("Pagar la luz"), Some("Vence hoy")));
+    assert_eq!(payload["url"], format!("/?task={t}"));
+
+    // La suscripción anulada (410) se olvida; la buena queda con su último envío
+    let subs = c.get("/api/v1/push/subscriptions").await.json;
+    assert_eq!(subs.as_array().unwrap().len(), 1);
+    assert!(subs[0]["last_ok_at"].is_string());
+    assert!(subs[0].get("p256dh").is_none(), "las claves no se devuelven");
+
+    // Prueba desde Ajustes
+    let r = c.post("/api/v1/settings/test-notification", json!({})).await;
+    assert_eq!(r.json["push_devices"], 1);
+    // Darse de baja
+    c.send("DELETE", "/api/v1/push/subscriptions", Some(json!({ "endpoint": format!("http://{addr}/push/ok") }))).await;
+    assert!(c.get("/api/v1/push/subscriptions").await.json.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn fase4_push_solo_https() {
+    let (_, _, mut c) = logged_in().await;
+    let r = c
+        .post("/api/v1/push/subscriptions", json!({ "endpoint": "http://192.168.1.5/push", "keys": { "p256dh": "x", "auth": "y" } }))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}

@@ -12,6 +12,7 @@ import { dragging, useTaskNav } from '@/composables/navigation'
 import { maybeShowOnboarding, onboardingOpen } from '@/composables/onboarding'
 import { openPalette, paletteOpen } from '@/composables/palette'
 import { checkReminderAlerts } from '@/composables/reminderAlerts'
+import { refreshPush } from '@/composables/push'
 import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
 import { onUnauthorized } from '@/lib/api'
 import { useSession } from '@/stores/session'
@@ -62,6 +63,7 @@ watch(
     await guard(() => ws.loadTree())
     await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread()), guard(() => ws.loadDocs())])
     ws.startSync(isBusy)
+    void refreshPush()
     // La primera vez, la introducción (no en la ventana de captura rápida).
     if (!route.meta.bare) void maybeShowOnboarding()
   },
