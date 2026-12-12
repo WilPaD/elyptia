@@ -6,6 +6,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Accesible sin sesión (login, configuración inicial). */
     public?: boolean
+    /** Sin barra lateral (ventana de captura rápida). */
+    bare?: boolean
   }
 }
 
@@ -21,6 +23,8 @@ export const router = createRouter({
       name: 'space',
       component: () => import('@/views/SpaceView.vue'),
     },
+    { path: '/capture', name: 'capture', component: () => import('@/views/CaptureView.vue'), meta: { bare: true } },
+    { path: '/capture/done', name: 'capture-done', component: () => import('@/views/CaptureView.vue'), meta: { bare: true } },
     { path: '/inbox', name: 'inbox', component: () => import('@/views/InboxView.vue') },
     { path: '/settings/:section?', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },

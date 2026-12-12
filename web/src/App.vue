@@ -22,7 +22,13 @@ const route = useRoute()
 const { openTaskId, closeTask, openTask } = useTaskNav()
 
 // Recordatorios nuevos → notificación del navegador (si está activada).
-watch(() => ws.unread, () => void checkReminderAlerts(openTask), { immediate: true })
+watch(
+  () => ws.unread,
+  () => {
+    if (!route.meta.bare) void checkReminderAlerts(openTask, session.local)
+  },
+  { immediate: true },
+)
 
 /** Barra lateral desplegada (solo en pantallas estrechas). */
 const sidebarOpen = ref(false)
@@ -71,7 +77,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div v-if="session.authenticated" class="shell" :class="{ 'sidebar-open': sidebarOpen }">
+  <div v-if="session.authenticated && !route.meta.bare" class="shell" :class="{ 'sidebar-open': sidebarOpen }">
     <AppSidebar @navigate="sidebarOpen = false" />
     <div class="sidebar-backdrop" @click="sidebarOpen = false" />
     <main id="main">

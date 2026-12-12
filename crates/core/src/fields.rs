@@ -223,7 +223,7 @@ impl Db {
                     Value::Number(n) => n.as_i64() == Some(1),
                     _ => return Err(bad("debe ser verdadero o falso")),
                 };
-                b.then(|| json!(true))
+                b.then_some(json!(true))
             }
             FieldKind::Url => {
                 let s = v.as_str().ok_or_else(|| bad("debe ser una URL"))?.trim();

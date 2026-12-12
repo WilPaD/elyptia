@@ -4,17 +4,18 @@ import { api } from '@/lib/api'
 
 const KEY = 'orbita.browserNotify'
 
-export const inDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-
 export const browserNotify = ref(localStorage.getItem(KEY) === '1')
 watch(browserNotify, (on) => localStorage.setItem(KEY, on ? '1' : '0'))
 
 /** Última notificación vista: lo anterior a abrir Orbita no se vuelve a avisar. */
 let lastSeen: number | null = null
 
-/** Comprueba si hay recordatorios nuevos en la bandeja y los muestra. */
-export async function checkReminderAlerts(open: (taskId: number) => void) {
-  if (inDesktopApp || !('Notification' in window)) return
+/**
+ * Comprueba si hay recordatorios nuevos en la bandeja y los muestra.
+ * `native`: la app de escritorio ya los avisa con notificaciones del sistema (modo local).
+ */
+export async function checkReminderAlerts(open: (taskId: number) => void, native: boolean) {
+  if (native || !('Notification' in window)) return
   const items = await api.inbox(true, 20).catch(() => [])
   const max = Math.max(0, ...items.map((n) => n.notification_id))
   if (lastSeen === null) {

@@ -5,20 +5,35 @@
 //! - **Mi servidor**: abre la dirección de tu servidor; entras con tu cuenta.
 //!
 //! La interfaz siempre la sirve un servidor de Orbita, así que la app y la web son idénticas.
+//!
+//! Extras del escritorio:
+//! - **Captura rápida**: Ctrl+Shift+Espacio (donde el sistema permite atajos globales: X11,
+//!   Windows, macOS) o `orbita-desktop --capture`, que se puede asignar a un atajo del
+//!   escritorio (GNOME en Wayland). Si la app ya está abierta, la segunda instancia solo le pasa
+//!   la orden.
+//! - **Icono en la bandeja** con abrir, captura rápida y salir.
+//! - **Notificaciones del sistema** para los recordatorios (modo "en este equipo").
+//!
 //! Las páginas del servidor no tienen acceso a los comandos de la app (Tauri bloquea la IPC
 //! para orígenes remotos); solo la pantalla de conexión integrada los usa.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use orbita_core::Db;
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 
 const MAIN: &str = "main";
+const CAPTURE: &str = "capture";
+/// Argumento para abrir la captura rápida (también en una instancia que ya está en marcha).
+const CAPTURE_ARG: &str = "--capture";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,9 +109,20 @@ async fn start_local(app: &AppHandle) -> Result<Url, String> {
             let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
             let db = Db::open(&Db::default_path()).await.map_err(|e| e.to_string())?;
-            let server = orbita_server::AppState::new(db, orbita_server::Options { local_key: Some(key.clone()), ..Default::default() })
-                .await
-                .map_err(|e| e.to_string())?;
+            // Recordatorios → notificación del sistema.
+            let notifier = app.clone();
+            let on_reminder: orbita_server::ReminderHook = Arc::new(move |r: &orbita_core::Reminder| {
+                let body = if r.note.is_empty() { "Recordatorio de Orbita".to_string() } else { r.note.clone() };
+                if let Err(e) = notifier.notification().builder().title(&r.task_title).body(body).show() {
+                    eprintln!("no se pudo mostrar la notificación: {e}");
+                }
+            });
+            let server = orbita_server::AppState::new(
+                db,
+                orbita_server::Options { local_key: Some(key.clone()), on_reminder: Some(on_reminder), ..Default::default() },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = orbita_server::serve(server, listener).await {
                     eprintln!("servidor de Orbita detenido: {e}");
@@ -253,12 +279,111 @@ async fn initial_url(app: &AppHandle) -> Url {
     }
 }
 
+/// Dirección de la captura rápida según el modo; `None` si aún no se eligió servidor.
+async fn capture_url(app: &AppHandle) -> Option<Url> {
+    let s = app.state::<AppState>().settings.lock().unwrap().clone();
+    let raw = match s.mode.as_deref() {
+        // Entrando con la clave local la ventana tiene sesión aunque sea la primera.
+        Some("local") => {
+            let login = start_local(app).await.ok()?;
+            let mut u = login;
+            let key = u.query_pairs().find(|(k, _)| k == "key").map(|(_, v)| v.into_owned())?;
+            u.set_query(Some(&format!("key={key}&next=/capture")));
+            return Some(u);
+        }
+        Some("server") => format!("{}/capture", s.server?.trim_end_matches('/')),
+        _ => return None,
+    };
+    raw.parse().ok()
+}
+
+/// Muestra la ventana principal (desde la bandeja o al relanzar la app).
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Abre (o vuelve a mostrar) la ventana pequeña de captura rápida.
+fn open_capture(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(url) = capture_url(&app).await else {
+            show_main(&app);
+            return;
+        };
+        if let Some(w) = app.get_webview_window(CAPTURE) {
+            // Se recarga para empezar en blanco.
+            let _ = w.navigate(url);
+            let _ = w.show();
+            let _ = w.set_focus();
+            return;
+        }
+        let hider = app.clone();
+        let built = WebviewWindowBuilder::new(&app, CAPTURE, WebviewUrl::External(url))
+            .title("Captura rápida · Orbita")
+            .inner_size(620.0, 118.0)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .center()
+            .focused(true)
+            // La página va a /capture/done al crear la tarea o con Esc: se oculta la ventana.
+            .on_navigation(move |u| {
+                if u.path() == "/capture/done" {
+                    let h = hider.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(w) = h.get_webview_window(CAPTURE) {
+                            let _ = w.hide();
+                        }
+                    });
+                    return false;
+                }
+                true
+            })
+            .build();
+        if let Err(e) = built {
+            eprintln!("no se pudo abrir la captura rápida: {e}");
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "tray-open", "Abrir Orbita", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "tray-capture", "Captura rápida", true, Some("Ctrl+Shift+Space"))?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Salir", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &capture, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("orbita")
+        .tooltip("Orbita")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-open" => show_main(app),
+            "tray-capture" => open_capture(app),
+            "tray-quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let change = MenuItem::with_id(app, "change-server", "Cambiar de servidor…", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "capture", "Captura rápida", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Recargar", true, Some("CmdOrCtrl+R"))?;
     let quit = PredefinedMenuItem::quit(app, Some("Salir"))?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let orbita = Submenu::with_items(app, "Orbita", true, &[&change, &reload, &sep, &quit])?;
+    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &reload, &sep, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Editar",
@@ -277,10 +402,29 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
+    let capture_on_start = std::env::args().any(|a| a == CAPTURE_ARG);
     tauri::Builder::default()
+        // Debe ir primero: si ya hay una instancia, esta le pasa los argumentos y termina.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|a| a == CAPTURE_ARG) {
+                open_capture(app);
+            } else {
+                show_main(app);
+            }
+        }))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        open_capture(app);
+                    }
+                })
+                .build(),
+        )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![connect_info, use_local, use_server, resume])
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             *app.state::<AppState>().settings.lock().unwrap() = load_settings(&handle);
 
@@ -308,9 +452,22 @@ fn main() {
                     "reload" => {
                         let _ = window.reload();
                     }
+                    "capture" => open_capture(app),
                     _ => {}
                 }
             });
+
+            if let Err(e) = build_tray(&handle) {
+                eprintln!("sin icono en la bandeja: {e}");
+            }
+            // En Wayland los atajos globales no están permitidos: queda `orbita-desktop --capture`.
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+            if let Err(e) = handle.global_shortcut().register(shortcut) {
+                eprintln!("atajo global no disponible ({e}); usa `orbita-desktop {CAPTURE_ARG}` en un atajo del sistema");
+            }
+            if capture_on_start {
+                open_capture(&handle);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

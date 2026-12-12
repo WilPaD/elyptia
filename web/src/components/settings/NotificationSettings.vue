@@ -2,10 +2,13 @@
 // Canales por los que llegan los recordatorios: ntfy, Telegram y notificaciones del navegador.
 import { onMounted, ref } from 'vue'
 import { Send } from '@lucide/vue'
-import { browserNotify, inDesktopApp } from '@/composables/reminderAlerts'
+import { browserNotify } from '@/composables/reminderAlerts'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import type { UserSettings } from '@/lib/types'
+import { useSession } from '@/stores/session'
+
+const session = useSession()
 
 const settings = ref<UserSettings>({})
 const ntfy = ref('')
@@ -76,7 +79,7 @@ async function toggleBrowser(e: Event) {
     </p>
 
     <h3>En este dispositivo</h3>
-    <p v-if="inDesktopApp" class="muted">La app de escritorio muestra una notificación del sistema con cada recordatorio.</p>
+    <p v-if="session.local" class="muted">La app de escritorio muestra una notificación del sistema con cada recordatorio.</p>
     <label v-else class="toggle">
       <input type="checkbox" :checked="browserNotify" @change="toggleBrowser" />
       Notificaciones del navegador mientras Orbita esté abierto

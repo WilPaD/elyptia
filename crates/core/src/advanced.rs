@@ -804,13 +804,13 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
 
-        let by_assignee: Vec<CountBy> = sqlx::query_as(&format!(
+        let by_assignee: Vec<CountBy> = sqlx::query_as(
             "SELECT COALESCE(CAST(u.id AS TEXT), '0') AS key, COALESCE(u.name, 'Sin asignar') AS label, NULL AS color, COUNT(*) AS count
              FROM tasks t JOIN lists l ON l.id = t.list_id JOIN statuses s ON s.id = t.status_id
              LEFT JOIN task_assignees ta ON ta.task_id = t.id LEFT JOIN users u ON u.id = ta.user_id
              WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2) AND s.is_done = 0
-             GROUP BY u.id ORDER BY count DESC"
-        ))
+             GROUP BY u.id ORDER BY count DESC",
+        )
         .bind(space_id)
         .bind(list_id)
         .fetch_all(&self.pool)
