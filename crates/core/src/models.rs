@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 pub const PRIORITY_NONE: i64 = 0;
 pub const PRIORITY_MAX: i64 = 4;
@@ -105,12 +108,23 @@ pub struct Space {
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Folder {
+    pub id: i64,
+    pub space_id: i64,
+    pub name: String,
+    pub position: f64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct List {
     pub id: i64,
     pub space_id: i64,
     pub name: String,
     pub position: f64,
     pub created_at: String,
+    /// Carpeta que la contiene, o `None` si está directamente en el espacio.
+    pub folder_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -136,8 +150,124 @@ pub struct SpaceTree {
     pub space: Space,
     /// Rol del usuario que consulta.
     pub role: Role,
+    pub folders: Vec<Folder>,
+    /// Todas las listas del espacio; las de una carpeta llevan `folder_id`.
     pub lists: Vec<ListTree>,
+    pub fields: Vec<CustomField>,
+    pub members: Vec<Member>,
 }
+
+/// Miembro de un espacio (para elegir responsables).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Member {
+    pub id: i64,
+    pub username: String,
+    pub name: String,
+    pub role: String,
+}
+
+/// Usuario mencionado en una tarea (responsable).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct UserRef {
+    pub id: i64,
+    pub username: String,
+    pub name: String,
+}
+
+// ---------- Recurrencia ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Freq {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+/// Al completar una tarea recurrente, vuelve a abrirse con las fechas desplazadas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recurrence {
+    pub freq: Freq,
+    #[serde(default = "one")]
+    pub interval: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+// ---------- Campos personalizados ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    Text,
+    Number,
+    Date,
+    Select,
+    Checkbox,
+    Url,
+    Person,
+    Relation,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldKind::Text => "text",
+            FieldKind::Number => "number",
+            FieldKind::Date => "date",
+            FieldKind::Select => "select",
+            FieldKind::Checkbox => "checkbox",
+            FieldKind::Url => "url",
+            FieldKind::Person => "person",
+            FieldKind::Relation => "relation",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(s.to_lowercase())).ok()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldOption {
+    /// Id estable de la opción (el valor guardado en las tareas).
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomField {
+    pub id: i64,
+    pub space_id: i64,
+    pub name: String,
+    pub kind: FieldKind,
+    pub options: Vec<FieldOption>,
+    pub position: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewField {
+    pub name: String,
+    pub kind: FieldKind,
+    #[serde(default)]
+    pub options: Vec<FieldOption>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FieldPatch {
+    pub name: Option<String>,
+    /// Reemplaza las opciones (las que conservan su `id` mantienen los valores).
+    pub options: Option<Vec<FieldOption>>,
+    pub position: Option<f64>,
+}
+
+// ---------- Tareas ----------
 
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct TaskRow {
@@ -153,10 +283,14 @@ pub(crate) struct TaskRow {
     pub title: String,
     pub description: String,
     pub priority: i64,
+    pub start_date: Option<String>,
     pub due_date: Option<String>,
+    pub recurrence: Option<String>,
     pub tags: String,
     pub position: f64,
     pub subtask_count: i64,
+    pub blocked_by_open: i64,
+    pub time_spent: i64,
     pub created_at: String,
     pub updated_at: String,
     pub created_by_name: Option<String>,
@@ -179,10 +313,19 @@ pub struct Task {
     pub title: String,
     pub description: String,
     pub priority: i64,
+    pub start_date: Option<String>,
     pub due_date: Option<String>,
+    pub recurrence: Option<Recurrence>,
     pub tags: Vec<String>,
+    pub assignees: Vec<UserRef>,
+    /// Valores de campos personalizados por id de campo (como texto: `{"3": "opt_a1"}`).
+    pub fields: BTreeMap<String, Value>,
     pub position: f64,
     pub subtask_count: i64,
+    /// Tiene dependencias sin terminar.
+    pub blocked: bool,
+    /// Tiempo registrado, en segundos (incluye el temporizador en marcha).
+    pub time_spent: i64,
     pub created_at: String,
     pub updated_at: String,
     /// Nombre de quien la creó / cambió por última vez.
@@ -208,10 +351,16 @@ impl From<TaskRow> for Task {
             title: r.title,
             description: r.description,
             priority: r.priority,
+            start_date: r.start_date,
             due_date: r.due_date,
+            recurrence: r.recurrence.and_then(|s| serde_json::from_str(&s).ok()),
             tags: serde_json::from_str(&r.tags).unwrap_or_default(),
+            assignees: Vec::new(),
+            fields: BTreeMap::new(),
             position: r.position,
             subtask_count: r.subtask_count,
+            blocked: r.blocked_by_open > 0,
+            time_spent: r.time_spent,
             created_at: r.created_at,
             updated_at: r.updated_at,
             created_by_name: r.created_by_name,
@@ -220,6 +369,17 @@ impl From<TaskRow> for Task {
             updated_via: r.updated_via,
         }
     }
+}
+
+/// Referencia breve a otra tarea (dependencias).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct TaskRef {
+    pub id: i64,
+    pub title: String,
+    pub list_id: i64,
+    pub status_name: String,
+    pub status_color: String,
+    pub is_done: bool,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -243,6 +403,94 @@ pub struct TaskDetail {
     pub comments: Vec<Comment>,
     /// Estados disponibles en la lista de la tarea.
     pub statuses: Vec<Status>,
+    /// Tareas que deben terminarse antes que esta.
+    pub blocked_by: Vec<TaskRef>,
+    /// Tareas que esperan a esta.
+    pub blocking: Vec<TaskRef>,
+    pub time_entries: Vec<TimeEntry>,
+    pub activity: Vec<Activity>,
+}
+
+// ---------- Tiempo ----------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct TimeEntry {
+    pub id: i64,
+    pub task_id: i64,
+    pub task_title: String,
+    pub user_id: i64,
+    pub user_name: String,
+    pub started_at: String,
+    /// `None` = temporizador en marcha.
+    pub ended_at: Option<String>,
+    /// Segundos (hasta ahora, si está en marcha).
+    pub duration: i64,
+    pub note: String,
+    pub via: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewTimeEntry {
+    /// Inicio (ISO 8601). Por defecto, ahora menos la duración.
+    pub started_at: Option<String>,
+    /// Duración en minutos.
+    pub minutes: i64,
+    #[serde(default)]
+    pub note: String,
+}
+
+// ---------- Actividad y bandeja de entrada ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Activity {
+    pub id: i64,
+    pub space_id: i64,
+    pub task_id: Option<i64>,
+    pub task_title: String,
+    pub user_name: Option<String>,
+    pub via: Option<String>,
+    /// task_created, task_updated, task_completed, task_recurred, task_deleted, comment_added…
+    pub kind: String,
+    pub data: Value,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Notification {
+    pub id: i64,
+    pub read: bool,
+    #[serde(flatten)]
+    pub activity: Activity,
+}
+
+// ---------- Vistas guardadas ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedView {
+    pub id: i64,
+    pub list_id: i64,
+    pub name: String,
+    /// list | board | table | calendar
+    pub kind: String,
+    /// Filtros, orden, agrupación y columnas (los interpreta la interfaz).
+    pub config: Value,
+    pub position: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewView {
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub config: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ViewPatch {
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub config: Option<Value>,
+    pub position: Option<f64>,
 }
 
 // ---------- Entradas ----------
@@ -250,9 +498,15 @@ pub struct TaskDetail {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct TaskFilter {
     pub list_id: Option<i64>,
+    pub folder_id: Option<i64>,
     pub space_id: Option<i64>,
     pub status_id: Option<i64>,
     pub parent_id: Option<i64>,
+    /// Solo tareas asignadas a este usuario.
+    pub assignee_id: Option<i64>,
+    /// Vencen en este rango (AAAA-MM-DD, incluido).
+    pub due_from: Option<String>,
+    pub due_to: Option<String>,
     /// Solo tareas sin padre.
     #[serde(default)]
     pub top_level: bool,
@@ -278,9 +532,23 @@ pub struct SpacePatch {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewFolder {
+    pub space_id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FolderPatch {
+    pub name: Option<String>,
+    pub position: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct NewList {
     pub space_id: i64,
     pub name: String,
+    /// Carpeta (del mismo espacio) donde crearla.
+    pub folder_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -288,6 +556,9 @@ pub struct ListPatch {
     pub name: Option<String>,
     pub position: Option<f64>,
     pub space_id: Option<i64>,
+    /// `null` la saca de su carpeta.
+    #[serde(default, deserialize_with = "double_option")]
+    pub folder_id: Option<Option<i64>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -315,8 +586,14 @@ pub struct NewTask {
     /// Si se omite, se usa el primer estado de la lista.
     pub status_id: Option<i64>,
     pub priority: Option<i64>,
+    pub start_date: Option<String>,
     pub due_date: Option<String>,
+    pub recurrence: Option<Recurrence>,
     pub tags: Option<Vec<String>>,
+    /// Ids de usuario (miembros del espacio).
+    pub assignees: Option<Vec<i64>>,
+    /// Valores de campos personalizados por id de campo.
+    pub fields: Option<BTreeMap<String, Value>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -327,8 +604,17 @@ pub struct TaskPatch {
     pub priority: Option<i64>,
     /// `null` borra la fecha.
     #[serde(default, deserialize_with = "double_option")]
+    pub start_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
     pub due_date: Option<Option<String>>,
+    /// `null` quita la recurrencia.
+    #[serde(default, deserialize_with = "double_option")]
+    pub recurrence: Option<Option<Recurrence>>,
     pub tags: Option<Vec<String>>,
+    /// Reemplaza los responsables.
+    pub assignees: Option<Vec<i64>>,
+    /// Cambia solo los campos indicados; `null` borra el valor.
+    pub fields: Option<BTreeMap<String, Value>>,
     pub position: Option<f64>,
     pub list_id: Option<i64>,
     /// `null` convierte la subtarea en tarea principal.

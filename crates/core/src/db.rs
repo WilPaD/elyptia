@@ -1,26 +1,38 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde_json::{json, Value};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::models::*;
+use crate::recurrence;
 use crate::{Error, Result};
 
-const TASK_SELECT: &str = "
-SELECT t.id, t.list_id, l.name AS list_name, l.space_id AS space_id, t.parent_id, t.status_id,
+pub(crate) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+fn task_select() -> String {
+    format!(
+        "SELECT t.id, t.list_id, l.name AS list_name, l.space_id AS space_id, t.parent_id, t.status_id,
        s.name AS status_name, s.color AS status_color, s.is_done AS is_done,
-       t.title, t.description, t.priority, t.due_date, t.tags, t.position,
+       t.title, t.description, t.priority, t.start_date, t.due_date, t.recurrence, t.tags, t.position,
        (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS subtask_count,
+       (SELECT COUNT(*) FROM task_dependencies d
+          JOIN tasks bt ON bt.id = d.depends_on JOIN statuses bs ON bs.id = bt.status_id
+          WHERE d.task_id = t.id AND bs.is_done = 0) AS blocked_by_open,
+       (SELECT CAST(COALESCE(SUM(ROUND((julianday(COALESCE(e.ended_at, {NOW})) - julianday(e.started_at)) * 86400)), 0) AS INTEGER)
+          FROM time_entries e WHERE e.task_id = t.id) AS time_spent,
        t.created_at, t.updated_at,
        cu.name AS created_by_name, uu.name AS updated_by_name, t.created_via, t.updated_via
 FROM tasks t
 JOIN statuses s ON s.id = t.status_id
 JOIN lists l ON l.id = t.list_id
 LEFT JOIN users cu ON cu.id = t.created_by
-LEFT JOIN users uu ON uu.id = t.updated_by";
+LEFT JOIN users uu ON uu.id = t.updated_by"
+    )
+}
 
-pub(crate) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const POSITION_STEP: f64 = 1024.0;
 
 pub(crate) const DEFAULT_STATUSES: [(&str, &str, bool); 3] = [
@@ -105,7 +117,7 @@ impl Db {
     }
 
     /// El usuario debe ser miembro del espacio. Si no, "no encontrado" (no se revela que existe).
-    async fn require_space(&self, a: &Actor, space_id: i64) -> Result<Role> {
+    pub(crate) async fn require_space(&self, a: &Actor, space_id: i64) -> Result<Role> {
         self.member_role(a.user_id, space_id)
             .await?
             .ok_or_else(|| Error::NotFound(format!("espacio {space_id}")))
@@ -137,17 +149,62 @@ impl Db {
     }
 
     async fn task_raw(&self, id: i64) -> Result<Task> {
-        let row: Option<TaskRow> = sqlx::query_as(&format!("{TASK_SELECT} WHERE t.id = ?"))
+        let row: Option<TaskRow> = sqlx::query_as(&format!("{} WHERE t.id = ?", task_select()))
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        row.map(Task::from)
-            .ok_or_else(|| Error::NotFound(format!("tarea {id}")))
+        let mut tasks: Vec<Task> = row.into_iter().map(Task::from).collect();
+        self.hydrate(&mut tasks).await?;
+        tasks.pop().ok_or_else(|| Error::NotFound(format!("tarea {id}")))
+    }
+
+    /// Añade responsables y valores de campos a las tareas.
+    async fn hydrate(&self, tasks: &mut [Task]) -> Result<()> {
+        if tasks.is_empty() {
+            return Ok(());
+        }
+        let index: HashMap<i64, usize> = tasks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+        let ids: Vec<i64> = tasks.iter().map(|t| t.id).collect();
+        for chunk in ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT a.task_id, u.id, u.username, u.name FROM task_assignees a
+                 JOIN users u ON u.id = a.user_id WHERE a.task_id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for id in chunk {
+                sep.push_bind(*id);
+            }
+            qb.push(") ORDER BY u.name");
+            let rows: Vec<(i64, i64, String, String)> = qb.build_query_as().fetch_all(&self.pool).await?;
+            for (task_id, id, username, name) in rows {
+                if let Some(&i) = index.get(&task_id) {
+                    tasks[i].assignees.push(UserRef { id, username, name });
+                }
+            }
+
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT task_id, field_id, value FROM task_field_values WHERE task_id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for id in chunk {
+                sep.push_bind(*id);
+            }
+            qb.push(")");
+            let rows: Vec<(i64, i64, String)> = qb.build_query_as().fetch_all(&self.pool).await?;
+            for (task_id, field_id, value) in rows {
+                if let Some(&i) = index.get(&task_id) {
+                    if let Ok(v) = serde_json::from_str::<Value>(&value) {
+                        tasks[i].fields.insert(field_id.to_string(), v);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     // ---------- Espacios ----------
 
-    /// Espacios del usuario, con sus listas y estados.
+    /// Espacios del usuario, con carpetas, listas, estados, campos y miembros.
     pub async fn tree(&self, a: &Actor) -> Result<Vec<SpaceTree>> {
         let spaces: Vec<Space> = sqlx::query_as(
             "SELECT s.* FROM spaces s JOIN space_members m ON m.space_id = s.id
@@ -177,29 +234,42 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(spaces
-            .into_iter()
-            .map(|space| {
-                let role = roles
-                    .iter()
-                    .find(|(sid, _)| *sid == space.id)
-                    .and_then(|(_, r)| Role::parse(r))
-                    .unwrap_or(Role::Editor);
-                let lists = lists
-                    .iter()
-                    .filter(|l| l.space_id == space.id)
-                    .map(|l| ListTree {
-                        list: l.clone(),
-                        statuses: statuses
-                            .iter()
-                            .filter(|s| s.list_id == l.id)
-                            .cloned()
-                            .collect(),
-                    })
-                    .collect();
-                SpaceTree { space, role, lists }
-            })
-            .collect())
+        let mut out = Vec::new();
+        for space in spaces {
+            let role = roles
+                .iter()
+                .find(|(sid, _)| *sid == space.id)
+                .and_then(|(_, r)| Role::parse(r))
+                .unwrap_or(Role::Editor);
+            let lists = lists
+                .iter()
+                .filter(|l| l.space_id == space.id)
+                .map(|l| ListTree {
+                    list: l.clone(),
+                    statuses: statuses.iter().filter(|s| s.list_id == l.id).cloned().collect(),
+                })
+                .collect();
+            let folders = self.folders_raw(space.id).await?;
+            let fields = self.fields_raw(space.id).await?;
+            let members = self.members_raw(space.id).await?;
+            out.push(SpaceTree { space, role, folders, lists, fields, members });
+        }
+        Ok(out)
+    }
+
+    pub(crate) async fn members_raw(&self, space_id: i64) -> Result<Vec<Member>> {
+        Ok(sqlx::query_as(
+            "SELECT u.id, u.username, u.name, m.role FROM space_members m JOIN users u ON u.id = m.user_id
+             WHERE m.space_id = ? ORDER BY u.name",
+        )
+        .bind(space_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn members(&self, a: &Actor, space_id: i64) -> Result<Vec<Member>> {
+        self.require_space(a, space_id).await?;
+        self.members_raw(space_id).await
     }
 
     pub async fn get_space(&self, a: &Actor, id: i64) -> Result<Space> {
@@ -274,18 +344,31 @@ impl Db {
         self.require_list(a, id).await
     }
 
+    /// La carpeta debe existir, ser accesible y estar en el espacio indicado.
+    async fn check_folder(&self, a: &Actor, folder_id: i64, space_id: i64) -> Result<()> {
+        let folder = self.require_folder(a, folder_id).await?;
+        if folder.space_id != space_id {
+            return Err(Error::Invalid("la carpeta es de otro espacio".into()));
+        }
+        Ok(())
+    }
+
     /// Crea la lista con los estados por defecto.
     pub async fn create_list(&self, a: &Actor, new: NewList) -> Result<ListTree> {
         let name = required_name(&new.name)?;
         self.require_space(a, new.space_id).await?;
+        if let Some(fid) = new.folder_id {
+            self.check_folder(a, fid, new.space_id).await?;
+        }
 
         let mut tx = self.pool.begin().await?;
         let list: List = sqlx::query_as(
-            "INSERT INTO lists (space_id, name, position)
-             VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists WHERE space_id = ?))
+            "INSERT INTO lists (space_id, folder_id, name, position)
+             VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists WHERE space_id = ?))
              RETURNING *",
         )
         .bind(new.space_id)
+        .bind(new.folder_id)
         .bind(name)
         .bind(new.space_id)
         .fetch_one(&mut *tx)
@@ -316,15 +399,27 @@ impl Db {
             Some(n) => required_name(&n)?,
             None => cur.name,
         };
-        if let Some(space_id) = patch.space_id {
+        let space_id = patch.space_id.unwrap_or(cur.space_id);
+        if space_id != cur.space_id {
             self.require_space(a, space_id).await?;
         }
+        let folder_id = match patch.folder_id {
+            Some(Some(fid)) => {
+                self.check_folder(a, fid, space_id).await?;
+                Some(fid)
+            }
+            Some(None) => None,
+            // Al cambiar de espacio, sale de su carpeta.
+            None if space_id != cur.space_id => None,
+            None => cur.folder_id,
+        };
         Ok(sqlx::query_as(
-            "UPDATE lists SET name = ?, position = ?, space_id = ? WHERE id = ? RETURNING *",
+            "UPDATE lists SET name = ?, position = ?, space_id = ?, folder_id = ? WHERE id = ? RETURNING *",
         )
         .bind(name)
         .bind(patch.position.unwrap_or(cur.position))
-        .bind(patch.space_id.unwrap_or(cur.space_id))
+        .bind(space_id)
+        .bind(folder_id)
         .bind(id)
         .fetch_one(&self.pool)
         .await?)
@@ -442,12 +537,16 @@ impl Db {
 
     /// Tareas de los espacios del usuario que cumplen el filtro.
     pub async fn list_tasks(&self, a: &Actor, f: TaskFilter) -> Result<Vec<Task>> {
-        let mut qb = QueryBuilder::<Sqlite>::new(TASK_SELECT);
+        let select = task_select();
+        let mut qb = QueryBuilder::<Sqlite>::new(&select);
         qb.push(" WHERE l.space_id IN (SELECT space_id FROM space_members WHERE user_id = ")
             .push_bind(a.user_id)
             .push(")");
         if let Some(v) = f.list_id {
             qb.push(" AND t.list_id = ").push_bind(v);
+        }
+        if let Some(v) = f.folder_id {
+            qb.push(" AND l.folder_id = ").push_bind(v);
         }
         if let Some(v) = f.space_id {
             qb.push(" AND l.space_id = ").push_bind(v);
@@ -457,6 +556,17 @@ impl Db {
         }
         if let Some(v) = f.parent_id {
             qb.push(" AND t.parent_id = ").push_bind(v);
+        }
+        if let Some(v) = f.assignee_id {
+            qb.push(" AND EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ")
+                .push_bind(v)
+                .push(")");
+        }
+        if let Some(v) = f.due_from.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND t.due_date >= ").push_bind(v.to_string());
+        }
+        if let Some(v) = f.due_to.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND t.due_date <= ").push_bind(v.to_string());
         }
         if f.top_level {
             qb.push(" AND t.parent_id IS NULL");
@@ -476,7 +586,9 @@ impl Db {
             .push_bind(f.limit.unwrap_or(1000).clamp(1, 5000));
 
         let rows: Vec<TaskRow> = qb.build_query_as().fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(Task::from).collect())
+        let mut tasks: Vec<Task> = rows.into_iter().map(Task::from).collect();
+        self.hydrate(&mut tasks).await?;
+        Ok(tasks)
     }
 
     pub async fn get_task(&self, a: &Actor, id: i64) -> Result<Task> {
@@ -500,12 +612,48 @@ impl Db {
             .await?;
         let comments = self.comments_raw(id).await?;
         let statuses = self.statuses_raw(task.list_id).await?;
+        let (blocked_by, blocking) = self.dependencies_raw(id).await?;
+        let time_entries = self.time_entries_raw(id).await?;
+        let activity = self.task_activity_raw(id).await?;
         Ok(TaskDetail {
             task,
             subtasks,
             comments,
             statuses,
+            blocked_by,
+            blocking,
+            time_entries,
+            activity,
         })
+    }
+
+    /// Los responsables deben ser miembros del espacio. Sin repetidos.
+    async fn resolve_assignees(&self, space_id: i64, ids: &[i64]) -> Result<Vec<i64>> {
+        let mut out = Vec::new();
+        for &id in ids {
+            if self.member_role(id, space_id).await?.is_none() {
+                return Err(Error::Invalid(format!("el usuario {id} no es miembro del espacio")));
+            }
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn write_assignees(&self, task_id: i64, ids: &[i64]) -> Result<()> {
+        sqlx::query("DELETE FROM task_assignees WHERE task_id = ?")
+            .bind(task_id)
+            .execute(&self.pool)
+            .await?;
+        for id in ids {
+            sqlx::query("INSERT INTO task_assignees (task_id, user_id) VALUES (?, ?)")
+                .bind(task_id)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
     }
 
     pub async fn create_task(&self, a: &Actor, new: NewTask) -> Result<Task> {
@@ -524,26 +672,37 @@ impl Db {
             (None, Some(list_id)) => list_id,
             (None, None) => return Err(Error::Invalid("list_id es obligatorio".into())),
         };
-        self.require_list(a, list_id).await?;
+        let list = self.require_list(a, list_id).await?;
 
         let status_id = self.resolve_status(list_id, new.status_id).await?;
         let priority = validate_priority(new.priority.unwrap_or(PRIORITY_NONE))?;
+        let start_date = validate_date(new.start_date)?;
         let due_date = validate_date(new.due_date)?;
+        check_date_order(start_date.as_deref(), due_date.as_deref())?;
         let tags = normalize_tags(new.tags.unwrap_or_default());
+        let assignees = self
+            .resolve_assignees(list.space_id, new.assignees.as_deref().unwrap_or(&[]))
+            .await?;
+        let fields = match &new.fields {
+            Some(map) => self.resolve_field_values(list.space_id, map).await?,
+            None => Vec::new(),
+        };
         let position = self.next_position(status_id).await?;
 
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO tasks (list_id, parent_id, status_id, title, description, priority, due_date,
-                                tags, position, created_by, updated_by, created_via, updated_via)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO tasks (list_id, parent_id, status_id, title, description, priority, start_date, due_date,
+                                recurrence, tags, position, created_by, updated_by, created_via, updated_via)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(list_id)
         .bind(new.parent_id)
         .bind(status_id)
-        .bind(title)
+        .bind(&title)
         .bind(new.description.unwrap_or_default())
         .bind(priority)
+        .bind(start_date)
         .bind(due_date)
+        .bind(new.recurrence.map(|r| json!(r).to_string()))
         .bind(tags_json(&tags))
         .bind(position)
         .bind(a.user_id)
@@ -553,30 +712,55 @@ impl Db {
         .fetch_one(&self.pool)
         .await?;
 
-        self.task_raw(id).await
+        self.write_assignees(id, &assignees).await?;
+        self.write_field_values(id, &fields).await?;
+        let task = self.task_raw(id).await?;
+        self.log_activity(
+            a,
+            task.space_id,
+            Some(id),
+            &task.title,
+            "task_created",
+            json!({ "list": task.list_name, "status": task.status_name }),
+        )
+        .await?;
+        Ok(task)
     }
 
     pub async fn update_task(&self, a: &Actor, id: i64, patch: TaskPatch) -> Result<Task> {
         let cur = self.get_task(a, id).await?;
 
-        let title = match patch.title {
-            Some(t) => required_name(&t)?,
+        let title = match &patch.title {
+            Some(t) => required_name(t)?,
             None => cur.title.clone(),
         };
-        let description = patch.description.unwrap_or(cur.description.clone());
+        let description = patch.description.clone().unwrap_or(cur.description.clone());
         let priority = validate_priority(patch.priority.unwrap_or(cur.priority))?;
-        let due_date = match patch.due_date {
+        let mut start_date = match patch.start_date.clone() {
+            Some(d) => validate_date(d)?,
+            None => cur.start_date.clone(),
+        };
+        let mut due_date = match patch.due_date.clone() {
             Some(d) => validate_date(d)?,
             None => cur.due_date.clone(),
         };
-        let tags = patch.tags.map(normalize_tags).unwrap_or(cur.tags.clone());
+        check_date_order(start_date.as_deref(), due_date.as_deref())?;
+        let recurrence = match patch.recurrence {
+            Some(r) => r,
+            None => cur.recurrence,
+        };
+        let tags = patch.tags.clone().map(normalize_tags).unwrap_or(cur.tags.clone());
 
         // Cambio de lista: el estado se mapea por nombre o pasa al primero.
         let list_id = patch.list_id.unwrap_or(cur.list_id);
         let list_changed = list_id != cur.list_id;
+        let target_list = if list_changed {
+            self.require_list(a, list_id).await?
+        } else {
+            self.list_raw(list_id).await?
+        };
         let mut parent_id = cur.parent_id;
-        let status_id = if list_changed {
-            self.require_list(a, list_id).await?;
+        let mut status_id = if list_changed {
             parent_id = None;
             match patch.status_id {
                 Some(s) => self.resolve_status(list_id, Some(s)).await?,
@@ -615,10 +799,46 @@ impl Db {
             };
         }
 
+        let assignees = match &patch.assignees {
+            Some(ids) => Some(self.resolve_assignees(target_list.space_id, ids).await?),
+            None if target_list.space_id != cur.space_id => {
+                // Al cambiar de espacio se conservan solo los que también son miembros del nuevo.
+                let mut keep = Vec::new();
+                for u in &cur.assignees {
+                    if self.member_role(u.id, target_list.space_id).await?.is_some() {
+                        keep.push(u.id);
+                    }
+                }
+                Some(keep)
+            }
+            None => None,
+        };
+        let fields = match &patch.fields {
+            Some(map) => self.resolve_field_values(target_list.space_id, map).await?,
+            None => Vec::new(),
+        };
+
+        // Recurrencia: al completarla, vuelve a abrirse con las fechas desplazadas.
+        let statuses = self.statuses_raw(list_id).await?;
+        let now_done = statuses.iter().find(|s| s.id == status_id).is_some_and(|s| s.is_done);
+        let mut recurred: Option<String> = None;
+        if let (true, false, Some(rule)) = (now_done, cur.is_done, recurrence) {
+            let today = chrono::Utc::now().date_naive();
+            due_date = Some(recurrence::advance(due_date.as_deref(), today, rule));
+            start_date = start_date.map(|s| recurrence::advance(Some(&s), today, rule));
+            status_id = statuses
+                .iter()
+                .find(|s| !s.is_done)
+                .or(statuses.first())
+                .map(|s| s.id)
+                .unwrap_or(status_id);
+            recurred = due_date.clone();
+        }
+
         let position = match patch.position {
-            Some(p) => p,
-            None if status_id != cur.status_id => self.next_position(status_id).await?,
-            None => cur.position,
+            Some(p) if recurred.is_none() => p,
+            _ if status_id != cur.status_id => self.next_position(status_id).await?,
+            _ => cur.position,
         };
 
         let first_status = if list_changed {
@@ -629,16 +849,18 @@ impl Db {
 
         let mut tx = self.pool.begin().await?;
         sqlx::query(&format!(
-            "UPDATE tasks SET title = ?, description = ?, status_id = ?, priority = ?, due_date = ?,
-                 tags = ?, position = ?, list_id = ?, parent_id = ?, updated_by = ?, updated_via = ?,
+            "UPDATE tasks SET title = ?, description = ?, status_id = ?, priority = ?, start_date = ?, due_date = ?,
+                 recurrence = ?, tags = ?, position = ?, list_id = ?, parent_id = ?, updated_by = ?, updated_via = ?,
                  updated_at = {NOW}
              WHERE id = ?"
         ))
-        .bind(title)
-        .bind(description)
+        .bind(&title)
+        .bind(&description)
         .bind(status_id)
         .bind(priority)
-        .bind(due_date)
+        .bind(&start_date)
+        .bind(&due_date)
+        .bind(recurrence.map(|r| json!(r).to_string()))
         .bind(tags_json(&tags))
         .bind(position)
         .bind(list_id)
@@ -675,7 +897,68 @@ impl Db {
         }
         tx.commit().await?;
 
-        self.task_raw(id).await
+        if let Some(ids) = &assignees {
+            self.write_assignees(id, ids).await?;
+        }
+        let changed_fields = self.write_field_values(id, &fields).await?;
+
+        let task = self.task_raw(id).await?;
+        self.log_task_changes(a, &cur, &task, &changed_fields, recurred).await?;
+        Ok(task)
+    }
+
+    /// Registra en la actividad lo que cambió (nada si solo cambió la posición).
+    async fn log_task_changes(
+        &self,
+        a: &Actor,
+        before: &Task,
+        after: &Task,
+        changed_fields: &[String],
+        recurred: Option<String>,
+    ) -> Result<()> {
+        let mut changes: Vec<Value> = Vec::new();
+        let mut add = |field: &str, from: Value, to: Value| {
+            if from != to {
+                changes.push(json!({ "field": field, "from": from, "to": to }));
+            }
+        };
+        add("title", json!(before.title), json!(after.title));
+        add("status", json!(before.status_name), json!(after.status_name));
+        add("priority", json!(before.priority), json!(after.priority));
+        add("start_date", json!(before.start_date), json!(after.start_date));
+        add("due_date", json!(before.due_date), json!(after.due_date));
+        add("tags", json!(before.tags), json!(after.tags));
+        add("recurrence", json!(before.recurrence), json!(after.recurrence));
+        add("list", json!(before.list_name), json!(after.list_name));
+        let names = |t: &Task| json!(t.assignees.iter().map(|u| u.name.clone()).collect::<Vec<_>>());
+        add("assignees", names(before), names(after));
+        if before.description != after.description {
+            changes.push(json!({ "field": "description" }));
+        }
+        for f in changed_fields {
+            changes.push(json!({ "field": "custom", "name": f }));
+        }
+
+        if let Some(next_due) = recurred {
+            return self
+                .log_activity(
+                    a,
+                    after.space_id,
+                    Some(after.id),
+                    &after.title,
+                    "task_recurred",
+                    json!({ "next_due": next_due }),
+                )
+                .await
+                .map(|_| ());
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let kind = if after.is_done && !before.is_done { "task_completed" } else { "task_updated" };
+        self.log_activity(a, after.space_id, Some(after.id), &after.title, kind, json!({ "changes": changes }))
+            .await?;
+        Ok(())
     }
 
     /// Marca la tarea como terminada (primer estado "hecho" de su lista).
@@ -699,7 +982,9 @@ impl Db {
     }
 
     pub async fn delete_task(&self, a: &Actor, id: i64) -> Result<()> {
-        self.get_task(a, id).await?;
+        let task = self.get_task(a, id).await?;
+        self.log_activity(a, task.space_id, Some(id), &task.title, "task_deleted", json!({ "list": task.list_name }))
+            .await?;
         sqlx::query("DELETE FROM tasks WHERE id = ?")
             .bind(id)
             .execute(&self.pool)
@@ -730,13 +1015,13 @@ impl Db {
         if body.is_empty() {
             return Err(Error::Invalid("el comentario está vacío".into()));
         }
-        self.get_task(a, task_id).await?;
+        let task = self.get_task(a, task_id).await?;
         let author: String = sqlx::query_scalar("SELECT name FROM users WHERE id = ?")
             .bind(a.user_id)
             .fetch_optional(&self.pool)
             .await?
             .unwrap_or_else(|| "?".into());
-        Ok(sqlx::query_as(
+        let comment: Comment = sqlx::query_as(
             "INSERT INTO comments (task_id, author, user_id, via, body) VALUES (?, ?, ?, ?, ?)
              RETURNING id, task_id, author, user_id, via, body, created_at",
         )
@@ -746,7 +1031,11 @@ impl Db {
         .bind(&a.via)
         .bind(body)
         .fetch_one(&self.pool)
-        .await?)
+        .await?;
+        let excerpt: String = body.chars().take(200).collect();
+        self.log_activity(a, task.space_id, Some(task_id), &task.title, "comment_added", json!({ "body": excerpt }))
+            .await?;
+        Ok(comment)
     }
 
     // ---------- Copias de seguridad ----------
@@ -853,6 +1142,15 @@ fn validate_date(d: Option<String>) -> Result<Option<String>> {
     }
 }
 
+fn check_date_order(start: Option<&str>, due: Option<&str>) -> Result<()> {
+    if let (Some(s), Some(d)) = (start, due) {
+        if s > d {
+            return Err(Error::Invalid("la fecha de inicio no puede ser posterior a la de vencimiento".into()));
+        }
+    }
+    Ok(())
+}
+
 fn normalize_tags(tags: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for t in tags {
@@ -897,7 +1195,7 @@ mod tests {
             .await
             .unwrap();
         let list = db
-            .create_list(&a, NewList { space_id: space.id, name: "Sprint".into() })
+            .create_list(&a, NewList { space_id: space.id, name: "Sprint".into(), folder_id: None })
             .await
             .unwrap();
         assert_eq!(list.statuses.len(), 3);
@@ -1073,5 +1371,315 @@ mod tests {
         assert_eq!(tasks[0].title, "Respaldada");
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
 
+    #[tokio::test]
+    async fn carpetas() {
+        let (db, a) = setup().await;
+        let folder = db.create_folder(&a, NewFolder { space_id: 1, name: "Clientes".into() }).await.unwrap();
+        let list = db
+            .create_list(&a, NewList { space_id: 1, name: "Acme".into(), folder_id: Some(folder.id) })
+            .await
+            .unwrap();
+        assert_eq!(list.list.folder_id, Some(folder.id));
+        let tree = db.tree(&a).await.unwrap();
+        assert_eq!(tree[0].folders.len(), 1);
+        assert_eq!(tree[0].lists.iter().filter(|l| l.list.folder_id == Some(folder.id)).count(), 1);
+
+        // Sacarla de la carpeta
+        let moved = db
+            .update_list(&a, list.list.id, ListPatch { folder_id: Some(None), ..Default::default() })
+            .await
+            .unwrap();
+        assert_eq!(moved.folder_id, None);
+
+        // Una carpeta de otro espacio no vale
+        let other = db.create_space(&a, NewSpace { name: "Otro".into(), color: None }).await.unwrap();
+        assert!(matches!(
+            db.create_list(&a, NewList { space_id: other.id, name: "x".into(), folder_id: Some(folder.id) }).await,
+            Err(Error::Invalid(_))
+        ));
+
+        // Borrar la carpeta borra sus listas
+        db.update_list(&a, list.list.id, ListPatch { folder_id: Some(Some(folder.id)), ..Default::default() })
+            .await
+            .unwrap();
+        db.delete_folder(&a, folder.id).await.unwrap();
+        assert!(matches!(db.get_list(&a, list.list.id).await, Err(Error::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn responsables_fechas_y_actividad() {
+        let (db, a) = setup().await;
+        let t = db
+            .create_task(
+                &a,
+                NewTask {
+                    list_id: Some(1),
+                    title: "Planificar".into(),
+                    start_date: Some("2026-12-01".into()),
+                    due_date: Some("2026-12-10".into()),
+                    assignees: Some(vec![a.user_id, a.user_id]),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(t.assignees.len(), 1);
+        assert_eq!(t.start_date.as_deref(), Some("2026-12-01"));
+
+        // Inicio posterior al vencimiento
+        assert!(matches!(
+            db.update_task(&a, t.id, TaskPatch { start_date: Some(Some("2026-12-20".into())), ..Default::default() }).await,
+            Err(Error::Invalid(_))
+        ));
+        // Alguien que no es miembro
+        assert!(matches!(
+            db.update_task(&a, t.id, TaskPatch { assignees: Some(vec![999]), ..Default::default() }).await,
+            Err(Error::Invalid(_))
+        ));
+
+        let updated = db
+            .update_task(&a, t.id, TaskPatch { priority: Some(1), assignees: Some(vec![]), ..Default::default() })
+            .await
+            .unwrap();
+        assert!(updated.assignees.is_empty());
+
+        // Solo cambiar la posición no ensucia la actividad
+        db.update_task(&a, t.id, TaskPatch { position: Some(5.0), ..Default::default() }).await.unwrap();
+        let activity = db.task_activity(&a, t.id).await.unwrap();
+        let kinds: Vec<&str> = activity.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["task_created", "task_updated"]);
+        let changes = activity[1].data["changes"].as_array().unwrap();
+        assert!(changes.iter().any(|c| c["field"] == "priority" && c["to"] == 1));
+        assert!(changes.iter().any(|c| c["field"] == "assignees"));
+    }
+
+    #[tokio::test]
+    async fn recurrencia_al_completar() {
+        let (db, a) = setup().await;
+        let t = db
+            .create_task(
+                &a,
+                NewTask {
+                    list_id: Some(1),
+                    title: "Pagar el alquiler".into(),
+                    start_date: Some("2027-01-25".into()),
+                    due_date: Some("2027-01-31".into()),
+                    recurrence: Some(Recurrence { freq: Freq::Monthly, interval: 1 }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let after = db.complete_task(&a, t.id).await.unwrap();
+        assert!(!after.is_done, "se reabre");
+        assert_eq!(after.due_date.as_deref(), Some("2027-02-28"));
+        assert_eq!(after.start_date.as_deref(), Some("2027-02-25"));
+        let kinds: Vec<String> = db.task_activity(&a, t.id).await.unwrap().into_iter().map(|x| x.kind).collect();
+        assert!(kinds.contains(&"task_recurred".to_string()));
+
+        // Sin recurrencia se completa normalmente
+        let plain = db
+            .update_task(&a, t.id, TaskPatch { recurrence: Some(None), ..Default::default() })
+            .await
+            .unwrap();
+        assert_eq!(plain.recurrence, None);
+        assert!(db.complete_task(&a, t.id).await.unwrap().is_done);
+    }
+
+    #[tokio::test]
+    async fn dependencias() {
+        let (db, a) = setup().await;
+        let new = |title: &str| NewTask { list_id: Some(1), title: title.into(), ..Default::default() };
+        let diseno = db.create_task(&a, new("Diseño")).await.unwrap();
+        let codigo = db.create_task(&a, new("Código")).await.unwrap();
+        let pruebas = db.create_task(&a, new("Pruebas")).await.unwrap();
+
+        db.add_dependency(&a, codigo.id, diseno.id).await.unwrap();
+        db.add_dependency(&a, pruebas.id, codigo.id).await.unwrap();
+        assert!(db.get_task(&a, codigo.id).await.unwrap().blocked);
+
+        // Ciclo directo e indirecto
+        assert!(matches!(db.add_dependency(&a, diseno.id, codigo.id).await, Err(Error::Invalid(_))));
+        assert!(matches!(db.add_dependency(&a, diseno.id, pruebas.id).await, Err(Error::Invalid(_))));
+        assert!(matches!(db.add_dependency(&a, diseno.id, diseno.id).await, Err(Error::Invalid(_))));
+
+        let detail = db.task_detail(&a, codigo.id).await.unwrap();
+        assert_eq!(detail.blocked_by[0].id, diseno.id);
+        assert_eq!(detail.blocking[0].id, pruebas.id);
+
+        // Al terminar la que bloquea, deja de estar bloqueada
+        db.complete_task(&a, diseno.id).await.unwrap();
+        assert!(!db.get_task(&a, codigo.id).await.unwrap().blocked);
+
+        db.remove_dependency(&a, pruebas.id, codigo.id).await.unwrap();
+        assert!(matches!(db.remove_dependency(&a, pruebas.id, codigo.id).await, Err(Error::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn campos_personalizados() {
+        let (db, a) = setup().await;
+        let cliente = db
+            .create_field(
+                &a,
+                1,
+                NewField {
+                    name: "Cliente".into(),
+                    kind: FieldKind::Select,
+                    options: vec![
+                        FieldOption { id: String::new(), name: "Acme".into(), color: None },
+                        FieldOption { id: String::new(), name: "Globex".into(), color: None },
+                    ],
+                },
+            )
+            .await
+            .unwrap();
+        assert!(cliente.options.iter().all(|o| o.id.starts_with("opt_")));
+        let horas = db
+            .create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![] })
+            .await
+            .unwrap();
+        db.create_field(&a, 1, NewField { name: "Web".into(), kind: FieldKind::Url, options: vec![] })
+            .await
+            .unwrap();
+        assert!(matches!(
+            db.create_field(&a, 1, NewField { name: "horas".into(), kind: FieldKind::Text, options: vec![] }).await,
+            Err(Error::Invalid(_))
+        ));
+
+        // Por nombre de campo y nombre de opción
+        let mut values = std::collections::BTreeMap::new();
+        values.insert("Cliente".to_string(), json!("acme"));
+        values.insert(horas.id.to_string(), json!("2,5"));
+        let t = db
+            .create_task(&a, NewTask { list_id: Some(1), title: "Propuesta".into(), fields: Some(values), ..Default::default() })
+            .await
+            .unwrap();
+        assert_eq!(t.fields[&cliente.id.to_string()], json!(cliente.options[0].id));
+        assert_eq!(t.fields[&horas.id.to_string()], json!(2.5));
+
+        // Valores inválidos no crean la tarea a medias
+        let before = db.list_tasks(&a, TaskFilter::default()).await.unwrap().len();
+        let mut bad = std::collections::BTreeMap::new();
+        bad.insert("Web".to_string(), json!("no-es-url"));
+        assert!(matches!(
+            db.create_task(&a, NewTask { list_id: Some(1), title: "x".into(), fields: Some(bad), ..Default::default() }).await,
+            Err(Error::Invalid(_))
+        ));
+        assert_eq!(db.list_tasks(&a, TaskFilter::default()).await.unwrap().len(), before);
+
+        // null borra; quitar una opción borra sus valores
+        let mut clear = std::collections::BTreeMap::new();
+        clear.insert("Horas".to_string(), Value::Null);
+        let t = db.update_task(&a, t.id, TaskPatch { fields: Some(clear), ..Default::default() }).await.unwrap();
+        assert!(!t.fields.contains_key(&horas.id.to_string()));
+        db.update_field(&a, cliente.id, FieldPatch { options: Some(vec![cliente.options[1].clone()]), ..Default::default() })
+            .await
+            .unwrap();
+        assert!(db.get_task(&a, t.id).await.unwrap().fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn control_de_tiempo() {
+        let (db, a) = setup().await;
+        let t = db.create_task(&a, NewTask { list_id: Some(1), title: "Programar".into(), ..Default::default() }).await.unwrap();
+        let t2 = db.create_task(&a, NewTask { list_id: Some(1), title: "Revisar".into(), ..Default::default() }).await.unwrap();
+
+        let running = db.start_timer(&a, t.id).await.unwrap();
+        assert!(running.ended_at.is_none());
+        assert_eq!(db.running_timer(&a).await.unwrap().unwrap().task_id, t.id);
+
+        // Iniciar otro detiene el primero
+        db.start_timer(&a, t2.id).await.unwrap();
+        assert_eq!(db.running_timer(&a).await.unwrap().unwrap().task_id, t2.id);
+        let stopped = db.stop_timer(&a).await.unwrap().unwrap();
+        assert!(stopped.ended_at.is_some());
+        assert!(db.running_timer(&a).await.unwrap().is_none());
+
+        let entry = db
+            .add_time_entry(&a, t.id, NewTimeEntry { started_at: None, minutes: 90, note: "Refactor".into() })
+            .await
+            .unwrap();
+        assert_eq!(entry.duration, 5400);
+        assert!(db.get_task(&a, t.id).await.unwrap().time_spent >= 5400);
+        assert!(matches!(
+            db.add_time_entry(&a, t.id, NewTimeEntry { started_at: None, minutes: 0, note: String::new() }).await,
+            Err(Error::Invalid(_))
+        ));
+        db.delete_time_entry(&a, entry.id).await.unwrap();
+        assert_eq!(db.task_detail(&a, t.id).await.unwrap().time_entries.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bandeja_de_entrada() {
+        let (db, a) = setup().await;
+        let agent = Actor::via(a.user_id, "Claude Code");
+
+        // Lo que hago yo desde la interfaz no me notifica
+        let t = db.create_task(&a, NewTask { list_id: Some(1), title: "Mía".into(), ..Default::default() }).await.unwrap();
+        assert_eq!(db.unread_count(&a).await.unwrap(), 0);
+
+        // Lo que hace un agente en mi nombre, sí
+        db.complete_task(&agent, t.id).await.unwrap();
+        db.add_comment(&agent, t.id, NewComment { body: "Terminado".into() }).await.unwrap();
+        assert_eq!(db.unread_count(&a).await.unwrap(), 2);
+        let inbox = db.inbox(&a, true, 50).await.unwrap();
+        assert_eq!(inbox[0].activity.kind, "comment_added");
+        assert_eq!(inbox[1].activity.kind, "task_completed");
+        assert_eq!(inbox[1].activity.via.as_deref(), Some("Claude Code"));
+
+        db.mark_read(&a, Some(&[inbox[0].id])).await.unwrap();
+        assert_eq!(db.unread_count(&a).await.unwrap(), 1);
+        db.mark_read(&a, None).await.unwrap();
+        assert_eq!(db.unread_count(&a).await.unwrap(), 0);
+        assert_eq!(db.inbox(&a, false, 50).await.unwrap().len(), 2);
+
+        // Al borrar la tarea, la actividad conserva el título
+        db.delete_task(&agent, t.id).await.unwrap();
+        let last = &db.inbox(&a, false, 50).await.unwrap()[0];
+        assert_eq!((last.activity.kind.as_str(), last.activity.task_title.as_str(), last.activity.task_id), ("task_deleted", "Mía", None));
+    }
+
+    #[tokio::test]
+    async fn vistas_guardadas() {
+        let (db, a) = setup().await;
+        let v = db
+            .create_view(&a, 1, NewView { name: "Urgentes".into(), kind: "table".into(), config: json!({ "filters": [{ "field": "priority", "op": "is", "value": 1 }] }) })
+            .await
+            .unwrap();
+        assert_eq!(v.config["filters"][0]["value"], 1);
+        assert!(matches!(
+            db.create_view(&a, 1, NewView { name: "x".into(), kind: "gantt".into(), config: Value::Null }).await,
+            Err(Error::Invalid(_))
+        ));
+        let v = db.update_view(&a, v.id, ViewPatch { kind: Some("calendar".into()), ..Default::default() }).await.unwrap();
+        assert_eq!(v.kind, "calendar");
+        assert_eq!(db.list_views(&a, 1).await.unwrap().len(), 1);
+        db.delete_view(&a, v.id).await.unwrap();
+        assert!(db.list_views(&a, 1).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn filtros_nuevos() {
+        let (db, a) = setup().await;
+        let new = |title: &str, due: Option<&str>, assign: bool| NewTask {
+            list_id: Some(1),
+            title: title.into(),
+            due_date: due.map(Into::into),
+            assignees: assign.then(|| vec![a.user_id]),
+            ..Default::default()
+        };
+        db.create_task(&a, new("a", Some("2026-12-01"), true)).await.unwrap();
+        db.create_task(&a, new("b", Some("2026-12-15"), false)).await.unwrap();
+        db.create_task(&a, new("c", None, true)).await.unwrap();
+        let f = |due_from: Option<&str>, due_to: Option<&str>, assignee: Option<i64>| TaskFilter {
+            due_from: due_from.map(Into::into),
+            due_to: due_to.map(Into::into),
+            assignee_id: assignee,
+            ..Default::default()
+        };
+        assert_eq!(db.list_tasks(&a, f(Some("2026-12-10"), None, None)).await.unwrap().len(), 1);
+        assert_eq!(db.list_tasks(&a, f(Some("2026-12-01"), Some("2026-12-31"), None)).await.unwrap().len(), 2);
+        assert_eq!(db.list_tasks(&a, f(None, None, Some(a.user_id))).await.unwrap().len(), 2);
+    }
+}

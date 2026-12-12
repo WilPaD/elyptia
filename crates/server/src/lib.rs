@@ -118,6 +118,25 @@ fn api_v1() -> Router<AppState> {
         .route("/tasks/{id}", get(task_detail).patch(update_task).delete(delete_task))
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/comments", get(list_comments).post(add_comment))
+        // Fase 2
+        .route("/spaces/{id}/members", get(list_members))
+        .route("/spaces/{id}/fields", get(list_fields).post(create_field))
+        .route("/fields/{id}", patch(update_field).delete(delete_field))
+        .route("/folders", post(create_folder))
+        .route("/folders/{id}", patch(update_folder).delete(delete_folder))
+        .route("/lists/{id}/views", get(list_views).post(create_view))
+        .route("/views/{id}", patch(update_view).delete(delete_view))
+        .route("/tasks/{id}/dependencies", post(add_dependency))
+        .route("/tasks/{id}/dependencies/{other}", delete(remove_dependency))
+        .route("/tasks/{id}/activity", get(task_activity))
+        .route("/tasks/{id}/time", post(add_time_entry))
+        .route("/tasks/{id}/timer", post(start_timer))
+        .route("/timer", get(running_timer))
+        .route("/timer/stop", post(stop_timer))
+        .route("/time/{id}", delete(delete_time_entry))
+        .route("/inbox", get(inbox))
+        .route("/inbox/count", get(inbox_count))
+        .route("/inbox/read", post(inbox_read))
         .fallback(api_not_found)
 }
 
@@ -656,6 +675,164 @@ async fn add_comment(
     Json(b): Json<NewComment>,
 ) -> ApiResult<Comment> {
     Ok(Json(st.db.add_comment(&auth.actor, id, b).await?))
+}
+
+// ---------- Handlers: fase 2 ----------
+
+async fn list_members(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Member>> {
+    Ok(Json(st.db.members(&auth.actor, id).await?))
+}
+
+async fn list_fields(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<CustomField>> {
+    Ok(Json(st.db.list_fields(&auth.actor, id).await?))
+}
+
+async fn create_field(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<NewField>,
+) -> ApiResult<CustomField> {
+    Ok(Json(st.db.create_field(&auth.actor, id, b).await?))
+}
+
+async fn update_field(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<FieldPatch>,
+) -> ApiResult<CustomField> {
+    Ok(Json(st.db.update_field(&auth.actor, id, b).await?))
+}
+
+async fn delete_field(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_field(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_folder(State(st): State<AppState>, auth: Auth, Json(b): Json<NewFolder>) -> ApiResult<Folder> {
+    Ok(Json(st.db.create_folder(&auth.actor, b).await?))
+}
+
+async fn update_folder(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<FolderPatch>,
+) -> ApiResult<Folder> {
+    Ok(Json(st.db.update_folder(&auth.actor, id, b).await?))
+}
+
+async fn delete_folder(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_folder(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_views(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<SavedView>> {
+    Ok(Json(st.db.list_views(&auth.actor, id).await?))
+}
+
+async fn create_view(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<NewView>,
+) -> ApiResult<SavedView> {
+    Ok(Json(st.db.create_view(&auth.actor, id, b).await?))
+}
+
+async fn update_view(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<ViewPatch>,
+) -> ApiResult<SavedView> {
+    Ok(Json(st.db.update_view(&auth.actor, id, b).await?))
+}
+
+async fn delete_view(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_view(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct DependencyBody {
+    depends_on: i64,
+}
+
+async fn add_dependency(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<DependencyBody>,
+) -> ApiResult<TaskDetail> {
+    st.db.add_dependency(&auth.actor, id, b.depends_on).await?;
+    Ok(Json(st.db.task_detail(&auth.actor, id).await?))
+}
+
+async fn remove_dependency(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, other)): Path<(i64, i64)>,
+) -> ApiResult<TaskDetail> {
+    st.db.remove_dependency(&auth.actor, id, other).await?;
+    Ok(Json(st.db.task_detail(&auth.actor, id).await?))
+}
+
+async fn task_activity(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Activity>> {
+    Ok(Json(st.db.task_activity(&auth.actor, id).await?))
+}
+
+async fn add_time_entry(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<NewTimeEntry>,
+) -> ApiResult<TimeEntry> {
+    Ok(Json(st.db.add_time_entry(&auth.actor, id, b).await?))
+}
+
+async fn start_timer(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<TimeEntry> {
+    Ok(Json(st.db.start_timer(&auth.actor, id).await?))
+}
+
+async fn running_timer(State(st): State<AppState>, auth: Auth) -> ApiResult<Option<TimeEntry>> {
+    Ok(Json(st.db.running_timer(&auth.actor).await?))
+}
+
+async fn stop_timer(State(st): State<AppState>, auth: Auth) -> ApiResult<Option<TimeEntry>> {
+    Ok(Json(st.db.stop_timer(&auth.actor).await?))
+}
+
+async fn delete_time_entry(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_time_entry(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct InboxQuery {
+    #[serde(default)]
+    unread: bool,
+    limit: Option<i64>,
+}
+
+async fn inbox(State(st): State<AppState>, auth: Auth, Query(q): Query<InboxQuery>) -> ApiResult<Vec<Notification>> {
+    Ok(Json(st.db.inbox(&auth.actor, q.unread, q.limit.unwrap_or(100)).await?))
+}
+
+async fn inbox_count(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
+    Ok(Json(json!({ "unread": st.db.unread_count(&auth.actor).await? })))
+}
+
+#[derive(Deserialize)]
+struct ReadBody {
+    /// Sin ids: todas.
+    ids: Option<Vec<i64>>,
+}
+
+async fn inbox_read(State(st): State<AppState>, auth: Auth, Json(b): Json<ReadBody>) -> ApiResult<Value> {
+    let n = st.db.mark_read(&auth.actor, b.ids.as_deref()).await?;
+    Ok(Json(json!({ "marked": n })))
 }
 
 #[cfg(test)]

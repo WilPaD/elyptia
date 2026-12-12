@@ -50,7 +50,7 @@ fn now() -> DateTime<Utc> {
 }
 
 /// Mismo formato que `strftime('%Y-%m-%dT%H:%M:%fZ')` de SQLite, para poder comparar como texto.
-fn ts(t: DateTime<Utc>) -> String {
+pub(crate) fn ts(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 

@@ -371,3 +371,162 @@ async fn rutas_desconocidas_e_interfaz() {
     assert_eq!(c.get("/no-existe.js").await.status, StatusCode::NOT_FOUND);
     assert_eq!(c.get("/api/v1/health").await.json["ok"], true);
 }
+
+#[tokio::test]
+async fn fase2_api() {
+    let (_, _, mut c) = logged_in().await;
+
+    // Carpeta + lista dentro
+    let folder = c.post("/api/v1/folders", json!({ "space_id": 1, "name": "Clientes" })).await.json;
+    let list = c
+        .post("/api/v1/lists", json!({ "space_id": 1, "name": "Acme", "folder_id": folder["id"] }))
+        .await
+        .json;
+    assert_eq!(list["folder_id"], folder["id"]);
+    let tree = c.get("/api/v1/tree").await.json;
+    assert_eq!(tree[0]["folders"][0]["name"], "Clientes");
+    assert_eq!(tree[0]["members"][0]["username"], "ana");
+
+    // Campo personalizado de selección
+    let field = c
+        .post(
+            "/api/v1/spaces/1/fields",
+            json!({ "name": "Esfuerzo", "kind": "select", "options": [{ "name": "S" }, { "name": "M" }, { "name": "L" }] }),
+        )
+        .await
+        .json;
+    let fid = field["id"].to_string();
+    let me = c.get("/api/v1/auth/me").await.json["id"].as_i64().unwrap();
+
+    let r = c
+        .post(
+            "/api/v1/tasks",
+            json!({ "list_id": 1, "title": "Informe", "start_date": "2026-12-01", "due_date": "2026-12-05",
+                    "assignees": [me], "recurrence": { "freq": "weekly", "interval": 1 }, "fields": { "Esfuerzo": "M" } }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let task = r.json;
+    let id = task["id"].as_i64().unwrap();
+    assert_eq!(task["assignees"][0]["username"], "ana");
+    assert_eq!(task["recurrence"]["freq"], "weekly");
+    assert_eq!(task["fields"][&fid], field["options"][1]["id"]);
+
+    // Completar una recurrente la reabre una semana después
+    let r = c.send("POST", &format!("/api/v1/tasks/{id}/complete"), None).await;
+    assert_eq!(r.json["is_done"], false);
+    assert_eq!(r.json["due_date"], "2026-12-12");
+
+    // Dependencias
+    let other = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Datos" })).await.json["id"].as_i64().unwrap();
+    let r = c.post(&format!("/api/v1/tasks/{id}/dependencies"), json!({ "depends_on": other })).await;
+    assert_eq!(r.json["blocked_by"][0]["id"], other);
+    assert_eq!(r.json["blocked"], true);
+    let r = c.post(&format!("/api/v1/tasks/{other}/dependencies"), json!({ "depends_on": id })).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "ciclo");
+    let r = c.send("DELETE", &format!("/api/v1/tasks/{id}/dependencies/{other}"), None).await;
+    assert!(r.json["blocked_by"].as_array().unwrap().is_empty());
+
+    // Tiempo
+    let r = c.post(&format!("/api/v1/tasks/{id}/timer"), json!({})).await;
+    assert_eq!(r.json["ended_at"], Value::Null);
+    assert_eq!(c.get("/api/v1/timer").await.json["task_id"], id);
+    let r = c.post("/api/v1/timer/stop", json!({})).await;
+    assert!(r.json["ended_at"].is_string());
+    assert_eq!(c.get("/api/v1/timer").await.json, Value::Null);
+    let r = c.post(&format!("/api/v1/tasks/{id}/time"), json!({ "minutes": 30, "note": "Revisión" })).await;
+    assert_eq!(r.json["duration"], 1800);
+    let entry = r.json["id"].as_i64().unwrap();
+    assert_eq!(c.send("DELETE", &format!("/api/v1/time/{entry}"), None).await.status, StatusCode::NO_CONTENT);
+
+    // Actividad
+    let activity = c.get(&format!("/api/v1/tasks/{id}/activity")).await.json;
+    let kinds: Vec<&str> = activity.as_array().unwrap().iter().map(|a| a["kind"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"task_created") && kinds.contains(&"task_recurred") && kinds.contains(&"dependency_added"));
+
+    // Vistas guardadas
+    let v = c
+        .post("/api/v1/lists/1/views", json!({ "name": "Mías", "kind": "table", "config": { "filters": [] } }))
+        .await
+        .json;
+    assert_eq!(c.get("/api/v1/lists/1/views").await.json[0]["name"], "Mías");
+    let r = c.send("PATCH", &format!("/api/v1/views/{}", v["id"]), Some(json!({ "name": "Las mías" }))).await;
+    assert_eq!(r.json["name"], "Las mías");
+
+    // Filtros nuevos
+    let r = c.get(&format!("/api/v1/tasks?assignee_id={me}&due_from=2026-12-10")).await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn bandeja_por_agente() {
+    let (app, _, mut c) = logged_in().await;
+    let secret = c.post("/api/v1/tokens", json!({ "name": "Claude Code" })).await.json["secret"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut agente = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let id = agente.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Del agente" })).await.json["id"].as_i64().unwrap();
+    agente.send("POST", &format!("/api/v1/tasks/{id}/complete"), None).await;
+
+    assert_eq!(c.get("/api/v1/inbox/count").await.json["unread"], 2);
+    let inbox = c.get("/api/v1/inbox?unread=true").await.json;
+    assert_eq!(inbox[0]["kind"], "task_completed");
+    assert_eq!(inbox[0]["via"], "Claude Code");
+    let r = c.post("/api/v1/inbox/read", json!({})).await;
+    assert_eq!(r.json["marked"], 2);
+    assert_eq!(c.get("/api/v1/inbox/count").await.json["unread"], 0);
+}
+
+#[tokio::test]
+async fn mcp_fase2() {
+    let (app, _, mut c) = logged_in().await;
+    c.post("/api/v1/spaces/1/fields", json!({ "name": "Cliente", "kind": "select", "options": [{ "name": "Acme" }] })).await;
+    let secret = c.post("/api/v1/tokens", json!({ "name": "Codex" })).await.json["secret"].as_str().unwrap().to_string();
+    let mut mcp = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let call = |name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let parse = |r: &Res| -> Value {
+        assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
+        serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+
+    let spaces = parse(&mcp.post("/mcp", call("list_spaces", json!({}))).await);
+    assert_eq!(spaces["spaces"][0]["fields"][0]["options"][0], "Acme");
+
+    let task = parse(
+        &mcp.post(
+            "/mcp",
+            call("create_task", json!({ "list_id": 1, "title": "Facturar", "assignees": ["me"], "due_date": "2026-12-31",
+                                         "recurrence": "monthly", "fields": { "Cliente": "acme" } })),
+        )
+        .await,
+    );
+    assert_eq!(task["assignees"][0], "ana");
+    assert_eq!(task["fields"]["Cliente"], "Acme");
+    assert_eq!(task["priority"], "none");
+    let id = task["id"].as_i64().unwrap();
+
+    let listed = parse(&mcp.post("/mcp", call("list_tasks", json!({ "assignee": "me" }))).await);
+    assert_eq!(listed["count"], 1);
+    assert_eq!(listed["tasks"][0]["fields"]["Cliente"], "Acme");
+
+    let log = parse(&mcp.post("/mcp", call("log_time", json!({ "task_id": id, "minutes": 25 }))).await);
+    assert_eq!(log["duration"], 1500);
+
+    let done = parse(&mcp.post("/mcp", call("complete_task", json!({ "id": id }))).await);
+    assert_eq!(done["due_date"], "2027-01-31", "recurrente: se reabre al mes siguiente");
+
+    let detail = parse(&mcp.post("/mcp", call("get_task", json!({ "id": id }))).await);
+    assert_eq!(detail["fields"]["Cliente"], "Acme");
+    assert_eq!(detail["time_entries"].as_array().unwrap().len(), 1);
+
+    let inbox = parse(&mcp.post("/mcp", call("get_inbox", json!({ "mark_read": true }))).await);
+    assert!(inbox["count"].as_i64().unwrap() >= 2);
+    let inbox = parse(&mcp.post("/mcp", call("get_inbox", json!({}))).await);
+    assert_eq!(inbox["count"], 0);
+
+    // Errores útiles para el agente
+    let r = mcp.post("/mcp", call("update_task", json!({ "id": id, "fields": { "Cliente": "Nadie" } }))).await;
+    assert_eq!(r.json["result"]["isError"], true);
+    assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("Disponibles: Acme"));
+}
