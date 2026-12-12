@@ -36,8 +36,7 @@ notas (al estilo de Notion o Capacities). Solo tomamos ideas: Vasta es AGPL y no
 - [x] Escritorio con dos modos: "en este equipo" o "conectar a mi servidor"
 - [x] Copias de seguridad (descarga desde la app y `orbita-server backup`; restaurar = reemplazar el archivo)
 
-Pendiente para cuando haya más personas: invitaciones por enlace, gestión de miembros y roles
-desde la interfaz (el modelo de datos y los permisos ya están).
+Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 
 ## Fase 2: núcleo de ClickUp ✅
 
@@ -53,9 +52,7 @@ desde la interfaz (el modelo de datos y los permisos ya están).
 - [x] Registro de actividad, notificaciones y bandeja de entrada
 - [x] Interfaz adaptada a móvil
 
-Mejoras pendientes de la fase 2: campos personalizados por lista o carpeta (hoy son por espacio),
-recurrencia "crear copia" además de "reabrir", vista semanal del calendario, mover listas entre
-carpetas arrastrando.
+Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 
 ## Fase 3: avanzado ✅
 
@@ -69,16 +66,66 @@ carpetas arrastrando.
 - [x] Escritorio: captura rápida (atajo global o `orbita-desktop --capture`) e icono en la bandeja
 - [x] Plantillas de tareas (con subtareas) y de listas (con estados y tareas)
 
-Mejoras pendientes de la fase 3: edición colaborativa en tiempo real de los docs (Yjs, fase 4),
-docs anidados y dentro de listas, más disparadores (fecha de vencimiento alcanzada, a una hora),
-recordatorios relativos al vencimiento, widgets configurables (filtros, rangos de fechas) y
-cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión).
+Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 
 ## Fase 4: en todas partes
 
-- [ ] PWA instalable en el móvil
-- [ ] Offline y sincronización local-first (réplica SQLite en el navegador, relojes por campo, Yjs para texto)
-- [ ] Mover los datos de "este equipo" a un servidor
-- [ ] Importar desde ClickUp (API) y exportar (JSON/CSV/Markdown)
-- [ ] Tokens con alcance limitado (solo lectura, solo un espacio)
-- [ ] CLI `orbita` para scripts y agentes
+Tres etapas, de menor a mayor riesgo: primero lo que da control y herramientas sin tocar el modelo
+de datos, después lo que mueve datos dentro y fuera de Orbita, y al final la sincronización sin
+conexión, que es lo más delicado y se apoya en todo lo anterior.
+
+### Etapa 4.1: acceso y herramientas
+
+- [ ] Tokens con alcance limitado: solo lectura, solo ciertos espacios y caducidad opcional
+  (aplicado igual en la API, el MCP por HTTP y la CLI)
+- [ ] Registro de uso de cada token (último uso, desde dónde) en Ajustes › Agentes
+- [ ] CLI `orbita` para scripts y agentes: `orbita tasks`, `orbita add "… vence:viernes !alta"`,
+  `orbita done 12`, `orbita doc get 3`, salida en texto o `--json`; usa un token y la dirección
+  del servidor (o la base local)
+
+### Etapa 4.2: tus datos, dentro y fuera
+
+- [ ] Exportar un espacio o todo: JSON completo (reimportable), CSV de tareas y docs en Markdown
+- [ ] Importar un export JSON de Orbita (restaurar o duplicar un espacio)
+- [ ] Importar desde ClickUp por su API: espacios, carpetas, listas, estados, tareas, subtareas,
+  campos personalizados, comentarios y docs, con vista previa y un informe de lo que no se pudo traer
+- [ ] Importar CSV (por ejemplo, desde una hoja de cálculo o Trello/Asana exportados)
+- [ ] Mover los datos de «este equipo» a un servidor desde la app de escritorio, conservando autores,
+  actividad y fechas, y cambiar después al modo servidor
+
+### Etapa 4.3: móvil y sin conexión
+
+- [ ] PWA instalable en el móvil (manifiesto, iconos, pantalla de inicio, atajos)
+- [ ] Notificaciones push web para los recordatorios (además de ntfy/Telegram)
+- [ ] Trabajo sin conexión: réplica SQLite en el navegador y la app, cola de cambios y
+  sincronización con resolución por campo (relojes por campo, gana el último cambio)
+- [ ] Docs con edición colaborativa en tiempo real y sin conexión (Yjs)
+- [ ] Indicador de estado de sincronización y de cambios pendientes
+
+## Mejoras menores
+
+Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la fase 4.
+
+**Equipo** (para cuando haya más personas; el modelo de datos y los permisos ya están)
+- [ ] Invitaciones por enlace
+- [ ] Gestión de miembros y roles desde la interfaz
+
+**Tareas y vistas**
+- [ ] Campos personalizados por lista o carpeta (hoy son por espacio)
+- [ ] Recurrencia «crear copia» además de «reabrir»
+- [ ] Vista semanal del calendario
+- [ ] Mover listas entre carpetas arrastrando
+
+**Docs**
+- [ ] Docs anidados (páginas dentro de páginas) y docs dentro de listas
+
+**Automatizaciones y recordatorios**
+- [ ] Más disparadores: llega la fecha de vencimiento, a una hora concreta, cada día/semana
+- [ ] Recordatorios relativos al vencimiento («1 día antes»)
+
+**Paneles**
+- [ ] Widgets configurables: filtros, rangos de fechas y tamaño
+
+**Escritorio**
+- [ ] Cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión)
+- [ ] Icono de la bandeja oscuro en paneles claros (detectar el tema del panel)
