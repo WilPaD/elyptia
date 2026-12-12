@@ -27,6 +27,7 @@ import {
 } from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
+import SyncStatus from '@/components/SyncStatus.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
@@ -278,6 +279,7 @@ async function removeList(list: List) {
     </nav>
 
     <div class="side-footer">
+      <SyncStatus />
       <button v-if="updateReady" class="side-btn side-update" @click="applyUpdate">
         <RefreshCw :size="15" /><span>Versión nueva: recargar</span>
       </button>

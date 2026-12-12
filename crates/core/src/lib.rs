@@ -14,6 +14,7 @@ pub mod recurrence;
 pub mod transfer;
 pub mod csv_import;
 pub mod push_store;
+mod sync;
 mod work;
 
 pub use db::Db;

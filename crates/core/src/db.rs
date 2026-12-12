@@ -764,6 +764,10 @@ impl Db {
     }
 
     pub async fn update_task(&self, a: &Actor, id: i64, patch: TaskPatch) -> Result<Task> {
+        Ok(self.update_task_at(a, id, patch, None).await?.0)
+    }
+
+    pub(crate) async fn update_task_inner(&self, a: &Actor, id: i64, patch: TaskPatch) -> Result<Task> {
         let cur = self.get_task(a, id).await?;
 
         let title = match &patch.title {

@@ -18,6 +18,8 @@ struct Client {
     cookie: Option<String>,
     bearer: Option<String>,
     csrf: bool,
+    /// Cabeceras para la próxima petición.
+    extra: Vec<(String, String)>,
 }
 
 struct Res {
@@ -30,7 +32,7 @@ struct Res {
 
 impl Client {
     fn new(app: &Router) -> Self {
-        Client { app: app.clone(), cookie: None, bearer: None, csrf: true }
+        Client { app: app.clone(), cookie: None, bearer: None, csrf: true, extra: Vec::new() }
     }
 
     fn with_token(app: &Router, token: &str) -> Self {
@@ -46,6 +48,9 @@ impl Client {
 
     async fn send_raw(&mut self, method: &str, uri: &str, content_type: &str, body: String) -> Res {
         let mut req = Request::builder().method(method).uri(uri);
+        for (k, v) in std::mem::take(&mut self.extra) {
+            req = req.header(k, v);
+        }
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, format!("orbita_session={c}"));
         }
@@ -1106,4 +1111,39 @@ async fn fase4_push_solo_https() {
         .post("/api/v1/push/subscriptions", json!({ "endpoint": "http://192.168.1.5/push", "keys": { "p256dh": "x", "auth": "y" } }))
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn fase4_sin_conexion_ultimo_cambio_e_idempotencia() {
+    let (_, _, mut c) = logged_in().await;
+    let id = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Original" })).await.json["id"].as_i64().unwrap();
+    // Cambio en línea ahora
+    c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el portátil" }))).await;
+    // Llega uno hecho sin conexión hace 5 minutos (título y prioridad)
+    let old = (chrono::Utc::now() - chrono::Duration::minutes(5)).timestamp_millis();
+    c.extra.push(("X-Orbita-Client-Time".into(), old.to_string()));
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el móvil", "priority": 1 }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.headers["x-orbita-ignored"], "title");
+    assert_eq!((r.json["title"].clone(), r.json["priority"].clone()), (json!("Desde el portátil"), json!(1)));
+    // Uno posterior sí gana
+    let new = (chrono::Utc::now() + chrono::Duration::seconds(2)).timestamp_millis();
+    c.extra.push(("X-Orbita-Client-Time".into(), new.to_string()));
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el móvil" }))).await;
+    assert!(r.headers.get("x-orbita-ignored").is_none());
+    assert_eq!(r.json["title"], "Desde el móvil");
+
+    // Reintentar una creación con la misma clave no duplica
+    for _ in 0..2 {
+        c.extra.push(("X-Orbita-Idempotency-Key".into(), "crear-123".into()));
+        let r = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Hecha sin conexión" })).await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    let tasks = c.get("/api/v1/tasks?list_id=1&q=sin%20conexi%C3%B3n").await.json;
+    assert_eq!(tasks.as_array().unwrap().len(), 1);
+    for _ in 0..2 {
+        c.extra.push(("X-Orbita-Idempotency-Key".into(), "coment-1".into()));
+        c.post(&format!("/api/v1/tasks/{id}/comments"), json!({ "body": "Una sola vez" })).await;
+    }
+    assert_eq!(c.get(&format!("/api/v1/tasks/{id}")).await.json["comments"].as_array().unwrap().len(), 1);
 }

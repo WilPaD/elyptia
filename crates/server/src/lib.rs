@@ -990,21 +990,57 @@ async fn list_tasks(State(st): State<AppState>, auth: Auth, Query(f): Query<Task
     Ok(Json(st.db.list_tasks(&auth.actor, f).await?))
 }
 
-async fn create_task(State(st): State<AppState>, auth: Auth, Json(b): Json<NewTask>) -> ApiResult<Task> {
-    Ok(Json(st.db.create_task(&auth.actor, b).await?))
+/// Clave que manda el cliente al reintentar creaciones hechas sin conexión.
+fn idempotency_key(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("x-orbita-idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|k| !k.is_empty() && k.len() <= 100)
+        .map(str::to_string)
+}
+
+/// Cuándo se hizo el cambio en el dispositivo (milisegundos), si viene de la cola sin conexión.
+fn client_time(headers: &HeaderMap) -> Option<chrono::DateTime<chrono::Utc>> {
+    let ms: i64 = headers.get("x-orbita-client-time")?.to_str().ok()?.parse().ok()?;
+    chrono::DateTime::from_timestamp_millis(ms)
+}
+
+async fn create_task(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Json(b): Json<NewTask>) -> ApiResult<Task> {
+    let key = idempotency_key(&headers);
+    if let Some(k) = &key {
+        if let Some(id) = st.db.idempotent_result(auth.user.id, k, "task").await? {
+            return Ok(Json(st.db.get_task(&auth.actor, id).await?));
+        }
+    }
+    let task = st.db.create_task(&auth.actor, b).await?;
+    if let Some(k) = &key {
+        st.db.remember_idempotent(auth.user.id, k, "task", task.id).await?;
+    }
+    Ok(Json(task))
 }
 
 async fn task_detail(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<TaskDetail> {
     Ok(Json(st.db.task_detail(&auth.actor, id).await?))
 }
 
+/// Con `X-Orbita-Client-Time` (cambio hecho sin conexión), los campos que alguien cambió
+/// después no se tocan; van en la cabecera `X-Orbita-Ignored`.
 async fn update_task(
     State(st): State<AppState>,
     auth: Auth,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(b): Json<TaskPatch>,
-) -> ApiResult<Task> {
-    Ok(Json(st.db.update_task(&auth.actor, id, b).await?))
+) -> Result<Response, ApiError> {
+    let (task, ignored) = st.db.update_task_at(&auth.actor, id, b, client_time(&headers)).await?;
+    let mut res = Json(task).into_response();
+    if !ignored.is_empty() {
+        if let Ok(v) = HeaderValue::from_str(&ignored.join(",")) {
+            res.headers_mut().insert("x-orbita-ignored", v);
+        }
+    }
+    Ok(res)
 }
 
 async fn complete_task(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Task> {
@@ -1023,10 +1059,23 @@ async fn list_comments(State(st): State<AppState>, auth: Auth, Path(id): Path<i6
 async fn add_comment(
     State(st): State<AppState>,
     auth: Auth,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(b): Json<NewComment>,
 ) -> ApiResult<Comment> {
-    Ok(Json(st.db.add_comment(&auth.actor, id, b).await?))
+    let key = idempotency_key(&headers);
+    if let Some(k) = &key {
+        if let Some(cid) = st.db.idempotent_result(auth.user.id, k, "comment").await? {
+            if let Some(c) = st.db.task_detail(&auth.actor, id).await?.comments.into_iter().find(|c| c.id == cid) {
+                return Ok(Json(c));
+            }
+        }
+    }
+    let comment = st.db.add_comment(&auth.actor, id, b).await?;
+    if let Some(k) = &key {
+        st.db.remember_idempotent(auth.user.id, k, "comment", comment.id).await?;
+    }
+    Ok(Json(comment))
 }
 
 // ---------- Handlers: fase 2 ----------

@@ -44,6 +44,21 @@ import type {
   User,
 } from './types'
 
+import {
+  cacheGet,
+  cachePut,
+  claimFor,
+  enqueue,
+  flush,
+  isCacheable,
+  queueable,
+  realId,
+  syncState,
+  withPending,
+  type SendResult,
+} from './offline'
+import type { PendingOp } from './syncOverlay'
+
 export const API_BASE = '/api/v1'
 
 export class ApiError extends Error {
@@ -71,18 +86,73 @@ class RawBody {
   ) {}
 }
 
+/** El servidor no responde: o no hay red, o un proxy dice que Orbita no está. */
+const UNAVAILABLE = [502, 503, 504]
+const OFFLINE_MESSAGE = 'Sin conexión: podrás hacerlo cuando vuelva.'
+
+/** Tareas creadas sin conexión: su id real si ya se enviaron. */
+async function resolveTemp(path: string): Promise<string> {
+  const m = /\/tasks\/(-\d+)/.exec(path)
+  if (!m) return path
+  const real = await realId(Number(m[1]))
+  return real > 0 ? path.replace(m[0], `/tasks/${real}`) : path
+}
+
+/** Sin conexión: lo guardado (con los cambios pendientes) o la cola. */
+async function offline<T>(method: string, path: string, body: unknown): Promise<T> {
+  syncState.online = false
+  if (method === 'GET') {
+    // `undefined`: no se guardó; `null` es una respuesta guardada (p. ej. ningún temporizador).
+    const cached = await cacheGet<T>(path)
+    if (cached !== undefined) {
+      syncState.stale = true
+      return (await withPending<T>(path, cached)) as T
+    }
+    const data = await withPending<T>(path, null)
+    if (data !== null && data !== undefined) return data
+    throw new ApiError(0, 'Sin conexión y sin datos guardados de esta pantalla.')
+  }
+  const label = queueable(method, path, body)
+  if (!label) throw new ApiError(0, OFFLINE_MESSAGE)
+  return (await enqueue(method as PendingOp['method'], path, body as Record<string, unknown> | undefined, label)) as T
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  path = await resolveTemp(path)
+  const temp = /\/tasks\/-\d+/.test(path)
+  // Lo creado sin conexión que aún no se envió solo existe en este dispositivo.
+  if (temp && method === 'GET') {
+    const data = await withPending<T>(path, null)
+    if (data) return data
+    throw new ApiError(404, 'Esta tarea todavía no se ha sincronizado.')
+  }
+  // Con cambios en cola, los nuevos van detrás (para respetar el orden).
+  if (method !== 'GET' && (temp || syncState.pending > 0) && queueable(method, path, body)) {
+    const result = await offline<T>(method, path, body)
+    scheduleFlush()
+    return result
+  }
   const headers: Record<string, string> = {
     // Protección CSRF: el servidor rechaza cambios con cookie que no traigan esta cabecera.
     'X-Requested-With': 'orbita',
   }
   const raw = body instanceof RawBody
   if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json'
-  const res = await fetch(API_BASE + path, {
-    method,
-    headers,
-    body: body === undefined ? undefined : raw ? body.text : JSON.stringify(body),
-  })
+  let res: Response
+  try {
+    res = await fetch(API_BASE + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : raw ? body.text : JSON.stringify(body),
+    })
+  } catch {
+    return offline<T>(method, path, body)
+  }
+  if (UNAVAILABLE.includes(res.status)) return offline<T>(method, path, body)
+  if (!syncState.online) {
+    syncState.online = true
+    scheduleFlush()
+  }
   if (!res.ok) {
     let message = res.statusText || `Error ${res.status}`
     try {
@@ -94,7 +164,63 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     if (res.status === 401 && !path.startsWith('/auth/')) unauthorizedHandler?.()
     throw new ApiError(res.status, message)
   }
-  return (res.status === 204 ? undefined : await res.json()) as T
+  let data = (res.status === 204 ? undefined : await res.json()) as T
+  if (method === 'GET' && isCacheable(path)) {
+    syncState.stale = false
+    await cachePut(path, data)
+    if (path === '/auth/status') await claimFor((data as AuthStatus).user?.id ?? null)
+    data = ((await withPending<T>(path, data)) ?? data) as T
+  }
+  if (syncState.pending > 0) scheduleFlush()
+  return data
+}
+
+// ---------- Sincronización de la cola ----------
+
+let afterSync: (() => void) | null = null
+/** Qué hacer tras enviar la cola (recargar los datos). */
+export function onSynced(fn: () => void) {
+  afterSync = fn
+}
+
+async function sendOp(op: PendingOp): Promise<SendResult> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'orbita',
+    'X-Orbita-Client-Time': String(op.at),
+  }
+  if (op.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (op.key) headers['X-Orbita-Idempotency-Key'] = op.key
+  const res = await fetch(API_BASE + op.path, { method: op.method, headers, body: op.body === undefined ? undefined : JSON.stringify(op.body) })
+  if (UNAVAILABLE.includes(res.status)) throw new Error('sin conexión')
+  // Sesión caducada: no se pierde nada, se envía al volver a entrar.
+  if (res.status === 401) {
+    unauthorizedHandler?.()
+    throw new Error('sesión caducada')
+  }
+  const json = res.status === 204 ? null : await res.json().catch(() => null)
+  return { ok: res.ok, status: res.status, json, ignored: res.headers.get('x-orbita-ignored') }
+}
+
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleFlush() {
+  clearTimeout(flushTimer)
+  flushTimer = setTimeout(() => void syncNow(), 300)
+}
+
+/** Envía ahora los cambios pendientes. */
+export async function syncNow() {
+  if (await flush(sendOp)) {
+    syncState.online = true
+    afterSync?.()
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => void syncNow())
+  // Reintentos mientras quede algo pendiente.
+  setInterval(() => {
+    if (syncState.pending > 0) void syncNow()
+  }, 15_000)
 }
 
 export function toQuery(params: object): string {

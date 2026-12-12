@@ -14,7 +14,7 @@ import { openPalette, paletteOpen } from '@/composables/palette'
 import { checkReminderAlerts } from '@/composables/reminderAlerts'
 import { refreshPush } from '@/composables/push'
 import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
-import { onUnauthorized } from '@/lib/api'
+import { onSynced, onUnauthorized } from '@/lib/api'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -43,6 +43,11 @@ function isBusy(): boolean {
   const a = document.activeElement
   return !!a && a.id !== 'search' && a.matches('input, textarea, select')
 }
+
+// Tras enviar los cambios hechos sin conexión, se recarga todo del servidor.
+onSynced(() => {
+  if (session.authenticated) void ws.refresh().then(() => ws.remoteTick++)
+})
 
 // La sesión caducó o se cerró desde otro dispositivo.
 onUnauthorized(() => {

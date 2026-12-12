@@ -340,3 +340,24 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .side-update { color: var(--accent); font-weight: 600; }
 .push-devices { display: flex; flex-direction: column; gap: 4px; }
 .push-device { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+/* ---------- Sincronización ---------- */
+.sync-status { margin-bottom: 6px; position: relative; }
+.sync-status .popover { top: auto; bottom: calc(100% + 6px); }
+.sync-pill {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); background: var(--accent-soft); color: var(--accent); text-align: left;
+}
+.sync-status.offline .sync-pill { border-color: color-mix(in srgb, #e8890c 45%, var(--border)); background: color-mix(in srgb, #e8890c 10%, var(--panel)); color: #b45309; }
+.sync-status.warn .sync-pill { border-color: color-mix(in srgb, #e8890c 45%, var(--border)); }
+.sync-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sync-panel p { margin: 0; line-height: 1.5; color: var(--muted); }
+.sync-notices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.sync-notices li { display: flex; gap: 6px; align-items: flex-start; }
+.sync-notices span { flex: 1; }
+@media (max-width: 860px) {
+  /* En el móvil la barra lateral está oculta: el aviso flota abajo. */
+  .shell:not(.sidebar-open) .sync-status { position: fixed; left: 12px; bottom: 12px; z-index: 60; width: auto; max-width: calc(100vw - 24px); }
+  .shell:not(.sidebar-open) .sync-status .popover { left: 0; }
+}
+.sync-status .popover-wrap { display: flex; }

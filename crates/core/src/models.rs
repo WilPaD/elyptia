@@ -974,6 +974,64 @@ pub struct TaskPatch {
     pub parent_id: Option<Option<i64>>,
 }
 
+impl TaskPatch {
+    /// Campos que cambia el parche (los personalizados como `cf:<clave>`).
+    pub fn field_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = [
+            ("title", self.title.is_some()),
+            ("description", self.description.is_some()),
+            ("status", self.status_id.is_some()),
+            ("priority", self.priority.is_some()),
+            ("start_date", self.start_date.is_some()),
+            ("due_date", self.due_date.is_some()),
+            ("recurrence", self.recurrence.is_some()),
+            ("tags", self.tags.is_some()),
+            ("sprint", self.sprint_id.is_some()),
+            ("points", self.points.is_some()),
+            ("assignees", self.assignees.is_some()),
+            ("position", self.position.is_some()),
+            ("list", self.list_id.is_some()),
+            ("parent", self.parent_id.is_some()),
+        ]
+        .iter()
+        .filter(|(_, present)| *present)
+        .map(|(n, _)| n.to_string())
+        .collect();
+        if let Some(f) = &self.fields {
+            out.extend(f.keys().map(|k| format!("cf:{k}")));
+        }
+        out
+    }
+
+    /// Quita un campo del parche (por el nombre de `field_names`).
+    pub fn drop_field(&mut self, name: &str) {
+        match name {
+            "title" => self.title = None,
+            "description" => self.description = None,
+            "status" => self.status_id = None,
+            "priority" => self.priority = None,
+            "start_date" => self.start_date = None,
+            "due_date" => self.due_date = None,
+            "recurrence" => self.recurrence = None,
+            "tags" => self.tags = None,
+            "sprint" => self.sprint_id = None,
+            "points" => self.points = None,
+            "assignees" => self.assignees = None,
+            "position" => self.position = None,
+            "list" => self.list_id = None,
+            "parent" => self.parent_id = None,
+            other => {
+                if let (Some(key), Some(f)) = (other.strip_prefix("cf:"), self.fields.as_mut()) {
+                    f.remove(key);
+                    if f.is_empty() {
+                        self.fields = None;
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct NewComment {
     pub body: String,

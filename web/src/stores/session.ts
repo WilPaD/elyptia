@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
+import { clearOffline } from '@/lib/offline'
 import type { User } from '@/lib/types'
 
 /** Sesión del usuario: si hay que configurar el servidor, quién ha entrado, modo local. */
@@ -36,6 +37,8 @@ export const useSession = defineStore('session', () => {
       await api.logout()
     } finally {
       user.value = null
+      // Nada de esta cuenta se queda guardado en el dispositivo.
+      await clearOffline()
     }
   }
 

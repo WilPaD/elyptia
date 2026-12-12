@@ -12,7 +12,8 @@ export function useTaskNav() {
   const openTaskId = computed(() => {
     const raw = route.query.task
     const id = Number(Array.isArray(raw) ? raw[0] : raw)
-    return Number.isInteger(id) && id > 0 ? id : null
+    // Negativo: tarea creada sin conexión que aún no se ha sincronizado.
+    return Number.isInteger(id) && id !== 0 ? id : null
   })
 
   function openTask(id: number) {
