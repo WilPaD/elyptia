@@ -1034,7 +1034,8 @@ async fn fase4_notificaciones_push() {
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
     // Servicio de push falso: guarda lo recibido; /gone responde 410 (suscripción anulada)
-    let received: Arc<Mutex<Vec<(axum::http::HeaderMap, Vec<u8>)>>> = Arc::default();
+    type Received = Arc<Mutex<Vec<(axum::http::HeaderMap, Vec<u8>)>>>;
+    let received: Received = Arc::default();
     let sink = received.clone();
     let push_service = Router::new()
         .route("/push/ok", axum::routing::post(move |h: axum::http::HeaderMap, body: axum::body::Bytes| {
