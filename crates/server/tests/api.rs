@@ -473,8 +473,11 @@ async fn bandeja_por_agente() {
     let inbox = c.get("/api/v1/inbox?unread=true").await.json;
     assert_eq!(inbox[0]["kind"], "task_completed");
     assert_eq!(inbox[0]["via"], "Claude Code");
+    assert!(inbox[0]["notification_id"].is_i64() && inbox[0]["id"].is_i64());
+    let r = c.post("/api/v1/inbox/read", json!({ "ids": [inbox[0]["notification_id"]] })).await;
+    assert_eq!(r.json["marked"], 1);
     let r = c.post("/api/v1/inbox/read", json!({})).await;
-    assert_eq!(r.json["marked"], 2);
+    assert_eq!(r.json["marked"], 1);
     assert_eq!(c.get("/api/v1/inbox/count").await.json["unread"], 0);
 }
 

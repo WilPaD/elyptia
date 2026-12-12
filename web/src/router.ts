@@ -14,7 +14,8 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: MainView },
-    { path: '/l/:listId(\\d+)/:view(list|board)?', name: 'list', component: MainView },
+    { path: '/l/:listId(\\d+)/:view(list|board|table|calendar)?', name: 'list', component: MainView },
+    { path: '/inbox', name: 'inbox', component: () => import('@/views/InboxView.vue') },
     { path: '/settings/:section?', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { public: true } },

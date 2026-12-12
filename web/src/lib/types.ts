@@ -59,18 +59,67 @@ export interface Status {
   is_done: boolean
 }
 
+export interface Folder {
+  id: number
+  space_id: number
+  name: string
+  position: number
+  created_at: string
+}
+
 export interface List {
   id: number
   space_id: number
+  folder_id: number | null
   name: string
   position: number
   created_at: string
   statuses: Status[]
 }
 
+export interface Member {
+  id: number
+  username: string
+  name: string
+  role: Role
+}
+
+export interface UserRef {
+  id: number
+  username: string
+  name: string
+}
+
+export type FieldKind = 'text' | 'number' | 'date' | 'select' | 'checkbox' | 'url' | 'person' | 'relation'
+
+export interface FieldOption {
+  id: string
+  name: string
+  color?: string | null
+}
+
+export interface CustomField {
+  id: number
+  space_id: number
+  name: string
+  kind: FieldKind
+  options: FieldOption[]
+  position: number
+}
+
 export interface SpaceTree extends Space {
   role: Role
+  folders: Folder[]
   lists: List[]
+  fields: CustomField[]
+  members: Member[]
+}
+
+export type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+export interface Recurrence {
+  freq: Freq
+  interval: number
 }
 
 /** 0 = sin prioridad, 1 = urgente, 2 = alta, 3 = normal, 4 = baja */
@@ -89,10 +138,19 @@ export interface Task {
   title: string
   description: string
   priority: Priority
+  start_date: string | null
   due_date: string | null
+  recurrence: Recurrence | null
   tags: string[]
+  assignees: UserRef[]
+  /** Valores de campos personalizados por id de campo. */
+  fields: Record<string, unknown>
   position: number
   subtask_count: number
+  /** Tiene dependencias sin terminar. */
+  blocked: boolean
+  /** Segundos registrados (incluye el temporizador en marcha). */
+  time_spent: number
   created_at: string
   updated_at: string
   created_by_name: string | null
@@ -112,15 +170,97 @@ export interface Comment {
   created_at: string
 }
 
+export interface TaskRef {
+  id: number
+  title: string
+  list_id: number
+  status_name: string
+  status_color: string
+  is_done: boolean
+}
+
+export interface TimeEntry {
+  id: number
+  task_id: number
+  task_title: string
+  user_id: number
+  user_name: string
+  started_at: string
+  ended_at: string | null
+  duration: number
+  note: string
+  via: string | null
+}
+
+export interface Activity {
+  id: number
+  space_id: number
+  task_id: number | null
+  task_title: string
+  user_name: string | null
+  via: string | null
+  kind: string
+  data: Record<string, unknown>
+  created_at: string
+}
+
+export interface Notification extends Activity {
+  /** Id de la notificación (para marcarla como leída); `id` es el de la actividad. */
+  notification_id: number
+  read: boolean
+}
+
+export type ViewKind = 'list' | 'board' | 'table' | 'calendar'
+
+export interface SavedView {
+  id: number
+  list_id: number
+  name: string
+  kind: ViewKind
+  config: Partial<ViewConfig>
+  position: number
+}
+
 export interface TaskDetail extends Task {
   subtasks: Task[]
   comments: Comment[]
   statuses: Status[]
+  blocked_by: TaskRef[]
+  blocking: TaskRef[]
+  time_entries: TimeEntry[]
+  activity: Activity[]
+}
+
+// ---------- Configuración de vistas ----------
+
+export type FilterField = 'status' | 'priority' | 'assignee' | 'due' | 'tag' | `cf:${number}`
+
+export interface Filter {
+  field: FilterField
+  op: string
+  value?: unknown
+}
+
+export type GroupBy = 'status' | 'priority' | 'assignee' | 'due' | 'none' | `cf:${number}`
+export type SortField = 'manual' | 'title' | 'priority' | 'due_date' | 'start_date' | 'created_at' | 'updated_at' | `cf:${number}`
+
+export interface ViewConfig {
+  filters: Filter[]
+  match: 'all' | 'any'
+  sort: { field: SortField; dir: 'asc' | 'desc' }
+  group: GroupBy
+  showClosed: boolean
+  /** Columnas visibles de la tabla. */
+  columns: string[]
 }
 
 export interface TaskFilter {
   list_id?: number
+  folder_id?: number
   space_id?: number
+  assignee_id?: number
+  due_from?: string
+  due_to?: string
   status_id?: number
   parent_id?: number
   top_level?: boolean
@@ -136,8 +276,12 @@ export interface NewTask {
   description?: string
   status_id?: number
   priority?: Priority
+  start_date?: string
   due_date?: string
+  recurrence?: Recurrence | null
   tags?: string[]
+  assignees?: number[]
+  fields?: Record<string, unknown>
 }
 
 export interface TaskPatch {
@@ -146,8 +290,14 @@ export interface TaskPatch {
   status_id?: number
   priority?: Priority
   /** `null` borra la fecha. */
+  start_date?: string | null
   due_date?: string | null
+  recurrence?: Recurrence | null
   tags?: string[]
+  /** Reemplaza los responsables. */
+  assignees?: number[]
+  /** Cambia solo los campos indicados; `null` borra el valor. */
+  fields?: Record<string, unknown>
   position?: number
   list_id?: number
   /** `null` convierte la subtarea en tarea principal. */

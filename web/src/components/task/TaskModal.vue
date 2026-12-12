@@ -2,32 +2,48 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   AlignLeft,
+  Ban,
   Calendar,
+  CalendarClock,
   Check,
   ChevronLeft,
   Circle,
   Flag,
+  Hash,
+  Link2,
   List as ListIcon,
   ListTree,
+  Play,
+  Plus,
+  Repeat,
+  Square,
   Tag,
+  Timer,
   Trash2,
+  UserRound,
   X,
 } from '@lucide/vue'
+import AssigneePicker from '@/components/ui/AssigneePicker.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import FieldInput from '@/components/ui/FieldInput.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
-import { confirmDelete, dialogState } from '@/composables/dialog'
+import FieldCreator from './FieldCreator.vue'
+import { ask, confirmDelete, dialogState } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
+import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
-import { colorFor, fmtDateTime, parseTags, PRIORITIES } from '@/lib/format'
-import type { Priority, Task, TaskDetail, TaskPatch } from '@/lib/types'
+import { colorFor, fmtClock, fmtDateTime, fmtDuration, parseTags, PRIORITIES } from '@/lib/format'
+import type { Freq, List, Priority, SpaceTree, Task, TaskDetail, TaskPatch } from '@/lib/types'
+import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
 const props = defineProps<{ taskId: number }>()
 const emit = defineEmits<{ close: [] }>()
 
 const ws = useWorkspace()
+const session = useSession()
 const { openTask } = useTaskNav()
 
 const task = ref<TaskDetail | null>(null)
@@ -37,7 +53,30 @@ const feed = ref<HTMLElement | null>(null)
 const subInput = ref<HTMLInputElement | null>(null)
 
 const location = computed(() => (task.value ? ws.findList(task.value.list_id) : null))
+const space = computed(() => (task.value ? ws.findSpace(task.value.space_id) : null))
 const status = computed(() => task.value?.statuses.find((s) => s.id === task.value!.status_id))
+const timing = computed(() => ws.timer?.task_id === task.value?.id)
+
+// Cronómetro en vivo
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+const elapsed = computed(() => (ws.timer && timing.value ? (now.value - Date.parse(ws.timer.started_at)) / 1000 : 0))
+
+/** Comentarios y actividad en orden cronológico (los comentarios ya se ven completos). */
+const timeline = computed(() => {
+  if (!task.value) return []
+  const events = task.value.activity
+    .filter((a) => a.kind !== 'comment_added')
+    .map((a) => ({ type: 'event' as const, at: a.created_at, key: `a${a.id}`, activity: a }))
+  const comments = task.value.comments.map((c) => ({ type: 'comment' as const, at: c.created_at, key: `c${c.id}`, comment: c }))
+  return [...events, ...comments].sort((a, b) => a.at.localeCompare(b.at))
+})
+
+/** "Carpeta / Lista" o solo "Lista". */
+function listLabel(s: SpaceTree, l: List): string {
+  const folder = s.folders.find((f) => f.id === l.folder_id)
+  return folder ? `${folder.name} / ${l.name}` : l.name
+}
 
 async function load() {
   try {
@@ -54,12 +93,10 @@ watch(() => props.taskId, load, { immediate: true })
 // Cambios hechos por un agente u otra ventana
 watch(() => ws.remoteTick, load)
 
-async function save(patch: TaskPatch, reload = false) {
+async function save(patch: TaskPatch) {
   if (!task.value) return
   const updated = await guard(() => ws.updateTask(task.value!.id, patch))
-  if (!updated) return
-  if (reload) await load()
-  else Object.assign(task.value, updated)
+  if (updated) await load()
 }
 
 function onTitle(e: Event) {
@@ -72,6 +109,16 @@ function onTitle(e: Event) {
 function onDescription(e: Event) {
   const description = (e.target as HTMLTextAreaElement).value
   if (description !== task.value?.description) void save({ description })
+}
+
+function onRecurrence(freq: string) {
+  if (!freq) void save({ recurrence: null })
+  else void save({ recurrence: { freq: freq as Freq, interval: task.value?.recurrence?.interval ?? 1 } })
+}
+
+function onInterval(e: Event) {
+  const n = Math.max(1, Math.min(365, Number((e.target as HTMLInputElement).value) || 1))
+  if (task.value?.recurrence) void save({ recurrence: { ...task.value.recurrence, interval: n } })
 }
 
 async function toggle(t: Pick<Task, 'id' | 'is_done'>) {
@@ -97,6 +144,78 @@ async function sendComment() {
   await load()
 }
 
+// ---------- Tiempo ----------
+
+async function toggleTimer() {
+  if (!task.value) return
+  if (timing.value) await guard(() => ws.stopTimer())
+  else await guard(() => ws.startTimer(task.value!.id))
+  await load()
+}
+
+async function logTime() {
+  if (!task.value) return
+  const raw = await ask('¿Cuántos minutos registrar? (p. ej. 45 o 1:30)')
+  if (!raw) return
+  const m = /^(\d+):(\d{1,2})$/.exec(raw.trim())
+  const minutes = m ? Number(m[1]) * 60 + Number(m[2]) : Math.round(Number(raw.replace(',', '.')))
+  if (!minutes || minutes < 1) return
+  await guard(() => api.addTime(task.value!.id, { minutes }))
+  await ws.loadTasks()
+  await load()
+}
+
+async function deleteEntry(id: number) {
+  await guard(() => api.deleteTime(id))
+  await ws.loadTasks()
+  await load()
+}
+
+// ---------- Dependencias ----------
+
+const depQuery = ref('')
+const depResults = ref<Task[]>([])
+let depTimer: ReturnType<typeof setTimeout> | undefined
+watch(depQuery, (q) => {
+  clearTimeout(depTimer)
+  if (!q.trim() || !task.value) {
+    depResults.value = []
+    return
+  }
+  depTimer = setTimeout(async () => {
+    const t = task.value!
+    const exclude = new Set([t.id, ...t.blocked_by.map((x) => x.id)])
+    depResults.value = ((await guard(() => api.tasks({ space_id: t.space_id, q: q.trim(), limit: 8 }))) ?? []).filter(
+      (x) => !exclude.has(x.id),
+    )
+  }, 150)
+})
+
+async function addDependency(other: Task) {
+  if (!task.value) return
+  depQuery.value = ''
+  depResults.value = []
+  const detail = await guard(() => api.addDependency(task.value!.id, other.id))
+  if (detail) {
+    task.value = detail
+    await ws.loadTasks()
+  }
+}
+
+async function removeDependency(otherId: number) {
+  if (!task.value) return
+  const detail = await guard(() => api.removeDependency(task.value!.id, otherId))
+  if (detail) {
+    task.value = detail
+    await ws.loadTasks()
+  }
+}
+
+async function onFieldCreated() {
+  await ws.loadTree()
+  await load()
+}
+
 async function remove() {
   const t = task.value
   if (!t) return
@@ -114,8 +233,14 @@ function onKey(e: KeyboardEvent) {
   else emit('close')
 }
 
-onMounted(() => document.addEventListener('keydown', onKey))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+onMounted(() => {
+  document.addEventListener('keydown', onKey)
+  clock = setInterval(() => (now.value = Date.now()), 1000)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey)
+  clearInterval(clock)
+})
 </script>
 
 <template>
@@ -126,6 +251,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           <span class="crumb">
             <AvatarBadge :name="location.space.name" :color="location.space.color" />{{ location.space.name }}
           </span>
+          <template v-if="location.folder">
+            <span class="sep">/</span><span class="crumb">{{ location.folder.name }}</span>
+          </template>
           <span class="sep">/</span>
           <span class="crumb"><ListIcon :size="14" />{{ location.list.name }}</span>
         </template>
@@ -147,13 +275,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
               :style="{ '--c': status?.color }"
               aria-label="Estado"
               :value="task.status_id"
-              @change="save({ status_id: Number(($event.target as HTMLSelectElement).value) }, true)"
+              @change="save({ status_id: Number(($event.target as HTMLSelectElement).value) })"
             >
               <option v-for="s in task.statuses" :key="s.id" :value="s.id">{{ s.name }}</option>
             </select>
             <button class="ghost" @click="toggle(task)">
               <Check :size="14" />{{ task.is_done ? 'Reabrir' : 'Completar' }}
             </button>
+            <button class="ghost timer-btn" :class="{ running: timing }" @click="toggleTimer">
+              <template v-if="timing"><Square :size="12" fill="currentColor" />{{ fmtClock(elapsed) }}</template>
+              <template v-else><Play :size="13" />Iniciar temporizador</template>
+            </button>
+            <span v-if="task.blocked" class="blocked-note"><Ban :size="13" />Bloqueada</span>
           </div>
 
           <textarea
@@ -172,10 +305,28 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
               <span><StatusPill :name="task.status_name" :color="task.status_color" /></span>
             </div>
             <div class="field">
+              <span class="flabel"><UserRound :size="15" />Responsables</span>
+              <AssigneePicker
+                :users="task.assignees"
+                :members="space?.members ?? []"
+                @change="save({ assignees: $event })"
+              />
+            </div>
+            <div class="field">
+              <span class="flabel"><CalendarClock :size="15" />Inicio</span>
+              <input
+                type="date"
+                :value="task.start_date ?? ''"
+                :max="task.due_date ?? undefined"
+                @change="save({ start_date: ($event.target as HTMLInputElement).value || null })"
+              />
+            </div>
+            <div class="field">
               <span class="flabel"><Calendar :size="15" />Fecha límite</span>
               <input
                 type="date"
                 :value="task.due_date ?? ''"
+                :min="task.start_date ?? undefined"
                 @change="save({ due_date: ($event.target as HTMLInputElement).value || null })"
               />
             </div>
@@ -189,13 +340,25 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
               </select>
             </div>
             <div class="field">
+              <span class="flabel"><Repeat :size="15" />Repetir</span>
+              <span class="recurrence">
+                <select :value="task.recurrence?.freq ?? ''" @change="onRecurrence(($event.target as HTMLSelectElement).value)">
+                  <option value="">No se repite</option>
+                  <option value="daily">Diaria</option>
+                  <option value="weekly">Semanal</option>
+                  <option value="monthly">Mensual</option>
+                  <option value="yearly">Anual</option>
+                </select>
+                <label v-if="task.recurrence" class="interval" title="Cada cuántos">
+                  cada <input type="number" min="1" max="365" :value="task.recurrence.interval" @change="onInterval" />
+                </label>
+              </span>
+            </div>
+            <div class="field">
               <span class="flabel"><ListIcon :size="15" />Lista</span>
-              <select
-                :value="task.list_id"
-                @change="save({ list_id: Number(($event.target as HTMLSelectElement).value) }, true)"
-              >
+              <select :value="task.list_id" @change="save({ list_id: Number(($event.target as HTMLSelectElement).value) })">
                 <optgroup v-for="s in ws.tree" :key="s.id" :label="s.name">
-                  <option v-for="l in s.lists" :key="l.id" :value="l.id">{{ l.name }}</option>
+                  <option v-for="l in s.lists" :key="l.id" :value="l.id">{{ listLabel(s, l) }}</option>
                 </optgroup>
               </select>
             </div>
@@ -207,7 +370,24 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
                 @change="save({ tags: parseTags(($event.target as HTMLInputElement).value) })"
               />
             </div>
+            <div class="field">
+              <span class="flabel"><Timer :size="15" />Tiempo</span>
+              <span class="time-cell">
+                <span>{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
+                <button class="link" @click="logTime">Registrar</button>
+              </span>
+            </div>
+            <div v-for="f in space?.fields ?? []" :key="f.id" class="field">
+              <span class="flabel"><Hash :size="15" />{{ f.name }}</span>
+              <FieldInput
+                :field="f"
+                :value="task.fields[String(f.id)]"
+                :members="space?.members ?? []"
+                @change="save({ fields: { [String(f.id)]: $event } })"
+              />
+            </div>
           </div>
+          <FieldCreator v-if="space" :space-id="space.id" @created="onFieldCreated" />
 
           <div class="section-title"><AlignLeft :size="16" />Descripción</div>
           <textarea
@@ -235,36 +415,82 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
               @keydown.enter="addSubtask"
             />
           </div>
+
+          <div class="section-title"><Link2 :size="16" />Dependencias</div>
+          <div class="deps">
+            <div v-if="task.blocked_by.length" class="dep-group">
+              <span class="dep-label">Esperando a</span>
+              <div v-for="d in task.blocked_by" :key="d.id" class="subtask" :class="{ done: d.is_done }">
+                <Ban v-if="!d.is_done" :size="14" class="dep-icon" />
+                <Check v-else :size="14" class="dep-icon ok" />
+                <span class="name" @click="openTask(d.id)">{{ d.title }}</span>
+                <StatusPill :name="d.status_name" :color="d.status_color" small />
+                <button class="icon-btn" title="Quitar" @click="removeDependency(d.id)"><X :size="13" /></button>
+              </div>
+            </div>
+            <div v-if="task.blocking.length" class="dep-group">
+              <span class="dep-label">Bloquea a</span>
+              <div v-for="d in task.blocking" :key="d.id" class="subtask" :class="{ done: d.is_done }">
+                <span class="name" @click="openTask(d.id)">{{ d.title }}</span>
+                <StatusPill :name="d.status_name" :color="d.status_color" small />
+              </div>
+            </div>
+            <div class="dep-add">
+              <input v-model="depQuery" class="quick-input" placeholder="+ Esperar a otra tarea (busca por nombre)" />
+              <div v-if="depResults.length" class="dep-results">
+                <button v-for="r in depResults" :key="r.id" class="menu-item" @click="addDependency(r)">
+                  <Plus :size="13" />{{ r.title }} <span class="muted small">{{ r.list_name }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <template v-if="task.time_entries.length">
+            <div class="section-title"><Timer :size="16" />Registros de tiempo</div>
+            <div class="subtasks">
+              <div v-for="e in task.time_entries" :key="e.id" class="subtask">
+                <span class="name">
+                  <strong>{{ e.ended_at ? fmtDuration(e.duration) : 'En marcha' }}</strong>
+                  <span class="muted small"> · {{ e.user_name }} · {{ fmtDateTime(e.started_at) }}</span>
+                  <span v-if="e.via" class="via">vía {{ e.via }}</span>
+                  <span v-if="e.note" class="muted"> — {{ e.note }}</span>
+                </span>
+                <button
+                  v-if="e.user_id === session.user?.id && e.ended_at"
+                  class="icon-btn danger"
+                  title="Borrar registro"
+                  @click="deleteEntry(e.id)"
+                >
+                  <Trash2 :size="13" />
+                </button>
+              </div>
+            </div>
+          </template>
         </div>
 
         <aside class="activity">
           <div class="activity-head">Actividad</div>
           <div ref="feed" class="feed">
-            <div class="event">
-              <span>
-                Creada<template v-if="task.created_by_name"> por <strong>{{ task.created_by_name }}</strong></template>
-                <span v-if="task.created_via" class="via">vía {{ task.created_via }}</span>
-                · {{ fmtDateTime(task.created_at) }}
-              </span>
-            </div>
-            <div v-for="c in task.comments" :key="c.id" class="comment">
-              <AvatarBadge :name="c.author" :color="colorFor(c.author)" round />
-              <div>
-                <div class="comment-head">
-                  <strong>{{ c.author }}</strong>
-                  <span v-if="c.via" class="via">vía {{ c.via }}</span>
-                  <span class="muted small">{{ fmtDateTime(c.created_at) }}</span>
-                </div>
-                <div class="comment-body">{{ c.body }}</div>
+            <template v-for="item in timeline" :key="item.key">
+              <div v-if="item.type === 'event'" class="event">
+                <span>
+                  <strong>{{ item.activity.user_name ?? 'Alguien' }}</strong>
+                  <span v-if="item.activity.via" class="via">vía {{ item.activity.via }}</span>
+                  {{ describeActivity(item.activity) }} · {{ fmtDateTime(item.activity.created_at) }}
+                </span>
               </div>
-            </div>
-            <div class="event">
-              <span>
-                Actualizada<template v-if="task.updated_by_name"> por <strong>{{ task.updated_by_name }}</strong></template>
-                <span v-if="task.updated_via" class="via">vía {{ task.updated_via }}</span>
-                · {{ fmtDateTime(task.updated_at) }}
-              </span>
-            </div>
+              <div v-else class="comment">
+                <AvatarBadge :name="item.comment.author" :color="colorFor(item.comment.author)" round />
+                <div>
+                  <div class="comment-head">
+                    <strong>{{ item.comment.author }}</strong>
+                    <span v-if="item.comment.via" class="via">vía {{ item.comment.via }}</span>
+                    <span class="muted small">{{ fmtDateTime(item.comment.created_at) }}</span>
+                  </div>
+                  <div class="comment-body">{{ item.comment.body }}</div>
+                </div>
+              </div>
+            </template>
           </div>
           <div class="composer">
             <textarea

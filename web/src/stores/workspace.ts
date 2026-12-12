@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { randomColor, statusForDone } from '@/lib/format'
-import type { List, NewTask, SpaceTree, Status, Task, TaskPatch } from '@/lib/types'
+import type { Folder, List, NewTask, SavedView, SpaceTree, Status, Task, TaskPatch, TimeEntry } from '@/lib/types'
 
 const POLL_MS = 2000
 
@@ -16,16 +16,26 @@ export const useWorkspace = defineStore('workspace', () => {
   const rev = ref<number | null>(null)
   /** Aumenta cuando llegan cambios de fuera (otra ventana, un agente MCP). */
   const remoteTick = ref(0)
+  /** Vistas guardadas de la lista abierta. */
+  const views = ref<SavedView[]>([])
+  /** Temporizador en marcha del usuario. */
+  const timer = ref<TimeEntry | null>(null)
+  /** Notificaciones sin leer. */
+  const unread = ref(0)
 
   const current = computed(() => (listId.value === null ? null : findList(listId.value)))
   const firstListId = computed(() => tree.value.find((s) => s.lists.length)?.lists[0]?.id ?? null)
 
-  function findList(id: number): { space: SpaceTree; list: List } | null {
+  function findList(id: number): { space: SpaceTree; list: List; folder: Folder | null } | null {
     for (const space of tree.value) {
       const list = space.lists.find((l) => l.id === id)
-      if (list) return { space, list }
+      if (list) return { space, list, folder: space.folders.find((f) => f.id === list.folder_id) ?? null }
     }
     return null
+  }
+
+  function findSpace(id: number): SpaceTree | null {
+    return tree.value.find((s) => s.id === id) ?? null
   }
 
   async function loadTree() {
@@ -44,21 +54,33 @@ export const useWorkspace = defineStore('workspace', () => {
     tasks.value = await api.tasks({ list_id: id, top_level: !q, q: q || undefined })
   }
 
+  async function loadViews() {
+    views.value = listId.value !== null && findList(listId.value) ? await api.views(listId.value) : []
+  }
+
+  async function loadTimer() {
+    timer.value = await api.runningTimer()
+  }
+
+  async function loadUnread() {
+    unread.value = (await api.inboxCount()).unread
+  }
+
   async function refresh() {
     await loadTree()
-    await loadTasks()
+    await Promise.all([loadTasks(), loadViews(), loadTimer(), loadUnread()])
   }
 
   // ---------- Sincronización con cambios externos ----------
 
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let pollTimer: ReturnType<typeof setTimeout> | undefined
   /** Cambia en cada inicio/parada: una consulta en curso de una "generación" vieja no reprograma. */
   let generation = 0
 
   /** Consulta el contador de cambios y recarga cuando otro cliente modifica datos. */
   function startSync(isBusy: () => boolean) {
     const gen = ++generation
-    clearTimeout(timer)
+    clearTimeout(pollTimer)
     const tick = async () => {
       if (gen !== generation) return
       try {
@@ -73,14 +95,14 @@ export const useWorkspace = defineStore('workspace', () => {
       } catch {
         // servidor no disponible: se reintenta
       }
-      if (gen === generation) timer = setTimeout(tick, POLL_MS)
+      if (gen === generation) pollTimer = setTimeout(tick, POLL_MS)
     }
-    timer = setTimeout(tick, 0)
+    pollTimer = setTimeout(tick, 0)
   }
 
   function stopSync() {
     generation++
-    clearTimeout(timer)
+    clearTimeout(pollTimer)
   }
 
   /** Olvida todo (al cerrar sesión). */
@@ -88,6 +110,9 @@ export const useWorkspace = defineStore('workspace', () => {
     stopSync()
     tree.value = []
     tasks.value = []
+    views.value = []
+    timer.value = null
+    unread.value = 0
     loaded.value = false
     listId.value = null
     rev.value = null
@@ -114,10 +139,10 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   /** Crea una lista; sin espacio, usa el primero (o crea "Personal"). */
-  async function createList(name: string, spaceId?: number): Promise<List> {
+  async function createList(name: string, spaceId?: number, folderId?: number | null): Promise<List> {
     let sid = spaceId ?? tree.value[0]?.id
     if (sid === undefined) sid = (await api.createSpace({ name: 'Personal', color: randomColor() })).id
-    const list = await api.createList({ space_id: sid, name })
+    const list = await api.createList({ space_id: sid, name, folder_id: folderId ?? null })
     await loadTree()
     void settle()
     return list
@@ -131,6 +156,40 @@ export const useWorkspace = defineStore('workspace', () => {
   async function deleteSpace(id: number) {
     await api.deleteSpace(id)
     await mutated()
+  }
+
+  async function createFolder(spaceId: number, name: string): Promise<Folder> {
+    const folder = await api.createFolder({ space_id: spaceId, name })
+    await mutated()
+    return folder
+  }
+
+  async function renameFolder(id: number, name: string) {
+    await api.updateFolder(id, { name })
+    await mutated()
+  }
+
+  async function deleteFolder(id: number) {
+    await api.deleteFolder(id)
+    await mutated()
+  }
+
+  async function moveList(id: number, folderId: number | null) {
+    await api.updateList(id, { folder_id: folderId })
+    await mutated()
+  }
+
+  // ---------- Tiempo ----------
+
+  async function startTimer(taskId: number) {
+    timer.value = await api.startTimer(taskId)
+    await tasksChanged()
+  }
+
+  async function stopTimer() {
+    await api.stopTimer()
+    timer.value = null
+    await tasksChanged()
   }
 
   async function renameList(id: number, name: string) {
@@ -221,9 +280,22 @@ export const useWorkspace = defineStore('workspace', () => {
     tasks,
     search,
     remoteTick,
+    views,
+    timer,
+    unread,
     current,
     firstListId,
     findList,
+    findSpace,
+    loadViews,
+    loadTimer,
+    loadUnread,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    moveList,
+    startTimer,
+    stopTimer,
     loadTree,
     loadTasks,
     refresh,

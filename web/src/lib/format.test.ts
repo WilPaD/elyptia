@@ -92,3 +92,17 @@ describe('describeUserAgent', () => {
     expect(describeUserAgent('')).toBe('Dispositivo desconocido')
   })
 })
+
+describe('duraciones y repetición', async () => {
+  const { fmtDuration, fmtClock, recurrenceLabel } = await import('./format')
+  it('formatea', () => {
+    expect(fmtDuration(45)).toBe('45 s')
+    expect(fmtDuration(1500)).toBe('25 min')
+    expect(fmtDuration(5400)).toBe('1 h 30 min')
+    expect(fmtDuration(7200)).toBe('2 h')
+    expect(fmtClock(3909)).toBe('1:05:09')
+    expect(recurrenceLabel(null)).toBe('No se repite')
+    expect(recurrenceLabel({ freq: 'weekly', interval: 1 })).toBe('Cada semana')
+    expect(recurrenceLabel({ freq: 'monthly', interval: 3 })).toBe('Cada 3 meses')
+  })
+})

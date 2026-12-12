@@ -457,6 +457,8 @@ pub struct Activity {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Notification {
+    /// Id de la notificación (para marcarla como leída); `id` es el de la actividad.
+    #[serde(rename = "notification_id")]
     pub id: i64,
     pub read: bool,
     #[serde(flatten)]

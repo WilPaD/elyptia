@@ -10,24 +10,23 @@ import { dragging, useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { positionBetween } from '@/lib/format'
 import type { List, Status, Task } from '@/lib/types'
-import { usePrefs } from '@/stores/prefs'
+import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
 
 const props = defineProps<{ list: List }>()
 const ws = useWorkspace()
-const prefs = usePrefs()
+const view = useView()
 const { openTask } = useTaskNav()
 
-const statuses = computed(() => props.list.statuses.filter((s) => prefs.showClosed || !s.is_done))
+const statuses = computed(() => props.list.statuses.filter((s) => view.config.showClosed || !s.is_done))
 
 // Una copia editable por columna: SortableJS la reordena al arrastrar.
 const columns = ref<Record<number, Task[]>>({})
 watchEffect(() => {
   const next: Record<number, Task[]> = {}
   for (const s of props.list.statuses) {
-    next[s.id] = ws.tasks
-      .filter((t) => t.status_id === s.id)
-      .sort((a, b) => a.position - b.position || a.id - b.id)
+    // view.tasks ya viene filtrada y ordenada según la vista.
+    next[s.id] = view.tasks.filter((t) => t.status_id === s.id)
   }
   columns.value = next
 })

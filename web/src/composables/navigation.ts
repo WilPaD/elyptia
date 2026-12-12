@@ -28,5 +28,10 @@ export function useTaskNav() {
     void router.push({ name: 'list', params: { listId: String(listId), view } })
   }
 
-  return { openTaskId, openTask, closeTask, goToList }
+  /** Abre una vista guardada (`?v=<id>`). */
+  function goToSavedView(listId: number, viewId: number) {
+    void router.push({ name: 'list', params: { listId: String(listId) }, query: { v: String(viewId) } })
+  }
+
+  return { openTaskId, openTask, closeTask, goToList, goToSavedView }
 }

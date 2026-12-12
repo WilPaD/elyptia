@@ -1,50 +1,44 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Calendar, ChevronDown, Flag, Plus, Tag } from '@lucide/vue'
+import { Ban, Calendar, ChevronDown, Flag, Plus, Repeat, Tag, UserRound } from '@lucide/vue'
+import AssigneeStack from '@/components/ui/AssigneeStack.vue'
 import QuickAdd from '@/components/ui/QuickAdd.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import TaskMeta from '@/components/ui/TaskMeta.vue'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
-import type { List, Status, Task } from '@/lib/types'
-import { usePrefs } from '@/stores/prefs'
+import type { List, Task } from '@/lib/types'
+import { groupDefaults, groupTasks, type Group } from '@/lib/viewEngine'
+import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
 
 const props = defineProps<{ list: List }>()
 const ws = useWorkspace()
-const prefs = usePrefs()
+const view = useView()
 const { openTask } = useTaskNav()
 
-const collapsed = ref(new Set<number>())
-const adders = ref<Record<number, InstanceType<typeof QuickAdd> | null>>({})
+const collapsed = ref(new Set<string>())
+const adders = ref<Record<string, InstanceType<typeof QuickAdd> | null>>({})
 
-const groups = computed(() =>
-  props.list.statuses
-    .filter((s) => prefs.showClosed || !s.is_done)
-    .map((status) => ({
-      status,
-      tasks: ws.tasks
-        .filter((t) => t.status_id === status.id)
-        .sort((a, b) => a.position - b.position || a.id - b.id),
-    })),
-)
+const groups = computed(() => groupTasks(view.tasks, view.config.group, view.ctx, view.config.showClosed))
+const statusById = computed(() => new Map(props.list.statuses.map((s) => [s.id, s])))
 
-function toggleGroup(id: number) {
+function toggleGroup(key: string) {
   const next = new Set(collapsed.value)
-  if (!next.delete(id)) next.add(id)
+  if (!next.delete(key)) next.add(key)
   collapsed.value = next
 }
 
-async function openAdder(status: Status) {
-  if (collapsed.value.has(status.id)) toggleGroup(status.id)
-  // espera a que el grupo se despliegue
+async function openAdder(g: Group) {
+  if (collapsed.value.has(g.key)) toggleGroup(g.key)
   await nextTick()
-  adders.value[status.id]?.open()
+  adders.value[g.key]?.open()
 }
 
-function create(status: Status, title: string) {
-  void guard(() => ws.createTask({ list_id: props.list.id, title, status_id: status.id }))
+function create(g: Group, title: string) {
+  const defaults = groupDefaults(g.key, view.config.group)
+  void guard(() => ws.createTask({ list_id: props.list.id, title, ...defaults }))
 }
 
 function toggle(task: Task) {
@@ -54,36 +48,45 @@ function toggle(task: Task) {
 
 <template>
   <div class="listview">
-    <div
-      v-for="{ status, tasks } in groups"
-      :key="status.id"
-      class="group"
-      :class="{ collapsed: collapsed.has(status.id) }"
-    >
+    <div v-for="g in groups" :key="g.key" class="group" :class="{ collapsed: collapsed.has(g.key) }">
       <div class="group-head">
-        <button class="caret" aria-label="Plegar" @click="toggleGroup(status.id)"><ChevronDown :size="14" /></button>
-        <StatusPill :name="status.name" :color="status.color" />
-        <span class="count">{{ tasks.length }}</span>
-        <button class="icon-btn" title="Añadir tarea" @click="openAdder(status)"><Plus :size="14" /></button>
+        <button class="caret" aria-label="Plegar" @click="toggleGroup(g.key)"><ChevronDown :size="14" /></button>
+        <StatusPill :name="g.label" :color="g.color ?? '#94a3b8'" />
+        <span class="count">{{ g.tasks.length }}</span>
+        <button class="icon-btn" title="Añadir tarea" @click="openAdder(g)"><Plus :size="14" /></button>
       </div>
       <div class="group-body">
         <div class="row head">
           <div>Nombre</div>
+          <div>Responsables</div>
           <div>Fecha límite</div>
           <div>Prioridad</div>
           <div>Etiquetas</div>
         </div>
         <div
-          v-for="task in tasks"
+          v-for="task in g.tasks"
           :key="task.id"
           class="row task-row"
           :class="{ done: task.is_done }"
           @click="openTask(task.id)"
         >
           <div class="cell-name">
-            <StatusDot :color="status.color" :done="task.is_done" @toggle="toggle(task)" />
+            <StatusDot
+              :color="statusById.get(task.status_id)?.color ?? task.status_color"
+              :done="task.is_done"
+              @toggle="toggle(task)"
+            />
             <span class="name">{{ task.title }}</span>
+            <span v-if="task.blocked" class="blocked-badge" title="Bloqueada por otra tarea"><Ban :size="12" /></span>
+            <span v-if="task.recurrence" class="sub-badge" title="Se repite"><Repeat :size="12" /></span>
             <TaskMeta :task="task" show="subtasks" />
+            <span v-if="view.config.group !== 'status'" class="row-status">
+              <StatusPill :name="task.status_name" :color="task.status_color" small />
+            </span>
+          </div>
+          <div>
+            <AssigneeStack v-if="task.assignees.length" :users="task.assignees" />
+            <span v-else class="empty-cell"><UserRound :size="14" /></span>
           </div>
           <div>
             <TaskMeta v-if="task.due_date" :task="task" show="due" />
@@ -99,8 +102,8 @@ function toggle(task: Task) {
           </div>
         </div>
         <QuickAdd
-          :ref="(el) => (adders[status.id] = el as InstanceType<typeof QuickAdd> | null)"
-          @submit="create(status, $event)"
+          :ref="(el) => (adders[g.key] = el as InstanceType<typeof QuickAdd> | null)"
+          @submit="create(g, $event)"
         />
       </div>
     </div>

@@ -1,22 +1,57 @@
 <script setup lang="ts">
-import { ChevronDown, List as ListIcon, LogOut, Moon, Pencil, Plus, Settings, Sun, Trash2 } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import {
+  ChevronDown,
+  Folder as FolderIcon,
+  FolderPlus,
+  Inbox,
+  List as ListIcon,
+  ListPlus,
+  LogOut,
+  Moon,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Square,
+  Sun,
+  Timer,
+  Trash2,
+} from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
+import { openPalette } from '@/composables/palette'
 import { guard } from '@/composables/toast'
-import type { List, SpaceTree } from '@/lib/types'
+import { fmtClock } from '@/lib/format'
+import type { Folder, List, SpaceTree } from '@/lib/types'
 import { usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
+
+const emit = defineEmits<{ navigate: [] }>()
 
 const ws = useWorkspace()
 const prefs = usePrefs()
 const session = useSession()
 const router = useRouter()
-const { goToList } = useTaskNav()
+const { goToList, openTask } = useTaskNav()
+const addMenu = ref<number | null>(null)
+
+// Cronómetro del temporizador en marcha
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | undefined
+onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 1000)))
+onBeforeUnmount(() => clearInterval(tick))
+const elapsed = computed(() => (ws.timer ? (now.value - Date.parse(ws.timer.started_at)) / 1000 : 0))
+
+function listsOf(space: SpaceTree, folderId: number | null): List[] {
+  return space.lists.filter((l) => l.folder_id === folderId)
+}
 
 async function logout() {
   await guard(() => session.logout())
@@ -30,13 +65,23 @@ async function addSpace() {
   if (list) goToList(list.id)
 }
 
-async function addList(space: SpaceTree) {
-  const name = await ask(`Nueva lista en ${space.name}`)
+async function addList(space: SpaceTree, folder: Folder | null = null) {
+  addMenu.value = null
+  const name = await ask(folder ? `Nueva lista en ${folder.name}` : `Nueva lista en ${space.name}`)
   if (!name) return
-  const list = await guard(() => ws.createList(name, space.id))
+  const list = await guard(() => ws.createList(name, space.id, folder?.id ?? null))
   if (!list) return
   prefs.expandSpace(space.id)
   goToList(list.id)
+  emit('navigate')
+}
+
+async function addFolder(space: SpaceTree) {
+  addMenu.value = null
+  const name = await ask(`Nueva carpeta en ${space.name}`)
+  if (!name) return
+  await guard(() => ws.createFolder(space.id, name))
+  prefs.expandSpace(space.id)
 }
 
 async function renameSpace(space: SpaceTree) {
@@ -45,8 +90,19 @@ async function renameSpace(space: SpaceTree) {
 }
 
 async function removeSpace(space: SpaceTree) {
-  if (await confirmDelete(`¿Eliminar «${space.name}»?`, 'Se borrarán todas sus listas y tareas.')) {
+  if (await confirmDelete(`¿Eliminar «${space.name}»?`, 'Se borrarán todas sus carpetas, listas y tareas.')) {
     await guard(() => ws.deleteSpace(space.id))
+  }
+}
+
+async function renameFolder(folder: Folder) {
+  const name = await ask('Renombrar carpeta', folder.name)
+  if (name) await guard(() => ws.renameFolder(folder.id, name))
+}
+
+async function removeFolder(folder: Folder) {
+  if (await confirmDelete(`¿Eliminar la carpeta «${folder.name}»?`, 'Se borrarán sus listas y tareas.')) {
+    await guard(() => ws.deleteFolder(folder.id))
   }
 }
 
@@ -69,6 +125,16 @@ async function removeList(list: List) {
       <span class="ws-name">Orbita</span>
     </div>
 
+    <nav class="side-nav">
+      <button class="side-link" @click="openPalette()">
+        <Search :size="15" /><span>Buscar</span><kbd>Ctrl K</kbd>
+      </button>
+      <RouterLink :to="{ name: 'inbox' }" class="side-link" @click="emit('navigate')">
+        <Inbox :size="15" /><span>Bandeja</span>
+        <span v-if="ws.unread" class="side-badge">{{ ws.unread > 99 ? '99+' : ws.unread }}</span>
+      </RouterLink>
+    </nav>
+
     <div class="side-section">
       <span>Espacios</span>
       <button class="icon-btn" title="Nuevo espacio" aria-label="Nuevo espacio" @click="addSpace">
@@ -87,39 +153,91 @@ async function removeList(list: List) {
           <button class="caret" aria-label="Plegar"><ChevronDown :size="14" /></button>
           <AvatarBadge :name="space.name" :color="space.color" />
           <span class="name">{{ space.name }}</span>
-          <span class="row-actions" @click.stop>
-            <button class="icon-btn" title="Nueva lista" @click="addList(space)"><Plus :size="14" /></button>
+          <span class="row-actions" :class="{ forced: addMenu === space.id }" @click.stop>
+            <PopoverMenu :open="addMenu === space.id" width="190px" align="right" @update:open="addMenu = $event ? space.id : null">
+              <template #trigger>
+                <button class="icon-btn" title="Añadir" @click="addMenu = addMenu === space.id ? null : space.id">
+                  <Plus :size="14" />
+                </button>
+              </template>
+              <div class="menu-list">
+                <button class="menu-item" @click="addList(space)"><ListPlus :size="14" />Nueva lista</button>
+                <button class="menu-item" @click="addFolder(space)"><FolderPlus :size="14" />Nueva carpeta</button>
+              </div>
+            </PopoverMenu>
             <button class="icon-btn" title="Renombrar" @click="renameSpace(space)"><Pencil :size="13" /></button>
-            <button class="icon-btn danger" title="Eliminar" @click="removeSpace(space)">
-              <Trash2 :size="13" />
-            </button>
+            <button class="icon-btn danger" title="Eliminar" @click="removeSpace(space)"><Trash2 :size="13" /></button>
           </span>
         </div>
         <div class="lists">
+          <div
+            v-for="folder in space.folders"
+            :key="`f${folder.id}`"
+            class="folder"
+            :class="{ collapsed: prefs.collapsedFolders.includes(folder.id) }"
+          >
+            <div class="folder-row" @click="prefs.toggleFolder(folder.id)">
+              <button class="caret" aria-label="Plegar"><ChevronDown :size="13" /></button>
+              <FolderIcon :size="14" />
+              <span class="name">{{ folder.name }}</span>
+              <span class="row-actions" @click.stop>
+                <button class="icon-btn" title="Nueva lista" @click="addList(space, folder)"><Plus :size="13" /></button>
+                <button class="icon-btn" title="Renombrar" @click="renameFolder(folder)"><Pencil :size="13" /></button>
+                <button class="icon-btn danger" title="Eliminar" @click="removeFolder(folder)"><Trash2 :size="13" /></button>
+              </span>
+            </div>
+            <div class="folder-lists">
+              <RouterLink
+                v-for="list in listsOf(space, folder.id)"
+                :key="list.id"
+                :to="{ name: 'list', params: { listId: list.id } }"
+                class="list-row in-folder"
+                :class="{ active: list.id === ws.listId }"
+                @click="emit('navigate')"
+              >
+                <ListIcon :size="14" />
+                <span class="name">{{ list.name }}</span>
+                <span class="row-actions" @click.prevent.stop>
+                  <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
+                  <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
+                </span>
+              </RouterLink>
+              <div v-if="!listsOf(space, folder.id).length" class="muted small empty-lists in-folder">Carpeta vacía</div>
+            </div>
+          </div>
           <RouterLink
-            v-for="list in space.lists"
+            v-for="list in listsOf(space, null)"
             :key="list.id"
             :to="{ name: 'list', params: { listId: list.id } }"
             class="list-row"
             :class="{ active: list.id === ws.listId }"
+            @click="emit('navigate')"
           >
             <ListIcon :size="14" />
             <span class="name">{{ list.name }}</span>
             <span class="row-actions" @click.prevent.stop>
               <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
-              <button class="icon-btn danger" title="Eliminar" @click="removeList(list)">
-                <Trash2 :size="13" />
-              </button>
+              <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
             </span>
           </RouterLink>
-          <div v-if="!space.lists.length" class="muted small empty-lists">Sin listas</div>
+          <div v-if="!space.lists.length && !space.folders.length" class="muted small empty-lists">Sin listas</div>
         </div>
       </div>
       <div v-if="ws.loaded && !ws.tree.length" class="muted small empty-lists">Crea tu primer espacio con +</div>
     </nav>
 
     <div class="side-footer">
-      <RouterLink :to="{ name: 'settings' }" class="side-user" title="Ajustes">
+      <div v-if="ws.timer" class="side-timer">
+        <Timer :size="15" class="timer-icon" />
+        <button class="side-timer-task" :title="ws.timer.task_title" @click="openTask(ws.timer.task_id)">
+          {{ ws.timer.task_title }}
+        </button>
+        <span class="side-timer-clock">{{ fmtClock(elapsed) }}</span>
+        <button class="icon-btn danger" title="Detener temporizador" @click="guard(() => ws.stopTimer())">
+          <Square :size="13" fill="currentColor" />
+        </button>
+      </div>
+      <RouterLink :to="{ name: 'settings' }" class="side-user" title="Ajustes" @click="emit('navigate')">
         <AvatarBadge :name="session.user?.name ?? '?'" color="var(--accent)" round />
         <span class="side-user-name">
           <strong>{{ session.user?.name }}</strong>

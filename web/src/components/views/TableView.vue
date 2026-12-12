@@ -1,0 +1,159 @@
+<script setup lang="ts">
+// Tabla editable: cada celda guarda al cambiar.
+import { computed, nextTick, ref } from 'vue'
+import { Ban, ChevronDown, Maximize2, Plus } from '@lucide/vue'
+import AssigneePicker from '@/components/ui/AssigneePicker.vue'
+import FieldInput from '@/components/ui/FieldInput.vue'
+import QuickAdd from '@/components/ui/QuickAdd.vue'
+import StatusDot from '@/components/ui/StatusDot.vue'
+import StatusPill from '@/components/ui/StatusPill.vue'
+import { useTaskNav } from '@/composables/navigation'
+import { guard } from '@/composables/toast'
+import { dueState, fmtDuration, parseTags, PRIORITIES, priorityInfo } from '@/lib/format'
+import type { List, Priority, Task, TaskPatch } from '@/lib/types'
+import { columnLabel, groupDefaults, groupTasks, type Group } from '@/lib/viewEngine'
+import { useView } from '@/stores/view'
+import { useWorkspace } from '@/stores/workspace'
+
+const props = defineProps<{ list: List }>()
+const ws = useWorkspace()
+const view = useView()
+const { openTask } = useTaskNav()
+
+const collapsed = ref(new Set<string>())
+const adders = ref<Record<string, InstanceType<typeof QuickAdd> | null>>({})
+
+const groups = computed(() => groupTasks(view.tasks, view.config.group, view.ctx, view.config.showClosed))
+const columns = computed(() =>
+  view.config.columns.filter((c) => !c.startsWith('cf:') || view.ctx.fields.some((f) => `cf:${f.id}` === c)),
+)
+const fieldFor = (col: string) => view.ctx.fields.find((f) => `cf:${f.id}` === col)
+// Anchos fijos: cada fila es su propia cuadrícula, así que con `fr` no quedarían alineadas.
+const WIDTHS: Record<string, number> = { status: 150, assignees: 140, start_date: 150, due_date: 150, priority: 140, tags: 200, time: 110 }
+const widthOf = (col: string) => WIDTHS[col] ?? (fieldFor(col)?.kind === 'text' || fieldFor(col)?.kind === 'url' ? 200 : 160)
+const grid = computed(() => ({
+  gridTemplateColumns: `340px ${columns.value.map((c) => `${widthOf(c)}px`).join(' ')}`,
+}))
+
+function save(task: Task, patch: TaskPatch) {
+  void guard(() => ws.updateTask(task.id, patch))
+}
+
+function saveTitle(task: Task, e: Event) {
+  const el = e.target as HTMLInputElement
+  const title = el.value.trim()
+  if (!title) el.value = task.title
+  else if (title !== task.title) save(task, { title })
+}
+
+function toggleGroup(key: string) {
+  const next = new Set(collapsed.value)
+  if (!next.delete(key)) next.add(key)
+  collapsed.value = next
+}
+
+async function openAdder(g: Group) {
+  if (collapsed.value.has(g.key)) toggleGroup(g.key)
+  await nextTick()
+  adders.value[g.key]?.open()
+}
+
+function create(g: Group, title: string) {
+  void guard(() => ws.createTask({ list_id: props.list.id, title, ...groupDefaults(g.key, view.config.group) }))
+}
+</script>
+
+<template>
+  <div class="tableview">
+    <div class="table-scroll">
+      <div class="trow thead" :style="grid">
+        <div class="tcell">Nombre</div>
+        <div v-for="c in columns" :key="c" class="tcell">{{ columnLabel(c, view.ctx.fields) }}</div>
+      </div>
+
+      <div v-for="g in groups" :key="g.key" class="tgroup" :class="{ collapsed: collapsed.has(g.key) }">
+        <div v-if="view.config.group !== 'none'" class="group-head">
+          <button class="caret" aria-label="Plegar" @click="toggleGroup(g.key)"><ChevronDown :size="14" /></button>
+          <StatusPill :name="g.label" :color="g.color ?? '#94a3b8'" />
+          <span class="count">{{ g.tasks.length }}</span>
+          <button class="icon-btn" title="Añadir tarea" @click="openAdder(g)"><Plus :size="14" /></button>
+        </div>
+        <div class="tgroup-body">
+          <div v-for="task in g.tasks" :key="task.id" class="trow" :class="{ done: task.is_done }" :style="grid">
+            <div class="tcell cell-name">
+              <StatusDot
+                :color="task.status_color"
+                :done="task.is_done"
+                @toggle="guard(() => ws.toggleDone(task, list.statuses))"
+              />
+              <input class="cell-title" :value="task.title" :aria-label="`Título de ${task.title}`" @change="saveTitle(task, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+              <span v-if="task.blocked" class="blocked-badge" title="Bloqueada"><Ban :size="12" /></span>
+              <button class="icon-btn open-btn" title="Abrir tarea" @click="openTask(task.id)"><Maximize2 :size="13" /></button>
+            </div>
+            <div v-for="c in columns" :key="c" class="tcell">
+              <select
+                v-if="c === 'status'"
+                class="cell-status"
+                :style="{ '--c': task.status_color }"
+                :value="task.status_id"
+                @change="save(task, { status_id: Number(($event.target as HTMLSelectElement).value) })"
+              >
+                <option v-for="s in list.statuses" :key="s.id" :value="s.id">{{ s.name }}</option>
+              </select>
+              <AssigneePicker
+                v-else-if="c === 'assignees'"
+                :users="task.assignees"
+                :members="view.ctx.members"
+                compact
+                @change="save(task, { assignees: $event })"
+              />
+              <input
+                v-else-if="c === 'due_date'"
+                type="date"
+                :class="['cell-date', dueState(task)]"
+                :value="task.due_date ?? ''"
+                @change="save(task, { due_date: ($event.target as HTMLInputElement).value || null })"
+              />
+              <input
+                v-else-if="c === 'start_date'"
+                type="date"
+                class="cell-date"
+                :value="task.start_date ?? ''"
+                @change="save(task, { start_date: ($event.target as HTMLInputElement).value || null })"
+              />
+              <select
+                v-else-if="c === 'priority'"
+                class="cell-select"
+                :style="{ color: task.priority ? priorityInfo(task.priority).color : undefined }"
+                :value="task.priority"
+                @change="save(task, { priority: Number(($event.target as HTMLSelectElement).value) as Priority })"
+              >
+                <option v-for="p in PRIORITIES" :key="p.value" :value="p.value">{{ p.value ? '⚑ ' : '' }}{{ p.label }}</option>
+              </select>
+              <input
+                v-else-if="c === 'tags'"
+                class="cell-text"
+                :value="task.tags.join(', ')"
+                placeholder="—"
+                @change="save(task, { tags: parseTags(($event.target as HTMLInputElement).value) })"
+              />
+              <span v-else-if="c === 'time'" class="muted">{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
+              <FieldInput
+                v-else-if="fieldFor(c)"
+                :field="fieldFor(c)!"
+                :value="task.fields[String(fieldFor(c)!.id)]"
+                :members="view.ctx.members"
+                @change="save(task, { fields: { [String(fieldFor(c)!.id)]: $event } })"
+              />
+            </div>
+          </div>
+          <QuickAdd
+            :ref="(el) => (adders[g.key] = el as InstanceType<typeof QuickAdd> | null)"
+            @submit="create(g, $event)"
+          />
+        </div>
+      </div>
+      <p v-if="!view.tasks.length" class="muted small pad">No hay tareas que coincidan con la vista.</p>
+    </div>
+  </div>
+</template>

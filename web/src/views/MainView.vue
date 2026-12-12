@@ -1,27 +1,45 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { List as ListIcon, Plus, Search, SquareKanban } from '@lucide/vue'
+import { CalendarDays, Folder as FolderIcon, List as ListIcon, Pencil, Plus, SquareKanban, Table2, Trash2 } from '@lucide/vue'
 import BoardView from '@/components/views/BoardView.vue'
+import CalendarView from '@/components/views/CalendarView.vue'
 import ListView from '@/components/views/ListView.vue'
+import TableView from '@/components/views/TableView.vue'
+import ViewToolbar from '@/components/views/ViewToolbar.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
-import { ask } from '@/composables/dialog'
+import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
-import { usePrefs, type ViewKind } from '@/stores/prefs'
+import type { SavedView, ViewKind } from '@/lib/types'
+import { usePrefs } from '@/stores/prefs'
+import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
 
 const ws = useWorkspace()
 const prefs = usePrefs()
+const view = useView()
 const route = useRoute()
 const router = useRouter()
 const { openTask, goToList } = useTaskNav()
+
+const KINDS: { kind: ViewKind; label: string; icon: unknown }[] = [
+  { kind: 'list', label: 'Lista', icon: ListIcon },
+  { kind: 'board', label: 'Tablero', icon: SquareKanban },
+  { kind: 'table', label: 'Tabla', icon: Table2 },
+  { kind: 'calendar', label: 'Calendario', icon: CalendarDays },
+]
+const iconFor = (k: ViewKind) => KINDS.find((x) => x.kind === k)?.icon ?? ListIcon
 
 const routeListId = computed(() => {
   const n = Number(route.params.listId)
   return Number.isInteger(n) && n > 0 ? n : null
 })
-const view = computed<ViewKind>(() => (route.params.view as ViewKind | undefined) || prefs.view)
+const routeKind = computed<ViewKind>(() => (route.params.view as ViewKind | undefined) || prefs.view)
+const routeSavedId = computed(() => {
+  const n = Number(route.query.v)
+  return Number.isInteger(n) && n > 0 ? n : null
+})
 
 // Sincroniza la lista abierta con la URL; sin lista en la URL, abre la última usada o la primera.
 watch(
@@ -44,17 +62,42 @@ watch(
       prefs.lastListId = id
       ws.search = ''
       searchText.value = ''
-      await guard(() => ws.loadTasks())
+      await Promise.all([guard(() => ws.loadTasks()), guard(() => ws.loadViews())])
     }
   },
   { immediate: true },
 )
 
-function setView(v: ViewKind) {
-  prefs.view = v
+// Abre la vista que indica la URL (tipo o vista guardada).
+watch(
+  [() => ws.listId, routeKind, routeSavedId, () => ws.views],
+  ([listId, kind, savedId]) => {
+    if (listId === null) return
+    view.open(listId, kind, savedId)
+  },
+  { immediate: true },
+)
+
+function setKind(k: ViewKind) {
+  prefs.view = k
   if (routeListId.value !== null) {
-    void router.replace({ name: 'list', params: { listId: String(routeListId.value), view: v }, query: route.query })
+    void router.replace({ name: 'list', params: { listId: String(routeListId.value), view: k }, query: { task: route.query.task } })
   }
+}
+
+function openSaved(v: SavedView) {
+  void router.replace({ name: 'list', params: { listId: String(v.list_id) }, query: { v: String(v.id), task: route.query.task } })
+}
+
+async function renameView(v: SavedView) {
+  const name = await ask('Renombrar vista', v.name)
+  if (name) await guard(() => view.rename(v.id, name))
+}
+
+async function deleteView(v: SavedView) {
+  if (!(await confirmDelete(`¿Eliminar la vista «${v.name}»?`, 'Las tareas no se borran.'))) return
+  await guard(() => view.remove(v.id))
+  if (routeSavedId.value === v.id) setKind(v.kind)
 }
 
 // Búsqueda con espera para no consultar en cada tecla
@@ -90,41 +133,59 @@ async function addList() {
       <template v-if="ws.current">
         <AvatarBadge :name="ws.current.space.name" :color="ws.current.space.color" />
         <span class="muted">{{ ws.current.space.name }}</span>
+        <template v-if="ws.current.folder">
+          <span class="sep">/</span>
+          <span class="muted crumb-folder"><FolderIcon :size="14" />{{ ws.current.folder.name }}</span>
+        </template>
         <span class="sep">/</span>
         <span class="list-name"><ListIcon :size="16" />{{ ws.current.list.name }}</span>
       </template>
     </div>
     <div class="tabs-row">
       <div class="tabs" role="tablist">
-        <button role="tab" :class="{ active: view === 'list' }" @click="setView('list')">
-          <ListIcon :size="15" />Lista
+        <button
+          v-for="k in KINDS"
+          :key="k.kind"
+          role="tab"
+          :class="{ active: view.savedId === null && view.kind === k.kind }"
+          @click="setKind(k.kind)"
+        >
+          <component :is="k.icon" :size="15" />{{ k.label }}
         </button>
-        <button role="tab" :class="{ active: view === 'board' }" @click="setView('board')">
-          <SquareKanban :size="15" />Tablero
-        </button>
+        <span v-if="ws.views.length" class="tabs-sep" />
+        <div
+          v-for="v in ws.views"
+          :key="v.id"
+          class="saved-tab"
+          :class="{ active: view.savedId === v.id }"
+        >
+          <button role="tab" @click="openSaved(v)"><component :is="iconFor(v.kind)" :size="15" />{{ v.name }}</button>
+          <span class="saved-tab-actions">
+            <button class="icon-btn" title="Renombrar vista" @click="renameView(v)"><Pencil :size="12" /></button>
+            <button class="icon-btn danger" title="Eliminar vista" @click="deleteView(v)"><Trash2 :size="12" /></button>
+          </span>
+        </div>
       </div>
     </div>
-    <div class="toolbar">
-      <label class="search">
-        <Search :size="14" />
-        <input id="search" v-model="searchText" type="search" placeholder="Buscar tareas…" aria-label="Buscar tareas" />
-      </label>
+    <ViewToolbar v-if="ws.current" v-model:search="searchText">
+      <button class="primary" @click="addTask"><Plus :size="14" />Tarea</button>
+    </ViewToolbar>
+    <div v-else class="toolbar">
       <div class="spacer" />
-      <label class="toggle"><input v-model="prefs.showClosed" type="checkbox" /> Mostrar cerradas</label>
-      <button class="primary" @click="addTask">
-        <Plus :size="14" />{{ ws.current ? 'Tarea' : 'Lista' }}
-      </button>
+      <button class="primary" @click="addList"><Plus :size="14" />Lista</button>
     </div>
   </header>
 
-  <section id="content">
+  <section id="content" :class="{ 'content-calendar': view.kind === 'calendar' }">
     <div v-if="ws.loaded && !ws.current" class="empty">
       <h2>Bienvenido a Orbita</h2>
       <p>Crea una lista para empezar a añadir tareas.</p>
       <button class="primary" @click="addList"><Plus :size="14" />Nueva lista</button>
     </div>
     <template v-else-if="ws.current">
-      <BoardView v-if="view === 'board'" :list="ws.current.list" />
+      <BoardView v-if="view.kind === 'board'" :list="ws.current.list" />
+      <TableView v-else-if="view.kind === 'table'" :list="ws.current.list" />
+      <CalendarView v-else-if="view.kind === 'calendar'" :list="ws.current.list" />
       <ListView v-else :list="ws.current.list" />
     </template>
   </section>

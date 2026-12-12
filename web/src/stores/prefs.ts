@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import type { ViewKind } from '@/lib/types'
 
+export type { ViewKind }
 export type Theme = 'light' | 'dark'
-export type ViewKind = 'list' | 'board'
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -20,6 +21,7 @@ export const usePrefs = defineStore('prefs', () => {
   const view = ref<ViewKind>(load<ViewKind>('orbita.view', 'list'))
   const showClosed = ref(load('orbita.showClosed', true))
   const collapsedSpaces = ref<number[]>(load('orbita.collapsedSpaces', []))
+  const collapsedFolders = ref<number[]>(load('orbita.collapsedFolders', []))
   const lastListId = ref<number | null>(load('orbita.lastList', null))
 
   watch(
@@ -35,6 +37,9 @@ export const usePrefs = defineStore('prefs', () => {
   watch(collapsedSpaces, (v) => localStorage.setItem('orbita.collapsedSpaces', JSON.stringify(v)), {
     deep: true,
   })
+  watch(collapsedFolders, (v) => localStorage.setItem('orbita.collapsedFolders', JSON.stringify(v)), {
+    deep: true,
+  })
   watch(lastListId, (v) => localStorage.setItem('orbita.lastList', JSON.stringify(v)))
 
   function toggleTheme() {
@@ -47,6 +52,12 @@ export const usePrefs = defineStore('prefs', () => {
     else collapsedSpaces.value.push(id)
   }
 
+  function toggleFolder(id: number) {
+    const i = collapsedFolders.value.indexOf(id)
+    if (i >= 0) collapsedFolders.value.splice(i, 1)
+    else collapsedFolders.value.push(id)
+  }
+
   function expandSpace(id: number) {
     const i = collapsedSpaces.value.indexOf(id)
     if (i >= 0) collapsedSpaces.value.splice(i, 1)
@@ -57,9 +68,11 @@ export const usePrefs = defineStore('prefs', () => {
     view,
     showClosed,
     collapsedSpaces,
+    collapsedFolders,
     lastListId,
     toggleTheme,
     toggleSpace,
+    toggleFolder,
     expandSpace,
   }
 })

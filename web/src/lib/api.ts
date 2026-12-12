@@ -1,7 +1,18 @@
 import type {
+  Activity,
   AuthStatus,
   Comment,
   CreatedToken,
+  CustomField,
+  FieldKind,
+  FieldOption,
+  Folder,
+  Member,
+  Notification,
+  SavedView,
+  TimeEntry,
+  ViewConfig,
+  ViewKind,
   List,
   NewTask,
   SessionInfo,
@@ -97,8 +108,12 @@ export const api = {
   ) => request<Space>('PATCH', `/spaces/${id}`, patch),
   deleteSpace: (id: number) => request<void>('DELETE', `/spaces/${id}`),
 
-  createList: (body: { space_id: number; name: string }) => request<List>('POST', '/lists', body),
-  updateList: (id: number, patch: { name?: string; position?: number; space_id?: number }) =>
+  createList: (body: { space_id: number; name: string; folder_id?: number | null }) =>
+    request<List>('POST', '/lists', body),
+  updateList: (
+    id: number,
+    patch: { name?: string; position?: number; space_id?: number; folder_id?: number | null },
+  ) =>
     request<Omit<List, 'statuses'>>('PATCH', `/lists/${id}`, patch),
   deleteList: (id: number) => request<void>('DELETE', `/lists/${id}`),
 
@@ -119,4 +134,46 @@ export const api = {
 
   addComment: (taskId: number, body: { body: string }) =>
     request<Comment>('POST', `/tasks/${taskId}/comments`, body),
+
+  // Carpetas
+  createFolder: (body: { space_id: number; name: string }) => request<Folder>('POST', '/folders', body),
+  updateFolder: (id: number, patch: { name?: string; position?: number }) =>
+    request<Folder>('PATCH', `/folders/${id}`, patch),
+  deleteFolder: (id: number) => request<void>('DELETE', `/folders/${id}`),
+
+  // Miembros y campos
+  members: (spaceId: number) => request<Member[]>('GET', `/spaces/${spaceId}/members`),
+  createField: (spaceId: number, body: { name: string; kind: FieldKind; options?: Partial<FieldOption>[] }) =>
+    request<CustomField>('POST', `/spaces/${spaceId}/fields`, body),
+  updateField: (id: number, patch: { name?: string; options?: Partial<FieldOption>[]; position?: number }) =>
+    request<CustomField>('PATCH', `/fields/${id}`, patch),
+  deleteField: (id: number) => request<void>('DELETE', `/fields/${id}`),
+
+  // Dependencias
+  addDependency: (taskId: number, dependsOn: number) =>
+    request<TaskDetail>('POST', `/tasks/${taskId}/dependencies`, { depends_on: dependsOn }),
+  removeDependency: (taskId: number, dependsOn: number) =>
+    request<TaskDetail>('DELETE', `/tasks/${taskId}/dependencies/${dependsOn}`),
+  activity: (taskId: number) => request<Activity[]>('GET', `/tasks/${taskId}/activity`),
+
+  // Tiempo
+  startTimer: (taskId: number) => request<TimeEntry>('POST', `/tasks/${taskId}/timer`),
+  stopTimer: () => request<TimeEntry | null>('POST', '/timer/stop'),
+  runningTimer: () => request<TimeEntry | null>('GET', '/timer'),
+  addTime: (taskId: number, body: { minutes: number; note?: string; started_at?: string }) =>
+    request<TimeEntry>('POST', `/tasks/${taskId}/time`, body),
+  deleteTime: (id: number) => request<void>('DELETE', `/time/${id}`),
+
+  // Bandeja
+  inbox: (unread = false, limit = 100) => request<Notification[]>('GET', `/inbox${toQuery({ unread, limit })}`),
+  inboxCount: () => request<{ unread: number }>('GET', '/inbox/count'),
+  markRead: (ids?: number[]) => request<{ marked: number }>('POST', '/inbox/read', { ids }),
+
+  // Vistas guardadas
+  views: (listId: number) => request<SavedView[]>('GET', `/lists/${listId}/views`),
+  createView: (listId: number, body: { name: string; kind: ViewKind; config: Partial<ViewConfig> }) =>
+    request<SavedView>('POST', `/lists/${listId}/views`, body),
+  updateView: (id: number, patch: { name?: string; kind?: ViewKind; config?: Partial<ViewConfig> }) =>
+    request<SavedView>('PATCH', `/views/${id}`, patch),
+  deleteView: (id: number) => request<void>('DELETE', `/views/${id}`),
 }

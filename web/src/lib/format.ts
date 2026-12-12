@@ -1,4 +1,4 @@
-import type { Priority, Status, Task } from './types'
+import type { Priority, Recurrence, Status, Task } from './types'
 
 export interface PriorityInfo {
   value: Priority
@@ -138,4 +138,36 @@ export function parseTags(text: string): string[] {
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean)
+}
+
+/** 5400 → "1 h 30 min"; 45 → "45 s". */
+export function fmtDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  if (s < 60) return `${s} s`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (!h) return `${m} min`
+  return m ? `${h} h ${m} min` : `${h} h`
+}
+
+/** Cronómetro "1:05:09". */
+export function fmtClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const sec = String(s % 60).padStart(2, '0')
+  return `${h}:${m}:${sec}`
+}
+
+const FREQ_LABEL: Record<Recurrence['freq'], [string, string]> = {
+  daily: ['Cada día', 'días'],
+  weekly: ['Cada semana', 'semanas'],
+  monthly: ['Cada mes', 'meses'],
+  yearly: ['Cada año', 'años'],
+}
+
+export function recurrenceLabel(r: Recurrence | null | undefined): string {
+  if (!r) return 'No se repite'
+  const [one, many] = FREQ_LABEL[r.freq]
+  return r.interval > 1 ? `Cada ${r.interval} ${many}` : one
 }
