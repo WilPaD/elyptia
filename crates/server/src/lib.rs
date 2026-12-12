@@ -1007,7 +1007,7 @@ async fn get_settings(State(st): State<AppState>, auth: Auth) -> ApiResult<Value
 
 async fn update_settings(State(st): State<AppState>, auth: Auth, Json(b): Json<Value>) -> ApiResult<Value> {
     // Solo claves conocidas
-    const KEYS: [&str; 4] = ["ntfy_url", "telegram_token", "telegram_chat_id", "browser_notifications"];
+    const KEYS: [&str; 5] = ["ntfy_url", "telegram_token", "telegram_chat_id", "browser_notifications", "onboarding_done"];
     let Value::Object(map) = b else {
         return Err(Error::Invalid("los ajustes deben ser un objeto".into()).into());
     };

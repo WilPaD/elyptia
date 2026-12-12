@@ -641,6 +641,10 @@ async fn fase3_recordatorios_por_ntfy_y_escritorio() {
     let r = c.send("PATCH", "/api/v1/settings", Some(json!({ "ntfy_url": format!("http://{ntfy_addr}/orbita") }))).await;
     assert_eq!(r.json["ntfy_url"], format!("http://{ntfy_addr}/orbita"));
     assert_eq!(c.send("PATCH", "/api/v1/settings", Some(json!({ "otra": 1 }))).await.status, StatusCode::BAD_REQUEST);
+    // La introducción se marca como vista por usuario
+    assert_eq!(c.get("/api/v1/settings").await.json.get("onboarding_done"), None);
+    let r = c.send("PATCH", "/api/v1/settings", Some(json!({ "onboarding_done": true }))).await;
+    assert_eq!(r.json["onboarding_done"], true);
 
     let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Pagar impuestos" })).await.json["id"].as_i64().unwrap();
     let r = c.post(&format!("/api/v1/tasks/{t}/reminders"), json!({ "remind_at": "2020-01-01T09:00:00Z", "note": "Vence hoy" })).await;

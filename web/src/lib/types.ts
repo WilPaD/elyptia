@@ -437,4 +437,6 @@ export interface UserSettings {
   telegram_token_set?: boolean
   telegram_chat_id?: string
   browser_notifications?: boolean
+  /** Ya vio la introducción. */
+  onboarding_done?: boolean
 }

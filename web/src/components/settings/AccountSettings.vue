@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { openOnboarding } from '@/composables/onboarding'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { useSession } from '@/stores/session'
@@ -74,5 +75,11 @@ async function changePassword() {
       <p v-if="pwError" class="form-error" role="alert">{{ pwError }}</p>
       <div><button class="primary">Cambiar contraseña</button></div>
     </form>
+  </section>
+
+  <section class="card-section">
+    <h2>Introducción</h2>
+    <p class="muted">Un repaso rápido de lo que puedes hacer con Orbita.</p>
+    <div><button class="ghost" @click="openOnboarding">Ver la introducción</button></div>
   </section>
 </template>

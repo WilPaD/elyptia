@@ -4,10 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { Menu } from '@lucide/vue'
 import AppSidebar from '@/components/AppSidebar.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
+import OnboardingPanel from '@/components/OnboardingPanel.vue'
 import TaskModal from '@/components/task/TaskModal.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
 import { dialogState } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
+import { maybeShowOnboarding, onboardingOpen } from '@/composables/onboarding'
 import { openPalette, paletteOpen } from '@/composables/palette'
 import { checkReminderAlerts } from '@/composables/reminderAlerts'
 import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
@@ -36,7 +38,7 @@ watch(() => route.fullPath, () => (sidebarOpen.value = false))
 
 /** No recargar mientras el usuario escribe, arrastra o tiene un diálogo abierto. */
 function isBusy(): boolean {
-  if (dialogState.open || dragging.value || paletteOpen.value) return true
+  if (dialogState.open || dragging.value || paletteOpen.value || onboardingOpen.value) return true
   const a = document.activeElement
   return !!a && a.id !== 'search' && a.matches('input, textarea, select')
 }
@@ -60,6 +62,8 @@ watch(
     await guard(() => ws.loadTree())
     await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread()), guard(() => ws.loadDocs())])
     ws.startSync(isBusy)
+    // La primera vez, la introducción (no en la ventana de captura rápida).
+    if (!route.meta.bare) void maybeShowOnboarding()
   },
   { immediate: true },
 )
@@ -88,6 +92,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   <RouterView v-else />
   <TaskModal v-if="session.authenticated && openTaskId !== null" :task-id="openTaskId" @close="closeTask" />
   <CommandPalette v-if="paletteOpen" />
+  <OnboardingPanel v-if="session.authenticated && onboardingOpen && !route.meta.bare" />
   <AppDialog />
   <div v-if="toastMessage" id="toast" :class="toastKind" role="status">{{ toastMessage }}</div>
 </template>

@@ -2,8 +2,9 @@
 // Paleta de comandos: buscar tareas, saltar a listas y crear tareas con una línea.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CirclePlus, FileText, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck } from '@lucide/vue'
+import { CirclePlus, FileText, GraduationCap, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck } from '@lucide/vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
+import { openOnboarding } from '@/composables/onboarding'
 import { closePalette, paletteInitial } from '@/composables/palette'
 import { useTaskNav } from '@/composables/navigation'
 import { guard, toast } from '@/composables/toast'
@@ -185,6 +186,16 @@ const items = computed<Item[]>(() => {
   const actions: Item[] = [
     { id: 'a-inbox', section: 'Ir a', label: 'Bandeja de entrada', icon: Inbox, run: () => go('inbox') },
     { id: 'a-settings', section: 'Ir a', label: 'Ajustes', icon: Settings, run: () => go('settings') },
+    {
+      id: 'a-intro',
+      section: 'Ir a',
+      label: 'Ver la introducción',
+      icon: GraduationCap,
+      run: () => {
+        closePalette()
+        openOnboarding()
+      },
+    },
     {
       id: 'a-theme',
       section: 'Ir a',
