@@ -2,10 +2,13 @@
 //! Lo comparten el servidor web, la app de escritorio y el servidor MCP.
 
 mod activity;
+mod advanced;
+pub mod automations;
 pub mod auth;
 mod db;
 mod error;
 mod fields;
+pub mod markdown;
 pub mod models;
 pub mod recurrence;
 mod work;

@@ -94,7 +94,7 @@ async fn start_local(app: &AppHandle) -> Result<Url, String> {
             let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
             let db = Db::open(&Db::default_path()).await.map_err(|e| e.to_string())?;
-            let server = orbita_server::AppState::new(db, orbita_server::Options { local_key: Some(key.clone()) })
+            let server = orbita_server::AppState::new(db, orbita_server::Options { local_key: Some(key.clone()), ..Default::default() })
                 .await
                 .map_err(|e| e.to_string())?;
             tauri::async_runtime::spawn(async move {

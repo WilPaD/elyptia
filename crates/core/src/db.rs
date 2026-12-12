@@ -7,6 +7,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::models::*;
+use crate::automations::AutomationEvent;
 use crate::recurrence;
 use crate::{Error, Result};
 
@@ -16,7 +17,8 @@ fn task_select() -> String {
     format!(
         "SELECT t.id, t.list_id, l.name AS list_name, l.space_id AS space_id, t.parent_id, t.status_id,
        s.name AS status_name, s.color AS status_color, s.is_done AS is_done,
-       t.title, t.description, t.priority, t.start_date, t.due_date, t.recurrence, t.tags, t.position,
+       t.title, t.description, t.priority, t.start_date, t.due_date, t.recurrence, t.tags,
+       t.sprint_id, t.points, t.completed_at, t.position,
        (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS subtask_count,
        (SELECT COUNT(*) FROM task_dependencies d
           JOIN tasks bt ON bt.id = d.depends_on JOIN statuses bs ON bs.id = bt.status_id
@@ -148,7 +150,7 @@ impl Db {
         Ok(list)
     }
 
-    async fn task_raw(&self, id: i64) -> Result<Task> {
+    pub(crate) async fn task_raw(&self, id: i64) -> Result<Task> {
         let row: Option<TaskRow> = sqlx::query_as(&format!("{} WHERE t.id = ?", task_select()))
             .bind(id)
             .fetch_optional(&self.pool)
@@ -557,6 +559,9 @@ impl Db {
         if let Some(v) = f.parent_id {
             qb.push(" AND t.parent_id = ").push_bind(v);
         }
+        if let Some(v) = f.sprint_id {
+            qb.push(" AND t.sprint_id = ").push_bind(v);
+        }
         if let Some(v) = f.assignee_id {
             qb.push(" AND EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = t.id AND ta.user_id = ")
                 .push_bind(v)
@@ -615,6 +620,13 @@ impl Db {
         let (blocked_by, blocking) = self.dependencies_raw(id).await?;
         let time_entries = self.time_entries_raw(id).await?;
         let activity = self.task_activity_raw(id).await?;
+        let mentioned_in = sqlx::query_as(
+            "SELECT d.id, d.title FROM doc_mentions m JOIN docs d ON d.id = m.doc_id WHERE m.task_id = ? ORDER BY d.title",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        let reminders = self.task_reminders_raw(id, a.user_id).await?;
         Ok(TaskDetail {
             task,
             subtasks,
@@ -624,6 +636,8 @@ impl Db {
             blocking,
             time_entries,
             activity,
+            mentioned_in,
+            reminders,
         })
     }
 
@@ -687,13 +701,22 @@ impl Db {
             Some(map) => self.resolve_field_values(list.space_id, map).await?,
             None => Vec::new(),
         };
+        if let Some(sid) = new.sprint_id {
+            self.check_sprint(sid, list.space_id).await?;
+        }
+        let points = validate_points(new.points)?;
+        let created_done: bool = sqlx::query_scalar("SELECT is_done FROM statuses WHERE id = ?")
+            .bind(status_id)
+            .fetch_one(&self.pool)
+            .await?;
         let position = self.next_position(status_id).await?;
 
-        let id: i64 = sqlx::query_scalar(
+        let id: i64 = sqlx::query_scalar(&format!(
             "INSERT INTO tasks (list_id, parent_id, status_id, title, description, priority, start_date, due_date,
-                                recurrence, tags, position, created_by, updated_by, created_via, updated_via)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        )
+                                recurrence, tags, position, created_by, updated_by, created_via, updated_via,
+                                sprint_id, points, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN {NOW} END) RETURNING id"
+        ))
         .bind(list_id)
         .bind(new.parent_id)
         .bind(status_id)
@@ -709,6 +732,9 @@ impl Db {
         .bind(a.user_id)
         .bind(&a.via)
         .bind(&a.via)
+        .bind(new.sprint_id)
+        .bind(points)
+        .bind(created_done)
         .fetch_one(&self.pool)
         .await?;
 
@@ -724,7 +750,8 @@ impl Db {
             json!({ "list": task.list_name, "status": task.status_name }),
         )
         .await?;
-        Ok(task)
+        self.run_automations(a, AutomationEvent::TaskCreated, &task, None).await?;
+        self.task_raw(id).await
     }
 
     pub async fn update_task(&self, a: &Actor, id: i64, patch: TaskPatch) -> Result<Task> {
@@ -817,6 +844,20 @@ impl Db {
             Some(map) => self.resolve_field_values(target_list.space_id, map).await?,
             None => Vec::new(),
         };
+        let sprint_id = match patch.sprint_id {
+            Some(Some(sid)) => {
+                self.check_sprint(sid, target_list.space_id).await?;
+                Some(sid)
+            }
+            Some(None) => None,
+            // Otro espacio: el sprint no viaja con la tarea.
+            None if target_list.space_id != cur.space_id => None,
+            None => cur.sprint_id,
+        };
+        let points = match patch.points {
+            Some(p) => validate_points(p)?,
+            None => cur.points,
+        };
 
         // Recurrencia: al completarla, vuelve a abrirse con las fechas desplazadas.
         let statuses = self.statuses_raw(list_id).await?;
@@ -851,6 +892,8 @@ impl Db {
         sqlx::query(&format!(
             "UPDATE tasks SET title = ?, description = ?, status_id = ?, priority = ?, start_date = ?, due_date = ?,
                  recurrence = ?, tags = ?, position = ?, list_id = ?, parent_id = ?, updated_by = ?, updated_via = ?,
+                 sprint_id = ?, points = ?,
+                 completed_at = CASE WHEN ? THEN COALESCE(completed_at, {NOW}) END,
                  updated_at = {NOW}
              WHERE id = ?"
         ))
@@ -867,6 +910,9 @@ impl Db {
         .bind(parent_id)
         .bind(a.user_id)
         .bind(&a.via)
+        .bind(sprint_id)
+        .bind(points)
+        .bind(now_done && recurred.is_none())
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -903,8 +949,23 @@ impl Db {
         let changed_fields = self.write_field_values(id, &fields).await?;
 
         let task = self.task_raw(id).await?;
+        let recurred_flag = recurred.is_some();
         self.log_task_changes(a, &cur, &task, &changed_fields, recurred).await?;
-        Ok(task)
+
+        // Automatizaciones según lo que cambió.
+        if recurred_flag || (task.is_done && !cur.is_done) {
+            self.run_automations(a, AutomationEvent::TaskCompleted, &task, Some(&cur)).await?;
+        }
+        if task.status_id != cur.status_id {
+            self.run_automations(a, AutomationEvent::StatusChanged, &task, Some(&cur)).await?;
+        }
+        if task.priority != cur.priority {
+            self.run_automations(a, AutomationEvent::PriorityChanged, &task, Some(&cur)).await?;
+        }
+        if task.assignees.iter().any(|u| !cur.assignees.iter().any(|c| c.id == u.id)) {
+            self.run_automations(a, AutomationEvent::AssigneeAdded, &task, Some(&cur)).await?;
+        }
+        self.task_raw(id).await
     }
 
     /// Registra en la actividad lo que cambió (nada si solo cambió la posición).
@@ -930,6 +991,22 @@ impl Db {
         add("tags", json!(before.tags), json!(after.tags));
         add("recurrence", json!(before.recurrence), json!(after.recurrence));
         add("list", json!(before.list_name), json!(after.list_name));
+        add("points", json!(before.points), json!(after.points));
+        if before.sprint_id != after.sprint_id {
+            let name = |id: Option<i64>| async move {
+                match id {
+                    Some(id) => sqlx::query_scalar::<_, String>("SELECT name FROM sprints WHERE id = ?")
+                        .bind(id)
+                        .fetch_optional(&self.pool)
+                        .await
+                        .ok()
+                        .flatten(),
+                    None => None,
+                }
+            };
+            let (from, to) = (name(before.sprint_id).await, name(after.sprint_id).await);
+            add("sprint", json!(from), json!(to));
+        }
         let names = |t: &Task| json!(t.assignees.iter().map(|u| u.name.clone()).collect::<Vec<_>>());
         add("assignees", names(before), names(after));
         if before.description != after.description {
@@ -1035,6 +1112,7 @@ impl Db {
         let excerpt: String = body.chars().take(200).collect();
         self.log_activity(a, task.space_id, Some(task_id), &task.title, "comment_added", json!({ "body": excerpt }))
             .await?;
+        self.run_automations(a, AutomationEvent::CommentAdded, &task, None).await?;
         Ok(comment)
     }
 
@@ -1139,6 +1217,15 @@ fn validate_date(d: Option<String>) -> Result<Option<String>> {
         Some(s) => chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d")
             .map(|_| Some(s.clone()))
             .map_err(|_| Error::Invalid(format!("fecha inválida '{s}', usa AAAA-MM-DD"))),
+    }
+}
+
+fn validate_points(p: Option<f64>) -> Result<Option<f64>> {
+    match p {
+        Some(v) if !v.is_finite() || v < 0.0 || v > 10_000.0 => {
+            Err(Error::Invalid("los puntos deben estar entre 0 y 10000".into()))
+        }
+        other => Ok(other),
     }
 }
 

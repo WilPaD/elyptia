@@ -7,7 +7,10 @@
 //! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
 //!   token queda firmado con su nombre ("vía Claude Code").
 
+mod notify;
+
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
@@ -34,11 +37,17 @@ struct Web;
 
 // ---------- Estado ----------
 
+/// Se llama con cada recordatorio que vence (la app de escritorio muestra una notificación).
+pub type ReminderHook = Arc<dyn Fn(&Reminder) + Send + Sync>;
+
 #[derive(Default)]
 pub struct Options {
     /// Modo "en este equipo" (app de escritorio): una clave aleatoria permite entrar sin contraseña
     /// mediante `/api/v1/auth/local?key=…`.
     pub local_key: Option<String>,
+    pub on_reminder: Option<ReminderHook>,
+    /// Dirección pública (p. ej. `https://orbita.example.org`) para los enlaces de las notificaciones.
+    pub public_url: Option<String>,
 }
 
 #[derive(Clone)]
@@ -50,6 +59,8 @@ pub struct AppState {
 struct Inner {
     setup_code: Mutex<Option<String>>,
     local_key: Option<String>,
+    on_reminder: Option<ReminderHook>,
+    public_url: Option<String>,
 }
 
 impl AppState {
@@ -60,6 +71,8 @@ impl AppState {
             inner: Arc::new(Inner {
                 setup_code: Mutex::new(setup_code),
                 local_key: opts.local_key,
+                on_reminder: opts.on_reminder,
+                public_url: opts.public_url.map(|u| u.trim_end_matches('/').to_string()),
             }),
         })
     }
@@ -82,9 +95,40 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Sirve la API y la interfaz en el listener dado.
+/// Sirve la API y la interfaz en el listener dado (y arranca el planificador de recordatorios).
 pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> std::io::Result<()> {
+    spawn_scheduler(state.clone());
     axum::serve(listener, router(state)).await
+}
+
+/// Cada 20 s dispara los recordatorios vencidos: bandeja, ntfy/Telegram y escritorio.
+pub fn spawn_scheduler(state: AppState) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(20));
+        loop {
+            tick.tick().await;
+            if let Err(e) = deliver_reminders(&state).await {
+                tracing::warn!("recordatorios: {e}");
+            }
+        }
+    });
+}
+
+/// Envía los recordatorios vencidos. Público para poder probarlo.
+pub async fn deliver_reminders(state: &AppState) -> Result<usize> {
+    let due = state.db.fire_due_reminders().await?;
+    for r in &due {
+        if let Some(hook) = &state.inner.on_reminder {
+            hook(r);
+        }
+        let settings = state.db.user_settings(r.user_id).await?;
+        let link = state.inner.public_url.as_ref().map(|u| format!("{u}/?task={}", r.task_id));
+        let body = if r.note.is_empty() { "Recordatorio de Orbita".to_string() } else { r.note.clone() };
+        for e in notify::send(settings, r.task_title.clone(), body, link).await {
+            tracing::warn!("recordatorio {}: {e}", r.id);
+        }
+    }
+    Ok(due.len())
 }
 
 fn api_v1() -> Router<AppState> {
@@ -137,6 +181,26 @@ fn api_v1() -> Router<AppState> {
         .route("/inbox", get(inbox))
         .route("/inbox/count", get(inbox_count))
         .route("/inbox/read", post(inbox_read))
+        // Fase 3
+        .route("/docs", get(list_docs).post(create_doc))
+        .route("/docs/{id}", get(get_doc).patch(update_doc).delete(delete_doc))
+        .route("/spaces/{id}/sprints", get(list_sprints).post(create_sprint))
+        .route("/sprints/{id}", patch(update_sprint).delete(delete_sprint))
+        .route("/sprints/{id}/report", get(sprint_report))
+        .route("/spaces/{id}/automations", get(list_automations).post(create_automation))
+        .route("/automations/{id}", patch(update_automation).delete(delete_automation))
+        .route("/tasks/{id}/reminders", post(add_reminder))
+        .route("/reminders/{id}", delete(delete_reminder))
+        .route("/settings", get(get_settings).patch(update_settings))
+        .route("/settings/test-notification", post(test_notification))
+        .route("/spaces/{id}/templates", get(list_templates))
+        .route("/tasks/{id}/template", post(save_task_template))
+        .route("/lists/{id}/template", post(save_list_template))
+        .route("/templates/{id}", delete(delete_template))
+        .route("/templates/{id}/apply", post(apply_template))
+        .route("/spaces/{id}/dashboards", get(list_dashboards).post(create_dashboard))
+        .route("/dashboards/{id}", patch(update_dashboard).delete(delete_dashboard))
+        .route("/spaces/{id}/stats", get(space_stats))
         .fallback(api_not_found)
 }
 
@@ -833,6 +897,195 @@ struct ReadBody {
 async fn inbox_read(State(st): State<AppState>, auth: Auth, Json(b): Json<ReadBody>) -> ApiResult<Value> {
     let n = st.db.mark_read(&auth.actor, b.ids.as_deref()).await?;
     Ok(Json(json!({ "marked": n })))
+}
+
+// ---------- Handlers: fase 3 ----------
+
+#[derive(Deserialize)]
+struct DocsQuery {
+    space_id: Option<i64>,
+    q: Option<String>,
+}
+
+async fn list_docs(State(st): State<AppState>, auth: Auth, Query(q): Query<DocsQuery>) -> ApiResult<Vec<DocSummary>> {
+    Ok(Json(st.db.list_docs(&auth.actor, q.space_id, q.q.as_deref()).await?))
+}
+
+async fn create_doc(State(st): State<AppState>, auth: Auth, Json(b): Json<NewDoc>) -> ApiResult<Doc> {
+    Ok(Json(st.db.create_doc(&auth.actor, b).await?))
+}
+
+async fn get_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Doc> {
+    Ok(Json(st.db.get_doc(&auth.actor, id).await?))
+}
+
+async fn update_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<DocPatch>) -> ApiResult<Doc> {
+    Ok(Json(st.db.update_doc(&auth.actor, id, b).await?))
+}
+
+async fn delete_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_doc(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_sprints(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Sprint>> {
+    Ok(Json(st.db.list_sprints(&auth.actor, id).await?))
+}
+
+async fn create_sprint(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NewSprint>) -> ApiResult<Sprint> {
+    Ok(Json(st.db.create_sprint(&auth.actor, id, b).await?))
+}
+
+async fn update_sprint(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<SprintPatch>) -> ApiResult<Sprint> {
+    Ok(Json(st.db.update_sprint(&auth.actor, id, b).await?))
+}
+
+async fn delete_sprint(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_sprint(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn sprint_report(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<SprintReport> {
+    Ok(Json(st.db.sprint_report(&auth.actor, id).await?))
+}
+
+async fn list_automations(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Automation>> {
+    Ok(Json(st.db.list_automations(&auth.actor, id).await?))
+}
+
+async fn create_automation(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<NewAutomation>,
+) -> ApiResult<Automation> {
+    Ok(Json(st.db.create_automation(&auth.actor, id, b).await?))
+}
+
+async fn update_automation(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<AutomationPatch>,
+) -> ApiResult<Automation> {
+    Ok(Json(st.db.update_automation(&auth.actor, id, b).await?))
+}
+
+async fn delete_automation(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_automation(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_reminder(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NewReminder>) -> ApiResult<Reminder> {
+    Ok(Json(st.db.add_reminder(&auth.actor, id, b).await?))
+}
+
+async fn delete_reminder(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_reminder(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Los secretos (token de Telegram) no se devuelven completos.
+fn masked_settings(mut v: Value) -> Value {
+    if let Some(t) = v.get("telegram_token").and_then(Value::as_str).map(str::to_string) {
+        let shown: String = t.chars().take(6).collect();
+        v["telegram_token"] = json!(format!("{shown}…"));
+        v["telegram_token_set"] = json!(true);
+    }
+    v
+}
+
+async fn get_settings(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
+    Ok(Json(masked_settings(st.db.user_settings(auth.user.id).await?)))
+}
+
+async fn update_settings(State(st): State<AppState>, auth: Auth, Json(b): Json<Value>) -> ApiResult<Value> {
+    // Solo claves conocidas
+    const KEYS: [&str; 4] = ["ntfy_url", "telegram_token", "telegram_chat_id", "browser_notifications"];
+    let Value::Object(map) = b else {
+        return Err(Error::Invalid("los ajustes deben ser un objeto".into()).into());
+    };
+    if let Some(k) = map.keys().find(|k| !KEYS.contains(&k.as_str())) {
+        return Err(Error::Invalid(format!("ajuste desconocido '{k}'")).into());
+    }
+    Ok(Json(masked_settings(st.db.update_user_settings(auth.user.id, Value::Object(map)).await?)))
+}
+
+async fn test_notification(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
+    let settings = st.db.user_settings(auth.user.id).await?;
+    let errors = notify::send(settings, "Prueba de Orbita".into(), "Si lees esto, los recordatorios llegarán aquí.".into(), None).await;
+    Ok(Json(json!({ "ok": errors.is_empty(), "errors": errors })))
+}
+
+async fn list_templates(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Template>> {
+    Ok(Json(st.db.list_templates(&auth.actor, id).await?))
+}
+
+#[derive(Deserialize)]
+struct NameBody {
+    name: String,
+}
+
+async fn save_task_template(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NameBody>) -> ApiResult<Template> {
+    Ok(Json(st.db.save_task_template(&auth.actor, id, &b.name).await?))
+}
+
+async fn save_list_template(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NameBody>) -> ApiResult<Template> {
+    Ok(Json(st.db.save_list_template(&auth.actor, id, &b.name).await?))
+}
+
+async fn delete_template(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_template(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ApplyBody {
+    list_id: Option<i64>,
+    space_id: Option<i64>,
+    folder_id: Option<i64>,
+    name: Option<String>,
+}
+
+async fn apply_template(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<ApplyBody>) -> ApiResult<Value> {
+    Ok(Json(
+        st.db
+            .apply_template(&auth.actor, id, b.list_id, b.space_id, b.folder_id, b.name.as_deref())
+            .await?,
+    ))
+}
+
+async fn list_dashboards(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Dashboard>> {
+    Ok(Json(st.db.list_dashboards(&auth.actor, id).await?))
+}
+
+#[derive(Deserialize)]
+struct NewDashboardBody {
+    name: String,
+    #[serde(default)]
+    widgets: Value,
+}
+
+async fn create_dashboard(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NewDashboardBody>) -> ApiResult<Dashboard> {
+    Ok(Json(st.db.create_dashboard(&auth.actor, id, &b.name, b.widgets).await?))
+}
+
+async fn update_dashboard(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<DashboardPatch>) -> ApiResult<Dashboard> {
+    Ok(Json(st.db.update_dashboard(&auth.actor, id, b).await?))
+}
+
+async fn delete_dashboard(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_dashboard(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct StatsQuery {
+    list_id: Option<i64>,
+}
+
+async fn space_stats(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Query(q): Query<StatsQuery>) -> ApiResult<SpaceStats> {
+    Ok(Json(st.db.space_stats(&auth.actor, id, q.list_id).await?))
 }
 
 #[cfg(test)]

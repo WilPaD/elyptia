@@ -19,6 +19,9 @@ struct Args {
     host: String,
     #[arg(long, env = "ORBITA_PORT", default_value_t = 3000)]
     port: u16,
+    /// Dirección pública (p. ej. https://orbita.example.org), para los enlaces de las notificaciones.
+    #[arg(long, env = "ORBITA_PUBLIC_URL")]
+    public_url: Option<String>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -92,7 +95,7 @@ async fn main() -> anyhow::Result<()> {
 
     match args.cmd.unwrap_or(Cmd::Serve) {
         Cmd::Serve => {
-            let state = AppState::new(db, Options::default()).await?;
+            let state = AppState::new(db, Options { public_url: args.public_url.clone(), ..Default::default() }).await?;
             let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port)).await?;
             tracing::info!("Base de datos: {}", path.display());
             tracing::info!("Orbita en http://{}", listener.local_addr()?);

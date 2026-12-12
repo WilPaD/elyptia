@@ -287,6 +287,9 @@ pub(crate) struct TaskRow {
     pub due_date: Option<String>,
     pub recurrence: Option<String>,
     pub tags: String,
+    pub sprint_id: Option<i64>,
+    pub points: Option<f64>,
+    pub completed_at: Option<String>,
     pub position: f64,
     pub subtask_count: i64,
     pub blocked_by_open: i64,
@@ -317,6 +320,11 @@ pub struct Task {
     pub due_date: Option<String>,
     pub recurrence: Option<Recurrence>,
     pub tags: Vec<String>,
+    pub sprint_id: Option<i64>,
+    /// Puntos de esfuerzo (sprints).
+    pub points: Option<f64>,
+    /// Cuándo se completó (o `None` si está abierta).
+    pub completed_at: Option<String>,
     pub assignees: Vec<UserRef>,
     /// Valores de campos personalizados por id de campo (como texto: `{"3": "opt_a1"}`).
     pub fields: BTreeMap<String, Value>,
@@ -355,6 +363,9 @@ impl From<TaskRow> for Task {
             due_date: r.due_date,
             recurrence: r.recurrence.and_then(|s| serde_json::from_str(&s).ok()),
             tags: serde_json::from_str(&r.tags).unwrap_or_default(),
+            sprint_id: r.sprint_id,
+            points: r.points,
+            completed_at: r.completed_at,
             assignees: Vec::new(),
             fields: BTreeMap::new(),
             position: r.position,
@@ -409,6 +420,10 @@ pub struct TaskDetail {
     pub blocking: Vec<TaskRef>,
     pub time_entries: Vec<TimeEntry>,
     pub activity: Vec<Activity>,
+    /// Docs que mencionan esta tarea.
+    pub mentioned_in: Vec<DocRef>,
+    /// Recordatorios pendientes del usuario que consulta.
+    pub reminders: Vec<Reminder>,
 }
 
 // ---------- Tiempo ----------
@@ -495,6 +510,245 @@ pub struct ViewPatch {
     pub position: Option<f64>,
 }
 
+// ---------- Docs ----------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct DocRef {
+    pub id: i64,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DocSummary {
+    pub id: i64,
+    pub space_id: i64,
+    pub title: String,
+    pub position: f64,
+    pub updated_at: String,
+    pub updated_by_name: Option<String>,
+    pub updated_via: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Doc {
+    #[serde(flatten)]
+    pub summary: DocSummary,
+    /// Documento del editor (JSON de ProseMirror/TipTap).
+    pub content: Value,
+    /// El mismo contenido en Markdown (para agentes y exportar).
+    pub markdown: String,
+    pub created_at: String,
+    pub created_by_name: Option<String>,
+    pub created_via: Option<String>,
+    /// Tareas mencionadas.
+    pub mentions: Vec<TaskRef>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewDoc {
+    pub space_id: i64,
+    pub title: String,
+    /// JSON del editor, o bien
+    pub content: Option<Value>,
+    /// Markdown (se convierte).
+    pub markdown: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DocPatch {
+    pub title: Option<String>,
+    pub content: Option<Value>,
+    /// Reemplaza el contenido por este Markdown.
+    pub markdown: Option<String>,
+    /// Añade este Markdown al final.
+    pub append_markdown: Option<String>,
+    pub position: Option<f64>,
+}
+
+// ---------- Sprints ----------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Sprint {
+    pub id: i64,
+    pub space_id: i64,
+    pub name: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub goal: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewSprint {
+    pub name: String,
+    pub start_date: String,
+    pub end_date: String,
+    #[serde(default)]
+    pub goal: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SprintPatch {
+    pub name: Option<String>,
+    pub start_date: Option<String>,
+    pub end_date: Option<String>,
+    pub goal: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BurnPoint {
+    pub date: String,
+    /// Puntos (o tareas, si no hay puntos) pendientes al final del día; `None` en días futuros.
+    pub remaining: Option<f64>,
+    /// Línea ideal.
+    pub ideal: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SprintReport {
+    #[serde(flatten)]
+    pub sprint: Sprint,
+    /// "points" si las tareas tienen puntos; si no, "tasks".
+    pub unit: String,
+    pub total: f64,
+    pub done: f64,
+    pub total_tasks: i64,
+    pub done_tasks: i64,
+    pub burndown: Vec<BurnPoint>,
+}
+
+// ---------- Automatizaciones ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Automation {
+    pub id: i64,
+    pub space_id: i64,
+    pub list_id: Option<i64>,
+    pub name: String,
+    pub enabled: bool,
+    /// `{"event": "status_changed", "to": "Hecho"}`
+    pub trigger: Value,
+    /// `[{"field": "priority", "op": "is", "value": "urgent"}]`
+    pub conditions: Value,
+    /// `[{"type": "add_comment", "body": "…"}]`
+    pub actions: Value,
+    pub run_count: i64,
+    pub last_run_at: Option<String>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewAutomation {
+    pub name: String,
+    pub list_id: Option<i64>,
+    pub trigger: Value,
+    #[serde(default)]
+    pub conditions: Value,
+    pub actions: Value,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AutomationPatch {
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub list_id: Option<Option<i64>>,
+    pub enabled: Option<bool>,
+    pub trigger: Option<Value>,
+    pub conditions: Option<Value>,
+    pub actions: Option<Value>,
+}
+
+// ---------- Recordatorios ----------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Reminder {
+    pub id: i64,
+    pub task_id: i64,
+    pub task_title: String,
+    pub user_id: i64,
+    pub remind_at: String,
+    pub note: String,
+    pub sent_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewReminder {
+    /// ISO 8601 (con zona horaria).
+    pub remind_at: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+// ---------- Plantillas ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Template {
+    pub id: i64,
+    pub space_id: i64,
+    /// "task" o "list"
+    pub kind: String,
+    pub name: String,
+    pub data: Value,
+    pub created_at: String,
+}
+
+// ---------- Paneles ----------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Dashboard {
+    pub id: i64,
+    pub space_id: i64,
+    pub name: String,
+    /// `[{"type": "by_status", "title": "…", "list_id": 3}]` (los interpreta la interfaz)
+    pub widgets: Value,
+    pub position: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DashboardPatch {
+    pub name: Option<String>,
+    pub widgets: Option<Value>,
+    pub position: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct CountBy {
+    pub key: String,
+    pub label: String,
+    pub color: Option<String>,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatsTotals {
+    pub open: i64,
+    pub done: i64,
+    pub overdue: i64,
+    pub due_this_week: i64,
+    pub points_open: f64,
+    pub points_done: f64,
+    pub time_seconds: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SpaceStats {
+    pub totals: StatsTotals,
+    pub by_status: Vec<CountBy>,
+    pub by_priority: Vec<CountBy>,
+    pub by_assignee: Vec<CountBy>,
+    pub by_list: Vec<CountBy>,
+    /// Tareas completadas por semana (las últimas 8; clave = lunes AAAA-MM-DD).
+    pub completed_per_week: Vec<CountBy>,
+    /// Tiempo registrado por tarea (las 10 con más tiempo; `count` en segundos).
+    pub time_by_task: Vec<CountBy>,
+    pub overdue: Vec<TaskRef>,
+}
+
 // ---------- Entradas ----------
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -506,6 +760,7 @@ pub struct TaskFilter {
     pub parent_id: Option<i64>,
     /// Solo tareas asignadas a este usuario.
     pub assignee_id: Option<i64>,
+    pub sprint_id: Option<i64>,
     /// Vencen en este rango (AAAA-MM-DD, incluido).
     pub due_from: Option<String>,
     pub due_to: Option<String>,
@@ -592,6 +847,8 @@ pub struct NewTask {
     pub due_date: Option<String>,
     pub recurrence: Option<Recurrence>,
     pub tags: Option<Vec<String>>,
+    pub sprint_id: Option<i64>,
+    pub points: Option<f64>,
     /// Ids de usuario (miembros del espacio).
     pub assignees: Option<Vec<i64>>,
     /// Valores de campos personalizados por id de campo.
@@ -613,6 +870,12 @@ pub struct TaskPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub recurrence: Option<Option<Recurrence>>,
     pub tags: Option<Vec<String>>,
+    /// `null` la saca del sprint.
+    #[serde(default, deserialize_with = "double_option")]
+    pub sprint_id: Option<Option<i64>>,
+    /// `null` borra los puntos.
+    #[serde(default, deserialize_with = "double_option")]
+    pub points: Option<Option<f64>>,
     /// Reemplaza los responsables.
     pub assignees: Option<Vec<i64>>,
     /// Cambia solo los campos indicados; `null` borra el valor.

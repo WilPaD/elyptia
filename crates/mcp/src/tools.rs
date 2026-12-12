@@ -27,7 +27,9 @@ pub fn definitions() -> Vec<Value> {
             "recurrence": { "type": ["string", "object", "null"], "description": RECURRENCE_DESC },
             "tags": { "type": "array", "items": { "type": "string" } },
             "assignees": { "type": "array", "items": { "type": ["string", "integer"] }, "description": ASSIGNEES_DESC },
-            "fields": { "type": "object", "description": FIELDS_DESC }
+            "fields": { "type": "object", "description": FIELDS_DESC },
+            "sprint": { "type": ["string", "integer", "null"], "description": "Sprint por nombre, id o \"current\" (el en curso); null lo quita" },
+            "points": { "type": ["number", "null"], "description": "Puntos de esfuerzo" }
         });
         if let (Some(b), Some(e)) = (base.as_object_mut(), extra.as_object()) {
             for (k, v) in e {
@@ -168,6 +170,111 @@ pub fn definitions() -> Vec<Value> {
                 "started_at": { "type": "string", "description": "Inicio ISO 8601; por defecto, ahora menos la duración" }
             }),
             &["task_id", "minutes"],
+        ),
+        tool(
+            "list_docs",
+            "Lista los docs (páginas de texto) de un espacio, o busca por texto.",
+            json!({ "space_id": { "type": "integer" }, "query": { "type": "string" } }),
+            &[],
+        ),
+        tool(
+            "get_doc",
+            "Devuelve un doc en Markdown. Las menciones a tareas aparecen como [@Título](orbita://task/ID).",
+            json!({ "id": { "type": "integer" } }),
+            &["id"],
+        ),
+        tool(
+            "create_doc",
+            "Crea un doc en un espacio a partir de Markdown (títulos, listas, tareas - [ ], código, citas, enlaces). Para mencionar una tarea: [@Título](orbita://task/ID).",
+            json!({ "space_id": { "type": "integer" }, "title": { "type": "string" }, "markdown": { "type": "string" } }),
+            &["space_id", "title"],
+        ),
+        tool(
+            "update_doc",
+            "Modifica un doc: 'append' añade Markdown al final (por defecto), 'replace' sustituye todo el contenido.",
+            json!({
+                "id": { "type": "integer" },
+                "title": { "type": "string" },
+                "markdown": { "type": "string" },
+                "mode": { "type": "string", "enum": ["append", "replace"], "default": "append" }
+            }),
+            &["id"],
+        ),
+        tool(
+            "list_sprints",
+            "Sprints de un espacio (el en curso marcado con current).",
+            json!({ "space_id": { "type": "integer" } }),
+            &["space_id"],
+        ),
+        tool(
+            "create_sprint",
+            "Crea un sprint en un espacio. Asigna tareas con update_task (sprint, points).",
+            json!({
+                "space_id": { "type": "integer" },
+                "name": { "type": "string" },
+                "start_date": { "type": "string", "description": "AAAA-MM-DD" },
+                "end_date": { "type": "string", "description": "AAAA-MM-DD" },
+                "goal": { "type": "string" }
+            }),
+            &["space_id", "name", "start_date", "end_date"],
+        ),
+        tool(
+            "sprint_report",
+            "Progreso de un sprint: total, hecho y burndown día a día (puntos, o tareas si no hay puntos).",
+            json!({ "id": { "type": "integer" } }),
+            &["id"],
+        ),
+        tool(
+            "set_reminder",
+            "Programa un recordatorio para el usuario sobre una tarea (llega a su bandeja y, si los tiene configurados, a ntfy/Telegram/escritorio).",
+            json!({
+                "task_id": { "type": "integer" },
+                "remind_at": { "type": "string", "description": "ISO 8601 con zona horaria, p. ej. 2026-12-20T09:00:00+01:00" },
+                "note": { "type": "string" }
+            }),
+            &["task_id", "remind_at"],
+        ),
+        tool(
+            "list_templates",
+            "Plantillas de tareas y de listas de un espacio.",
+            json!({ "space_id": { "type": "integer" } }),
+            &["space_id"],
+        ),
+        tool(
+            "apply_template",
+            "Usa una plantilla: de tarea (indica list_id) o de lista (crea una lista nueva 'name' en space_id).",
+            json!({
+                "id": { "type": "integer" },
+                "list_id": { "type": "integer" },
+                "space_id": { "type": "integer" },
+                "name": { "type": "string", "description": "Título de la tarea o nombre de la lista nueva" }
+            }),
+            &["id"],
+        ),
+        tool(
+            "list_automations",
+            "Automatizaciones de un espacio (disparador, condiciones, acciones y si fallaron).",
+            json!({ "space_id": { "type": "integer" } }),
+            &["space_id"],
+        ),
+        tool(
+            "create_automation",
+            "Crea una automatización. trigger: {event: task_created|status_changed|task_completed|priority_changed|assignee_added|comment_added, to?}. conditions: [{field: priority|status|tag|assignee|due|cf:<campo>, op: is|is_not|empty|not_empty, value}]. actions: [{type: set_status|set_priority|add_assignee|add_tag|set_due_in_days|move_to_list|add_comment|create_subtask|set_field, …}].",
+            json!({
+                "space_id": { "type": "integer" },
+                "name": { "type": "string" },
+                "list_id": { "type": "integer", "description": "Solo en esta lista (opcional)" },
+                "trigger": { "type": "object" },
+                "conditions": { "type": "array" },
+                "actions": { "type": "array" }
+            }),
+            &["space_id", "name", "trigger", "actions"],
+        ),
+        tool(
+            "get_stats",
+            "Resumen de un espacio (o lista): abiertas, hechas, vencidas, por estado, prioridad y responsable, completadas por semana y tiempo.",
+            json!({ "space_id": { "type": "integer" }, "list_id": { "type": "integer" } }),
+            &["space_id"],
         ),
         tool(
             "get_inbox",
@@ -311,6 +418,42 @@ fn parse_recurrence(v: &Value) -> Result<Option<Recurrence>, String> {
     }
 }
 
+fn opt_f64(a: &Map<String, Value>, k: &str) -> Result<Option<f64>, String> {
+    match a.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n.as_f64().map(Some).ok_or_else(|| format!("'{k}' debe ser un número")),
+        Some(Value::String(s)) => s.trim().replace(',', ".").parse().map(Some).map_err(|_| format!("'{k}' debe ser un número")),
+        Some(_) => Err(format!("'{k}' debe ser un número")),
+    }
+}
+
+/// Sprint por id, nombre o "current" (el en curso del espacio de la lista).
+async fn resolve_sprint(db: &Db, who: &Actor, list_id: Option<i64>, v: &Value) -> Result<i64, String> {
+    if let Some(id) = v.as_i64() {
+        return Ok(id);
+    }
+    let name = v.as_str().map(str::trim).ok_or("sprint no válido")?;
+    let list_id = list_id.ok_or("indica list_id para elegir el sprint por nombre")?;
+    let space_id = db.get_list(who, list_id).await.map_err(err)?.space_id;
+    if name.eq_ignore_ascii_case("current") || name.eq_ignore_ascii_case("actual") {
+        return db
+            .current_sprint(who, space_id)
+            .await
+            .map_err(err)?
+            .map(|s| s.id)
+            .ok_or_else(|| "no hay ningún sprint en curso en este espacio".to_string());
+    }
+    let sprints = db.list_sprints(who, space_id).await.map_err(err)?;
+    sprints
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name))
+        .map(|s| s.id)
+        .ok_or_else(|| {
+            let names: Vec<&str> = sprints.iter().map(|s| s.name.as_str()).collect();
+            format!("no existe el sprint '{name}'. Disponibles: {}", names.join(", "))
+        })
+}
+
 fn opt_fields(a: &Map<String, Value>) -> Result<Option<BTreeMap<String, Value>>, String> {
     match a.get("fields") {
         None | Some(Value::Null) => Ok(None),
@@ -429,6 +572,12 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                     if t.recurrence.is_some() {
                         o.insert("recurrence".into(), json!(t.recurrence));
                     }
+                    if let Some(p) = t.points {
+                        o.insert("points".into(), json!(p));
+                    }
+                    if let Some(s) = t.sprint_id {
+                        o.insert("sprint_id".into(), json!(s));
+                    }
                     if !t.fields.is_empty() {
                         o.insert("fields".into(), readable_fields(&t.fields, &index));
                     }
@@ -488,6 +637,11 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                     tags: opt_tags(a)?,
                     assignees: opt_assignees(db, who, a).await?,
                     fields: opt_fields(a)?,
+                    sprint_id: match a.get("sprint") {
+                        Some(v) if !v.is_null() => Some(resolve_sprint(db, who, list_id, v).await?),
+                        _ => None,
+                    },
+                    points: opt_f64(a, "points")?,
                 })
                 .await
                 .map_err(err)?;
@@ -522,6 +676,22 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                 tags: opt_tags(a)?,
                 assignees: opt_assignees(db, who, a).await?,
                 fields: opt_fields(a)?,
+                sprint_id: match a.get("sprint") {
+                    None => None,
+                    Some(Value::Null) => Some(None),
+                    Some(v) => {
+                        let target = match list_id {
+                            Some(l) => Some(l),
+                            None => Some(db.get_task(who, id).await.map_err(err)?.list_id),
+                        };
+                        Some(Some(resolve_sprint(db, who, target, v).await?))
+                    }
+                },
+                points: match a.get("points") {
+                    None => None,
+                    Some(Value::Null) => Some(None),
+                    Some(_) => Some(opt_f64(a, "points")?),
+                },
                 position: None,
                 list_id,
                 parent_id: nullable_i64(a, "parent_id")?,
@@ -582,6 +752,112 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
             )
             .await,
         ),
+
+        "list_docs" => to_value(db.list_docs(who, opt_i64(a, "space_id")?, opt_str(a, "query")?.as_deref()).await),
+
+        "get_doc" => {
+            let d = db.get_doc(who, req_i64(a, "id")?).await.map_err(err)?;
+            Ok(json!({
+                "id": d.summary.id,
+                "space_id": d.summary.space_id,
+                "title": d.summary.title,
+                "markdown": d.markdown,
+                "mentions": d.mentions,
+                "updated_at": d.summary.updated_at,
+                "updated_by": d.summary.updated_by_name,
+                "updated_via": d.summary.updated_via,
+            }))
+        }
+
+        "create_doc" => {
+            let d = db
+                .create_doc(who, NewDoc {
+                    space_id: req_i64(a, "space_id")?,
+                    title: req_str(a, "title")?,
+                    markdown: opt_str(a, "markdown")?,
+                    content: None,
+                })
+                .await
+                .map_err(err)?;
+            Ok(json!({ "id": d.summary.id, "title": d.summary.title, "mentions": d.mentions }))
+        }
+
+        "update_doc" => {
+            let md = opt_str(a, "markdown")?;
+            let replace = opt_str(a, "mode")?.as_deref() == Some("replace");
+            let patch = DocPatch {
+                title: opt_str(a, "title")?,
+                markdown: if replace { md.clone() } else { None },
+                append_markdown: if replace { None } else { md },
+                ..Default::default()
+            };
+            let d = db.update_doc(who, req_i64(a, "id")?, patch).await.map_err(err)?;
+            Ok(json!({ "id": d.summary.id, "title": d.summary.title, "markdown": d.markdown }))
+        }
+
+        "list_sprints" => {
+            let space_id = req_i64(a, "space_id")?;
+            let current = db.current_sprint(who, space_id).await.map_err(err)?.map(|s| s.id);
+            let sprints = db.list_sprints(who, space_id).await.map_err(err)?;
+            Ok(json!(sprints.iter().map(|s| {
+                let mut v = json!(s);
+                v["current"] = json!(Some(s.id) == current);
+                v
+            }).collect::<Vec<_>>()))
+        }
+
+        "create_sprint" => to_value(
+            db.create_sprint(who, req_i64(a, "space_id")?, NewSprint {
+                name: req_str(a, "name")?,
+                start_date: req_str(a, "start_date")?,
+                end_date: req_str(a, "end_date")?,
+                goal: opt_str(a, "goal")?.unwrap_or_default(),
+            })
+            .await,
+        ),
+
+        "sprint_report" => to_value(db.sprint_report(who, req_i64(a, "id")?).await),
+
+        "set_reminder" => to_value(
+            db.add_reminder(who, req_i64(a, "task_id")?, NewReminder {
+                remind_at: req_str(a, "remind_at")?,
+                note: opt_str(a, "note")?.unwrap_or_default(),
+            })
+            .await,
+        ),
+
+        "list_templates" => {
+            let t = db.list_templates(who, req_i64(a, "space_id")?).await.map_err(err)?;
+            Ok(json!(t.iter().map(|t| json!({ "id": t.id, "kind": t.kind, "name": t.name })).collect::<Vec<_>>()))
+        }
+
+        "apply_template" => to_value(
+            db.apply_template(
+                who,
+                req_i64(a, "id")?,
+                opt_i64(a, "list_id")?,
+                opt_i64(a, "space_id")?,
+                None,
+                opt_str(a, "name")?.as_deref(),
+            )
+            .await,
+        ),
+
+        "list_automations" => to_value(db.list_automations(who, req_i64(a, "space_id")?).await),
+
+        "create_automation" => to_value(
+            db.create_automation(who, req_i64(a, "space_id")?, NewAutomation {
+                name: req_str(a, "name")?,
+                list_id: opt_i64(a, "list_id")?,
+                trigger: a.get("trigger").cloned().unwrap_or(Value::Null),
+                conditions: a.get("conditions").cloned().unwrap_or(Value::Null),
+                actions: a.get("actions").cloned().unwrap_or(Value::Null),
+                enabled: true,
+            })
+            .await,
+        ),
+
+        "get_stats" => to_value(db.space_stats(who, req_i64(a, "space_id")?, opt_i64(a, "list_id")?).await),
 
         "get_inbox" => {
             let unread_only = opt_bool(a, "unread_only")?.unwrap_or(true);

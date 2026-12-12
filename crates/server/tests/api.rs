@@ -78,7 +78,7 @@ impl Client {
 
 async fn fresh(local_key: Option<&str>) -> (Router, AppState) {
     let db = Db::open_in_memory().await.unwrap();
-    let state = AppState::new(db, Options { local_key: local_key.map(Into::into) }).await.unwrap();
+    let state = AppState::new(db, Options { local_key: local_key.map(Into::into), ..Default::default() }).await.unwrap();
     (router(state.clone()), state)
 }
 
@@ -532,4 +532,161 @@ async fn mcp_fase2() {
     let r = mcp.post("/mcp", call("update_task", json!({ "id": id, "fields": { "Cliente": "Nadie" } }))).await;
     assert_eq!(r.json["result"]["isError"], true);
     assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("Disponibles: Acme"));
+}
+
+#[tokio::test]
+async fn fase3_docs_sprints_plantillas_paneles() {
+    let (_, _, mut c) = logged_in().await;
+    let task = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Diseñar API" })).await.json["id"].as_i64().unwrap();
+
+    // Docs en Markdown con mención
+    let r = c
+        .post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("# Plan\n\n- [ ] [@Diseñar API](orbita://task/{task})") }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let doc = r.json["id"].as_i64().unwrap();
+    assert_eq!(r.json["mentions"][0]["id"], task);
+    assert_eq!(r.json["content"]["content"][1]["type"], "taskList");
+    assert_eq!(c.get("/api/v1/docs?space_id=1&q=plan").await.json.as_array().unwrap().len(), 1);
+    let r = c.send("PATCH", &format!("/api/v1/docs/{doc}"), Some(json!({ "append_markdown": "Nota final" }))).await;
+    assert!(r.json["markdown"].as_str().unwrap().ends_with("Nota final"));
+    assert_eq!(c.get(&format!("/api/v1/tasks/{task}")).await.json["mentioned_in"][0]["title"], "Plan");
+
+    // Sprint con puntos
+    let sprint = c
+        .post("/api/v1/spaces/1/sprints", json!({ "name": "S1", "start_date": "2026-12-01", "end_date": "2026-12-14" }))
+        .await
+        .json;
+    let r = c.send("PATCH", &format!("/api/v1/tasks/{task}"), Some(json!({ "sprint_id": sprint["id"], "points": 5 }))).await;
+    assert_eq!((r.json["sprint_id"].clone(), r.json["points"].clone()), (sprint["id"].clone(), json!(5.0)));
+    let report = c.get(&format!("/api/v1/sprints/{}/report", sprint["id"])).await.json;
+    assert_eq!((report["unit"].as_str(), report["total"].as_f64()), (Some("points"), Some(5.0)));
+    assert_eq!(report["burndown"].as_array().unwrap().len(), 14);
+
+    // Plantilla de tarea
+    let tpl = c.post(&format!("/api/v1/tasks/{task}/template"), json!({ "name": "API" })).await.json;
+    let r = c.post(&format!("/api/v1/templates/{}/apply", tpl["id"]), json!({ "list_id": 1, "name": "Diseñar API v2" })).await;
+    assert_eq!(r.json["title"], "Diseñar API v2");
+    assert_eq!(c.get("/api/v1/spaces/1/templates").await.json.as_array().unwrap().len(), 1);
+
+    // Panel y estadísticas
+    let d = c.post("/api/v1/spaces/1/dashboards", json!({ "name": "Resumen", "widgets": [{ "type": "totals" }] })).await.json;
+    assert_eq!(d["widgets"][0]["type"], "totals");
+    let stats = c.get("/api/v1/spaces/1/stats").await.json;
+    assert_eq!(stats["totals"]["open"], 2);
+    assert_eq!(stats["completed_per_week"].as_array().unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn fase3_automatizaciones() {
+    let (_, _, mut c) = logged_in().await;
+    let r = c
+        .post(
+            "/api/v1/spaces/1/automations",
+            json!({ "name": "Etiquetar urgentes", "trigger": { "event": "task_created" },
+                    "conditions": [{ "field": "priority", "op": "is", "value": "urgent" }],
+                    "actions": [{ "type": "add_tag", "tag": "urgente" }, { "type": "add_assignee", "user": "me" }] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Caída", "priority": 1 })).await.json;
+    let t = c.get(&format!("/api/v1/tasks/{}", t["id"])).await.json;
+    assert_eq!(t["tags"][0], "urgente");
+    assert_eq!(t["assignees"][0]["username"], "ana");
+    assert!(t["activity"].as_array().unwrap().iter().any(|x| x["via"] == "Automatización: Etiquetar urgentes"));
+
+    let bad = c.post("/api/v1/spaces/1/automations", json!({ "name": "x", "trigger": { "event": "nunca" }, "actions": [] })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let id = r.json["id"].as_i64().unwrap();
+    let r = c.send("PATCH", &format!("/api/v1/automations/{id}"), Some(json!({ "enabled": false }))).await;
+    assert_eq!(r.json["enabled"], false);
+}
+
+#[tokio::test]
+async fn fase3_recordatorios_por_ntfy_y_escritorio() {
+    use std::sync::{Arc, Mutex};
+    // Servidor ntfy falso
+    let received: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let sink = received.clone();
+    let ntfy = Router::new().route(
+        "/{topic}",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: String| {
+            let sink = sink.clone();
+            async move {
+                let title = headers.get("Title").map(|v| v.to_str().unwrap_or("").to_string()).unwrap_or_default();
+                sink.lock().unwrap().push((title, body));
+                "ok"
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ntfy_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, ntfy).await.unwrap() });
+
+    // Orbita con aviso para el escritorio
+    let desktop: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = desktop.clone();
+    let db = Db::open_in_memory().await.unwrap();
+    let state = AppState::new(
+        db,
+        Options { on_reminder: Some(Arc::new(move |r| seen.lock().unwrap().push(r.task_title.clone()))), ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let app = router(state.clone());
+    let mut c = Client::new(&app);
+    let code = state.setup_code().unwrap();
+    c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
+
+    let r = c.send("PATCH", "/api/v1/settings", Some(json!({ "ntfy_url": format!("http://{ntfy_addr}/orbita") }))).await;
+    assert_eq!(r.json["ntfy_url"], format!("http://{ntfy_addr}/orbita"));
+    assert_eq!(c.send("PATCH", "/api/v1/settings", Some(json!({ "otra": 1 }))).await.status, StatusCode::BAD_REQUEST);
+
+    let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Pagar impuestos" })).await.json["id"].as_i64().unwrap();
+    let r = c.post(&format!("/api/v1/tasks/{t}/reminders"), json!({ "remind_at": "2020-01-01T09:00:00Z", "note": "Vence hoy" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+
+    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 1);
+    assert_eq!(received.lock().unwrap().as_slice(), [("Pagar impuestos".to_string(), "Vence hoy".to_string())]);
+    assert_eq!(desktop.lock().unwrap().as_slice(), ["Pagar impuestos".to_string()]);
+    let inbox = c.get("/api/v1/inbox?unread=true").await.json;
+    assert_eq!(inbox[0]["kind"], "reminder");
+    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 0, "no se repite");
+
+    // Prueba de canales
+    let r = c.post("/api/v1/settings/test-notification", json!({})).await;
+    assert_eq!(r.json["ok"], true);
+    assert_eq!(received.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn mcp_fase3() {
+    let (app, _, mut c) = logged_in().await;
+    let secret = c.post("/api/v1/tokens", json!({ "name": "Claude Code" })).await.json["secret"].as_str().unwrap().to_string();
+    let mut mcp = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let call = |name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let parse = |r: &Res| -> Value {
+        assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
+        serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let today = chrono::Utc::now().date_naive();
+    let s = parse(&mcp.post("/mcp", call("create_sprint", json!({ "space_id": 1, "name": "Actual",
+        "start_date": (today - chrono::Duration::days(1)).to_string(), "end_date": (today + chrono::Duration::days(6)).to_string() }))).await);
+    let task = parse(&mcp.post("/mcp", call("create_task", json!({ "list_id": 1, "title": "Login", "sprint": "current", "points": 3 }))).await);
+    assert_eq!(task["sprint_id"], s["id"]);
+    let doc = parse(&mcp.post("/mcp", call("create_doc", json!({ "space_id": 1, "title": "Notas", "markdown": format!("Ver [@Login](orbita://task/{})", task["id"]) }))).await);
+    assert_eq!(doc["mentions"][0]["title"], "Login");
+    let doc = parse(&mcp.post("/mcp", call("update_doc", json!({ "id": doc["id"], "markdown": "- Hecho el login" }))).await);
+    assert!(doc["markdown"].as_str().unwrap().ends_with("- Hecho el login"));
+    let report = parse(&mcp.post("/mcp", call("sprint_report", json!({ "id": s["id"] }))).await);
+    assert_eq!(report["total"], 3.0);
+    let rem = parse(&mcp.post("/mcp", call("set_reminder", json!({ "task_id": task["id"], "remind_at": "2030-01-01T09:00:00+01:00" }))).await);
+    assert_eq!(rem["remind_at"], "2030-01-01T08:00:00.000Z");
+    let auto = parse(&mcp.post("/mcp", call("create_automation", json!({ "space_id": 1, "name": "Comentar al cerrar",
+        "trigger": { "event": "task_completed" }, "actions": [{ "type": "add_comment", "body": "Bien hecho" }] }))).await);
+    assert_eq!(auto["enabled"], true);
+    let stats = parse(&mcp.post("/mcp", call("get_stats", json!({ "space_id": 1 }))).await);
+    assert_eq!(stats["totals"]["open"], 1);
+    let r = mcp.post("/mcp", call("update_task", json!({ "id": task["id"], "sprint": "Inexistente" }))).await;
+    assert!(r.json["result"]["content"][0]["text"].as_str().unwrap().contains("Disponibles: Actual"));
 }
