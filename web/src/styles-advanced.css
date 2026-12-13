@@ -388,3 +388,9 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 }
 .collab-state { display: inline-flex; align-items: center; gap: 4px; }
 .collab-state.offline { color: var(--warning, #d97706); }
+
+/* Subpáginas de un doc */
+.doc-subpages { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 14px; }
+.doc-subpages .section-title { display: flex; align-items: center; gap: 10px; }
+.doc-place { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; }
+.doc-place select { font-size: 13px; }

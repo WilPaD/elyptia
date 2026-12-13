@@ -72,12 +72,20 @@ export const useWorkspace = defineStore('workspace', () => {
     docs.value = await api.docs()
   }
 
+  /** Docs de un sitio: de primer nivel del espacio (`list` null), de una lista o subpáginas de un doc. */
+  function docsIn(spaceId: number, where: { list?: number | null; parent?: number | null }): DocSummary[] {
+    return docs.value.filter((d) =>
+      d.space_id === spaceId && (where.parent !== undefined && where.parent !== null ? d.parent_id === where.parent : !d.parent_id && (d.list_id ?? null) === (where.list ?? null)),
+    )
+  }
+
   function docsOf(spaceId: number): DocSummary[] {
     return docs.value.filter((d) => d.space_id === spaceId)
   }
 
-  async function createDoc(spaceId: number, title: string) {
-    const doc = await api.createDoc({ space_id: spaceId, title })
+  /** Crea un doc: en el espacio, en una lista o como subpágina de otro. */
+  async function createDoc(spaceId: number, title: string, place: { parent_id?: number | null; list_id?: number | null } = {}) {
+    const doc = await api.createDoc({ space_id: spaceId, title, ...place })
     await loadDocs()
     void settle()
     return doc
@@ -310,6 +318,7 @@ export const useWorkspace = defineStore('workspace', () => {
     unread,
     docs,
     docsOf,
+    docsIn,
     loadDocs,
     createDoc,
     deleteDoc,

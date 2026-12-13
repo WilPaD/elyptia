@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Docs del espacio, con búsqueda en el texto.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { FileText, Plus, Search } from '@lucide/vue'
 import { ask } from '@/composables/dialog'
@@ -26,6 +26,22 @@ watch(q, () => {
   timer = setTimeout(load, 250)
 })
 
+/** En árbol (subpáginas debajo de su doc, con sangría); al buscar, tal cual. */
+const rows = computed(() => {
+  if (q.value.trim()) return items.value.map((d) => ({ doc: d, depth: 0 }))
+  const out: { doc: DocSummary; depth: number }[] = []
+  const ids = new Set(items.value.map((d) => d.id))
+  const walk = (parent: number | null, depth: number) => {
+    for (const d of items.value.filter((x) => (x.parent_id && ids.has(x.parent_id) ? x.parent_id : null) === parent)) {
+      out.push({ doc: d, depth })
+      if (depth < 20) walk(d.id, depth + 1)
+    }
+  }
+  walk(null, 0)
+  return out
+})
+const listName = (id: number | null | undefined) => (id ? ws.findSpace(props.spaceId)?.lists.find((l) => l.id === id)?.name : undefined)
+
 async function create() {
   const title = await ask('Nuevo doc')
   if (!title) return
@@ -42,8 +58,15 @@ async function create() {
       <button class="primary" @click="create"><Plus :size="14" />Doc</button>
     </div>
     <div class="task-links" style="max-width: 760px">
-      <RouterLink v-for="d in items" :key="d.id" :to="{ name: 'doc', params: { docId: d.id } }" class="task-link" style="text-decoration: none">
+      <RouterLink
+        v-for="{ doc: d, depth } in rows"
+        :key="d.id"
+        :to="{ name: 'doc', params: { docId: d.id } }"
+        class="task-link"
+        :style="{ textDecoration: 'none', marginLeft: `${depth * 22}px` }"
+      >
         <FileText :size="15" class="muted" />{{ d.title }}
+        <span v-if="listName(d.list_id)" class="muted small">· en {{ listName(d.list_id) }}</span>
         <span class="muted small" style="margin-left: auto">
           {{ fmtDateTime(d.updated_at) }}<template v-if="d.updated_via"> · vía {{ d.updated_via }}</template>
         </span>

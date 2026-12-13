@@ -22,6 +22,8 @@ fn parse_day(s: &str) -> Result<NaiveDate> {
 struct DocRow {
     id: i64,
     space_id: i64,
+    parent_id: Option<i64>,
+    list_id: Option<i64>,
     title: String,
     content: String,
     position: f64,
@@ -33,7 +35,7 @@ struct DocRow {
     updated_via: Option<String>,
 }
 
-const DOC_SELECT: &str = "SELECT d.id, d.space_id, d.title, d.content, d.position, d.created_at, d.updated_at,
+const DOC_SELECT: &str = "SELECT d.id, d.space_id, d.parent_id, d.list_id, d.title, d.content, d.position, d.created_at, d.updated_at,
        cu.name AS created_by_name, uu.name AS updated_by_name, d.created_via, d.updated_via
 FROM docs d LEFT JOIN users cu ON cu.id = d.created_by LEFT JOIN users uu ON uu.id = d.updated_by";
 
@@ -42,6 +44,8 @@ impl DocRow {
         DocSummary {
             id: self.id,
             space_id: self.space_id,
+            parent_id: self.parent_id,
+            list_id: self.list_id,
             title: self.title.clone(),
             position: self.position,
             updated_at: self.updated_at.clone(),
@@ -151,9 +155,39 @@ impl Db {
         Ok(())
     }
 
+    /// Comprueba dónde va un doc: su doc padre y su lista deben ser del espacio, sin ciclos, y una
+    /// subpágina no está en ninguna lista (va con su doc).
+    async fn check_doc_place(&self, space_id: i64, id: Option<i64>, parent_id: Option<i64>, list_id: Option<i64>) -> Result<(Option<i64>, Option<i64>)> {
+        if let Some(p) = parent_id {
+            let parent_space: Option<i64> = sqlx::query_scalar("SELECT space_id FROM docs WHERE id = ?").bind(p).fetch_optional(&self.pool).await?;
+            if parent_space != Some(space_id) {
+                return Err(Error::Invalid("el doc padre no es de este espacio".into()));
+            }
+            // Sin ciclos: el padre no puede ser el propio doc ni una de sus subpáginas.
+            if let Some(id) = id {
+                let mut cur = Some(p);
+                while let Some(c) = cur {
+                    if c == id {
+                        return Err(Error::Invalid("un doc no puede ir dentro de sí mismo ni de sus subpáginas".into()));
+                    }
+                    cur = sqlx::query_scalar("SELECT parent_id FROM docs WHERE id = ?").bind(c).fetch_optional(&self.pool).await?.flatten();
+                }
+            }
+            return Ok((Some(p), None));
+        }
+        if let Some(l) = list_id {
+            let list_space: Option<i64> = sqlx::query_scalar("SELECT space_id FROM lists WHERE id = ?").bind(l).fetch_optional(&self.pool).await?;
+            if list_space != Some(space_id) {
+                return Err(Error::Invalid("la lista no es de este espacio".into()));
+            }
+        }
+        Ok((None, list_id))
+    }
+
     pub async fn create_doc(&self, a: &Actor, new: NewDoc) -> Result<Doc> {
         self.require_space(a, new.space_id).await?;
         let title = required_name(&new.title)?;
+        let (parent_id, list_id) = self.check_doc_place(new.space_id, None, new.parent_id, new.list_id).await?;
         let ydoc = match &new.ystate {
             Some(b64) => Some(crate::collab::doc_from_state_b64(b64)?),
             None => None,
@@ -166,8 +200,8 @@ impl Db {
         };
         let raw = Self::check_content(&content)?;
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO docs (space_id, title, content, position, created_by, updated_by, created_via, updated_via)
-             VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM docs WHERE space_id = ?), ?, ?, ?, ?)
+            "INSERT INTO docs (space_id, title, content, position, created_by, updated_by, created_via, updated_via, parent_id, list_id)
+             VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM docs WHERE space_id = ?), ?, ?, ?, ?, ?, ?)
              RETURNING id",
         )
         .bind(new.space_id)
@@ -178,6 +212,8 @@ impl Db {
         .bind(a.user_id)
         .bind(&a.via)
         .bind(&a.via)
+        .bind(parent_id)
+        .bind(list_id)
         .fetch_one(&self.pool)
         .await?;
         let ydoc = ydoc.unwrap_or_else(|| crate::collab::doc_from_json(&content));
@@ -219,8 +255,15 @@ impl Db {
             Some(c) => Self::check_content(c)?,
             None => row.content.clone(),
         };
+        // Dónde va: indicar el padre o la lista lo mueve (un padre lo saca de su lista).
+        let place = match (patch.parent_id, patch.list_id) {
+            (None, None) => (row.parent_id, row.list_id),
+            (Some(p), l) => self.check_doc_place(row.space_id, Some(id), p, l.flatten()).await?,
+            (None, Some(l)) => self.check_doc_place(row.space_id, Some(id), None, l).await?,
+        };
         sqlx::query(&format!(
-            "UPDATE docs SET title = ?, content = ?, position = ?, updated_by = ?, updated_via = ?, updated_at = {NOW}
+            "UPDATE docs SET title = ?, content = ?, position = ?, updated_by = ?, updated_via = ?, updated_at = {NOW},
+                 parent_id = ?, list_id = ?
              WHERE id = ?"
         ))
         .bind(title)
@@ -228,6 +271,8 @@ impl Db {
         .bind(patch.position.unwrap_or(row.position))
         .bind(a.user_id)
         .bind(&a.via)
+        .bind(place.0)
+        .bind(place.1)
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -1020,6 +1065,48 @@ mod tests {
             .await
             .unwrap();
         (db, Actor::user(u.id))
+    }
+
+    #[tokio::test]
+    async fn docs_anidados_y_en_listas() {
+        let (db, a) = setup().await;
+        let doc = |title: &str, parent: Option<i64>, list: Option<i64>| NewDoc { space_id: 1, title: title.into(), parent_id: parent, list_id: list, ..Default::default() };
+        let manual = db.create_doc(&a, doc("Manual", None, None)).await.unwrap().summary;
+        let inst = db.create_doc(&a, doc("Instalación", Some(manual.id), Some(1))).await.unwrap().summary;
+        assert_eq!((inst.parent_id, inst.list_id), (Some(manual.id), None), "una subpágina va con su doc, no en una lista");
+        let linux = db.create_doc(&a, doc("Linux", Some(inst.id), None)).await.unwrap().summary;
+        let acta = db.create_doc(&a, doc("Acta", None, Some(1))).await.unwrap().summary;
+        assert_eq!(acta.list_id, Some(1));
+
+        // Sin ciclos
+        let ciclo = db.update_doc(&a, manual.id, DocPatch { parent_id: Some(Some(linux.id)), ..Default::default() }).await;
+        assert!(ciclo.is_err());
+        // Mover: el acta pasa a ser subpágina del manual (sale de la lista) y vuelve al primer nivel
+        let moved = db.update_doc(&a, acta.id, DocPatch { parent_id: Some(Some(manual.id)), ..Default::default() }).await.unwrap().summary;
+        assert_eq!((moved.parent_id, moved.list_id), (Some(manual.id), None));
+        let back = db.update_doc(&a, acta.id, DocPatch { parent_id: Some(None), list_id: Some(Some(1)), ..Default::default() }).await.unwrap().summary;
+        assert_eq!((back.parent_id, back.list_id), (None, Some(1)));
+
+        // Exportar en Markdown: las subpáginas en la carpeta de su doc
+        let files: Vec<String> = db.export_docs_markdown(&a, Some(1)).await.unwrap().into_iter().map(|(p, _)| p).collect();
+        assert!(files.iter().any(|p| p.ends_with("/Manual/Instalación/Linux.md")), "{files:?}");
+        // Exportar e importar conserva el árbol (aunque una subpágina se creara antes que su padre)
+        let early = db.create_doc(&a, doc("Anexo", None, None)).await.unwrap().summary;
+        let later = db.create_doc(&a, doc("Contenedor", None, None)).await.unwrap().summary;
+        db.update_doc(&a, early.id, DocPatch { parent_id: Some(Some(later.id)), ..Default::default() }).await.unwrap();
+        let export = db.export_json(&a, Some(1)).await.unwrap();
+        let rep = db.import_json(&a, &export, false).await.unwrap();
+        let copies = db.list_docs(&a, Some(rep.spaces[0].id), None).await.unwrap();
+        let by = |t: &str| copies.iter().find(|d| d.title == t).unwrap().clone();
+        assert_eq!(by("Linux").parent_id, Some(by("Instalación").id));
+        assert_eq!(by("Anexo").parent_id, Some(by("Contenedor").id));
+        assert!(by("Acta").list_id.is_some());
+
+        // Borrar un doc borra sus subpáginas; borrar la lista deja sus docs en el espacio
+        db.delete_doc(&a, manual.id).await.unwrap();
+        assert!(db.get_doc(&a, linux.id).await.is_err());
+        db.delete_list(&a, 1).await.unwrap();
+        assert_eq!(db.get_doc(&a, acta.id).await.unwrap().summary.list_id, None);
     }
 
     #[tokio::test]

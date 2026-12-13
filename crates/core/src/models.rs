@@ -658,6 +658,10 @@ pub struct DocRef {
 pub struct DocSummary {
     pub id: i64,
     pub space_id: i64,
+    /// Doc del que es subpágina.
+    pub parent_id: Option<i64>,
+    /// Lista en la que está (solo los docs de primer nivel).
+    pub list_id: Option<i64>,
     pub title: String,
     pub position: f64,
     pub updated_at: String,
@@ -688,6 +692,12 @@ pub struct NewDoc {
     pub content: Option<Value>,
     /// Markdown (se convierte).
     pub markdown: Option<String>,
+    /// Subpágina de este doc (del mismo espacio).
+    #[serde(default)]
+    pub parent_id: Option<i64>,
+    /// En esta lista (del mismo espacio); las subpáginas van con su doc.
+    #[serde(default)]
+    pub list_id: Option<i64>,
     /// Estado Yjs (actualización v1 en base64) de un doc escrito sin conexión: el doc se crea con
     /// esa misma historia, así el dispositivo sigue editándolo sin duplicar nada.
     #[serde(default)]
@@ -703,6 +713,12 @@ pub struct DocPatch {
     /// Añade este Markdown al final.
     pub append_markdown: Option<String>,
     pub position: Option<f64>,
+    /// Mover: dentro de otro doc (`null` = al primer nivel) …
+    #[serde(default, deserialize_with = "double_option")]
+    pub parent_id: Option<Option<i64>>,
+    /// … o a una lista (`null` = suelto en el espacio).
+    #[serde(default, deserialize_with = "double_option")]
+    pub list_id: Option<Option<i64>>,
 }
 
 // ---------- Sprints ----------

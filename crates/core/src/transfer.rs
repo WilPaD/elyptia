@@ -84,6 +84,8 @@ const REFS: &[(&str, &str, &str, bool)] = &[
     ("reminders", "task_id", "tasks", false),
     ("reminders", "user_id", "users", false),
     ("docs", "space_id", "space", false),
+    ("docs", "parent_id", "docs", true),
+    ("docs", "list_id", "lists", true),
     ("docs", "created_by", "users", true),
     ("docs", "updated_by", "users", true),
     ("doc_mentions", "doc_id", "docs", false),
@@ -323,13 +325,26 @@ impl Db {
         for sid in ids {
             let space_name = tree.iter().find(|s| s.space.id == sid).map(|s| s.space.name.clone()).unwrap_or_default();
             let dir = safe_file_name(&space_name);
-            for d in self.list_docs(a, Some(sid), None).await? {
+            let docs = self.list_docs(a, Some(sid), None).await?;
+            // Las subpáginas van en una carpeta con el nombre de su doc.
+            let folder_of = |mut id: Option<i64>| {
+                let mut parts = Vec::new();
+                while let Some(p) = id {
+                    let Some(d) = docs.iter().find(|d| d.id == p) else { break };
+                    parts.push(safe_file_name(&d.title));
+                    id = d.parent_id;
+                }
+                parts.reverse();
+                parts.iter().map(|p| format!("/{p}")).collect::<String>()
+            };
+            for d in &docs {
                 let doc = self.get_doc(a, d.id).await?;
                 let base = safe_file_name(&doc.summary.title);
-                let mut path = format!("{dir}/{base}.md");
+                let sub = folder_of(d.parent_id);
+                let mut path = format!("{dir}{sub}/{base}.md");
                 let mut n = 2;
                 while files.iter().any(|(p, _)| p.eq_ignore_ascii_case(&path)) {
-                    path = format!("{dir}/{base} ({n}).md");
+                    path = format!("{dir}{sub}/{base} ({n}).md");
                     n += 1;
                 }
                 files.push((path, doc.markdown));
@@ -465,7 +480,8 @@ impl Db {
             for (table, _) in space_tables() {
                 let mut rows: Vec<Map<String, Value>> =
                     tables.get(table).and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.as_object().cloned()).collect();
-                if table == "tasks" {
+                // Tareas y docs: el padre antes que sus hijos (subtareas, subpáginas).
+                if table == "tasks" || table == "docs" {
                     rows = parents_first(rows);
                 }
                 let mut skipped = 0;

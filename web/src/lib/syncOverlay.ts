@@ -367,6 +367,7 @@ export function provisional(op: PendingOp, ctx: OverlayCtx): Record<string, unkn
   if (op.path === '/docs') {
     const d: Doc = {
       id: op.temp, space_id: Number(b.space_id), title: String(b.title ?? ''), position: Number.MAX_SAFE_INTEGER / 2,
+      parent_id: (b.parent_id as number | null | undefined) ?? null, list_id: b.parent_id ? null : ((b.list_id as number | null | undefined) ?? null),
       updated_at: now, updated_by_name: ctx.me?.name ?? null, updated_via: null,
       content: { type: 'doc', content: [{ type: 'paragraph' }] }, markdown: String(b.markdown ?? ''),
       created_at: now, created_by_name: ctx.me?.name ?? null, created_via: null, mentions: [],

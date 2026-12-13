@@ -2,10 +2,10 @@
 // Página de un doc: título, editor colaborativo (se guarda solo en el servidor) y tareas mencionadas.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { Check, CloudOff, FileText, Loader, Trash2, Users } from '@lucide/vue'
+import { Check, CloudOff, FilePlus, FileText, Loader, Trash2, Users } from '@lucide/vue'
 import DocEditor from '@/components/docs/DocEditor.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
-import { confirmDelete } from '@/composables/dialog'
+import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -32,6 +32,38 @@ const dirty = ref(false)
 
 const docId = computed(() => Number(route.params.docId))
 const space = computed(() => (doc.value ? ws.findSpace(doc.value.space_id) : null))
+/** Docs padre, del más alto al inmediato. */
+const ancestors = computed(() => {
+  const out: { id: number; title: string }[] = []
+  let p = doc.value?.parent_id ?? null
+  while (p !== null && out.length < 20) {
+    const d = ws.docs.find((x) => x.id === p)
+    if (!d) break
+    out.unshift({ id: d.id, title: d.title })
+    p = d.parent_id ?? null
+  }
+  return out
+})
+const subpages = computed(() => (doc.value ? ws.docsIn(doc.value.space_id, { parent: doc.value.id }) : []))
+const listOfDoc = computed(() => space.value?.lists.find((l) => l.id === doc.value?.list_id) ?? null)
+
+async function addSubpage() {
+  if (!doc.value) return
+  const title = await ask(`Nueva subpágina de «${doc.value.title}»`)
+  if (!title) return
+  const created = await guard(() => ws.createDoc(doc.value!.space_id, title, { parent_id: doc.value!.id }))
+  if (created) void router.push({ name: 'doc', params: { docId: created.id } })
+}
+
+/** Mover un doc de primer nivel a una lista (o sacarlo). */
+async function moveToList(listId: number | null) {
+  if (!doc.value) return
+  const updated = await guard(() => api.updateDoc(doc.value!.id, { list_id: listId }))
+  if (updated) {
+    doc.value = { ...doc.value, list_id: updated.list_id }
+    void ws.loadDocs()
+  }
+}
 
 async function load(id: number) {
   missing.value = false
@@ -90,7 +122,9 @@ function onTitle() {
 
 async function remove() {
   if (!doc.value) return
-  if (!(await confirmDelete(`¿Eliminar el doc «${doc.value.title}»?`, 'No se puede deshacer.'))) return
+  const n = subpages.value.length
+  const extra = n ? ` También se eliminan sus ${n === 1 ? 'subpágina' : `${n} subpáginas`} (y las de estas).` : ''
+  if (!(await confirmDelete(`¿Eliminar el doc «${doc.value.title}»?`, `No se puede deshacer.${extra}`))) return
   pending = {}
   clearTimeout(saveTimer)
   await guard(() => ws.deleteDoc(doc.value!.id))
@@ -119,6 +153,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <AvatarBadge :name="space.name" :color="space.color" />
         <RouterLink class="muted" :to="{ name: 'space', params: { spaceId: space.id } }">{{ space.name }}</RouterLink>
         <span class="sep">/</span>
+        <template v-if="listOfDoc">
+          <RouterLink class="muted" :to="{ name: 'list', params: { listId: listOfDoc.id } }">{{ listOfDoc.name }}</RouterLink>
+          <span class="sep">/</span>
+        </template>
+        <template v-for="a in ancestors" :key="a.id">
+          <RouterLink class="muted" :to="{ name: 'doc', params: { docId: a.id } }">{{ a.title }}</RouterLink>
+          <span class="sep">/</span>
+        </template>
         <span class="list-name"><FileText :size="16" />{{ doc.title }}</span>
       </template>
       <div class="spacer" />
@@ -163,6 +205,24 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         @status="collab = $event"
         @open-task="openTask"
       />
+      <div class="doc-subpages">
+        <div class="section-title">
+          Subpáginas
+          <button class="add-inline" @click="addSubpage"><FilePlus :size="14" />Subpágina</button>
+        </div>
+        <div v-if="subpages.length" class="task-links">
+          <RouterLink v-for="s in subpages" :key="s.id" :to="{ name: 'doc', params: { docId: s.id } }" class="task-link" style="text-decoration: none">
+            <FileText :size="15" class="muted" />{{ s.title }}
+          </RouterLink>
+        </div>
+        <label v-if="!doc.parent_id && space" class="doc-place muted small">
+          Está en
+          <select :value="doc.list_id ?? ''" aria-label="Lista del doc" @change="moveToList(($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)">
+            <option value="">el espacio {{ space.name }}</option>
+            <option v-for="l in space.lists" :key="l.id" :value="l.id">la lista {{ l.name }}</option>
+          </select>
+        </label>
+      </div>
       <div v-if="doc.mentions.length" class="doc-mentions">
         <div class="section-title">Tareas mencionadas</div>
         <div class="task-links">

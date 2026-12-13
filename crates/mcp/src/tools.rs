@@ -187,8 +187,14 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "create_doc",
-            "Crea un doc en un espacio a partir de Markdown (títulos, listas, tareas - [ ], código, citas, enlaces). Para mencionar una tarea: [@Título](orbita://task/ID).",
-            json!({ "space_id": { "type": "integer" }, "title": { "type": "string" }, "markdown": { "type": "string" } }),
+            "Crea un doc en un espacio a partir de Markdown (títulos, listas, tareas - [ ], código, citas, enlaces). Para mencionar una tarea: [@Título](orbita://task/ID). Puede ser una subpágina de otro doc (parent_id) o ir en una lista (list_id).",
+            json!({
+                "space_id": { "type": "integer" },
+                "title": { "type": "string" },
+                "markdown": { "type": "string" },
+                "parent_id": { "type": "integer", "description": "Doc del que es subpágina" },
+                "list_id": { "type": "integer", "description": "Lista en la que está el doc" }
+            }),
             &["space_id", "title"],
         ),
         tool(
@@ -880,8 +886,9 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                     space_id: req_i64(a, "space_id")?,
                     title: req_str(a, "title")?,
                     markdown: opt_str(a, "markdown")?,
-                    content: None,
-                    ystate: None,
+                    parent_id: opt_i64(a, "parent_id")?,
+                    list_id: opt_i64(a, "list_id")?,
+                    ..Default::default()
                 })
                 .await
                 .map_err(err)?;

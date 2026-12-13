@@ -350,6 +350,10 @@ export interface DocRef {
 export interface DocSummary {
   id: number
   space_id: number
+  /** Doc del que es subpágina. */
+  parent_id?: number | null
+  /** Lista en la que está (solo los de primer nivel). */
+  list_id?: number | null
   title: string
   position: number
   updated_at: string

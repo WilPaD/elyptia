@@ -379,8 +379,9 @@ export const api = {
   // Docs
   docs: (spaceId?: number, q?: string) => request<DocSummary[]>('GET', `/docs${toQuery({ space_id: spaceId, q })}`),
   doc: (id: number) => request<Doc>('GET', `/docs/${id}`),
-  createDoc: (body: { space_id: number; title: string; markdown?: string }) => request<Doc>('POST', '/docs', body),
-  updateDoc: (id: number, patch: { title?: string; content?: unknown; position?: number }) =>
+  createDoc: (body: { space_id: number; title: string; markdown?: string; parent_id?: number | null; list_id?: number | null }) =>
+    request<Doc>('POST', '/docs', body),
+  updateDoc: (id: number, patch: { title?: string; content?: unknown; position?: number; parent_id?: number | null; list_id?: number | null }) =>
     request<Doc>('PATCH', `/docs/${id}`, patch),
   deleteDoc: (id: number) => request<void>('DELETE', `/docs/${id}`),
 

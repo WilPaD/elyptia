@@ -144,7 +144,7 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
 - [x] Mover listas entre carpetas (y espacios) arrastrando
 
 **Docs**
-- [ ] Docs anidados (páginas dentro de páginas) y docs dentro de listas
+- [x] Docs anidados (páginas dentro de páginas) y docs dentro de listas
 
 **Automatizaciones y recordatorios**
 - [x] Más disparadores: se acerca o llega la fecha límite, y programadas (cada día, ciertos días de la
