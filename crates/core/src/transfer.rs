@@ -105,6 +105,8 @@ pub struct ImportReport {
     /// Filas importadas por tipo (tasks, docs…).
     pub counts: BTreeMap<String, i64>,
     pub warnings: Vec<String>,
+    /// Personas sin acceso que se conservan (responsables, tiempo y comentarios).
+    pub people: Vec<String>,
     /// Era solo una vista previa: no se guardó nada.
     pub dry_run: bool,
 }
@@ -211,12 +213,17 @@ impl Db {
         }
         let mut users = Vec::new();
         for id in user_ids {
-            if let Some((id, username, name)) = sqlx::query_as::<_, (i64, String, String)>("SELECT id, username, name FROM users WHERE id = ?")
+            if let Some((id, username, name, can_login)) = sqlx::query_as::<_, (i64, String, String, bool)>("SELECT id, username, name, can_login FROM users WHERE id = ?")
                 .bind(id)
                 .fetch_optional(&mut *conn)
                 .await?
             {
-                users.push(json!({ "id": id, "username": username, "name": name }));
+                // Las personas sin acceso se marcan: al importar se conservan (sin acceso).
+                let mut u = json!({ "id": id, "username": username, "name": name });
+                if !can_login {
+                    u["can_login"] = json!(false);
+                }
+                users.push(u);
             }
         }
         Ok(json!({
@@ -357,9 +364,16 @@ impl Db {
         let mut users: HashMap<i64, i64> = HashMap::new();
         let mut kept: Vec<String> = Vec::new();
         let mut merged = 0;
+        // Personas sin acceso: se buscan o crean dentro de la transacción (id viejo, nombre).
+        let mut people: Vec<(i64, String)> = Vec::new();
         for u in data.get("users").and_then(Value::as_array).into_iter().flatten() {
             let Some(old) = u.get("id").and_then(as_id) else { continue };
             let username = u.get("username").and_then(Value::as_str).unwrap_or_default();
+            if u.get("can_login").and_then(Value::as_bool) == Some(false) {
+                let name = u.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or(username);
+                people.push((old, name.to_string()));
+                continue;
+            }
             let target = if me.is_admin && !username.is_empty() {
                 self.find_user(username).await?.map(|x| x.id)
             } else {
@@ -398,6 +412,13 @@ impl Db {
         }
 
         let mut tx = self.pool.begin().await?;
+        for (old, name) in &people {
+            let id = crate::auth::find_or_create_person(&mut tx, name).await?;
+            users.insert(*old, id);
+            if !report.people.contains(name) {
+                report.people.push(name.clone());
+            }
+        }
         for entry in spaces {
             let space = entry.get("space").and_then(Value::as_object).ok_or_else(|| Error::Invalid("espacio sin datos".into()))?;
             let name = space.get("name").and_then(Value::as_str).unwrap_or("Espacio importado").to_string();

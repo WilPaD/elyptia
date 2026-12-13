@@ -753,6 +753,10 @@ fn print_import_report(r: &Value) {
     if !counts.is_empty() {
         println!("  {}", counts.join(", "));
     }
+    let people: Vec<String> = r["people"].as_array().into_iter().flatten().map(s).collect();
+    if !people.is_empty() {
+        println!("  personas sin acceso: {}", people.join(", "));
+    }
     print_warnings(r);
 }
 
@@ -818,6 +822,8 @@ fn print_csv_report(r: &Value) {
                     "parent" => "tarea padre".into(),
                     "created" => "creada".into(),
                     "completed" => "completada el".into(),
+                    "time_spent" => "tiempo registrado".into(),
+                    "comments" => "comentarios".into(),
                     "field" => format!("campo «{}»", s(&c["field"])),
                     _ => return format!("{} (se ignora)", s(&c["name"])),
                 };
@@ -833,11 +839,15 @@ fn print_csv_report(r: &Value) {
     } else {
         println!("Importadas {} tareas de {rows} filas", r["created"].as_u64().unwrap_or(0));
     }
-    for (key, label) in [("lists_created", "listas nuevas"), ("statuses_created", "estados nuevos")] {
+    for (key, label) in [("lists_created", "listas nuevas"), ("statuses_created", "estados nuevos"), ("people_created", "personas sin acceso")] {
         let names: Vec<String> = r[key].as_array().into_iter().flatten().map(s).collect();
         if !names.is_empty() {
             println!("  {label}: {}", names.join(", "));
         }
+    }
+    let (time, comments) = (r["time_entries"].as_u64().unwrap_or(0), r["comments"].as_u64().unwrap_or(0));
+    if time + comments > 0 {
+        println!("  {time} registros de tiempo, {comments} comentarios");
     }
     print_warnings(r);
     for e in r["errors"].as_array().into_iter().flatten() {

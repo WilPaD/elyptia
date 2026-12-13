@@ -33,7 +33,7 @@ function toggle(id: number) {
       <label v-for="m in members" :key="m.id" class="menu-radio">
         <input type="checkbox" :checked="selected.has(m.id)" @change="toggle(m.id)" />
         <AvatarBadge :name="m.name" :color="colorFor(m.username)" round />
-        {{ m.name }} <span class="muted small">@{{ m.username }}</span>
+        {{ m.name }} <span class="muted small">{{ m.can_login === false ? 'sin acceso' : `@${m.username}` }}</span>
       </label>
       <p v-if="members.length === 1" class="hint pad">Cuando compartas el espacio con más personas aparecerán aquí.</p>
     </div>

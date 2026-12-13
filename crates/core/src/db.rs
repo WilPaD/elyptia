@@ -268,7 +268,7 @@ impl Db {
 
     pub(crate) async fn members_raw(&self, space_id: i64) -> Result<Vec<Member>> {
         Ok(sqlx::query_as(
-            "SELECT u.id, u.username, u.name, m.role FROM space_members m JOIN users u ON u.id = m.user_id
+            "SELECT u.id, u.username, u.name, m.role, u.can_login FROM space_members m JOIN users u ON u.id = m.user_id
              WHERE m.space_id = ? ORDER BY u.name",
         )
         .bind(space_id)

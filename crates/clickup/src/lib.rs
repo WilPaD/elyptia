@@ -241,11 +241,30 @@ struct Builder {
     me: i64,
     owner: String,
     warnings: BTreeMap<String, i64>,
+    /// Otras personas de ClickUp (id de ClickUp → id en la exportación, nombre): se importan
+    /// como personas sin acceso.
+    people: BTreeMap<String, (i64, String)>,
+    /// Personas que aparecen en el espacio que se está construyendo (serán sus miembros).
+    space_people: std::collections::BTreeSet<i64>,
 }
 
 impl Builder {
     fn warn(&mut self, msg: &str) {
         *self.warnings.entry(msg.to_string()).or_default() += 1;
+    }
+
+    /// Id en la exportación de un usuario de ClickUp (`{id, username, email}`): quien importa si es
+    /// el dueño del token; si no, una persona sin acceso.
+    fn person(&mut self, u: &Value) -> i64 {
+        let id = s(&u["id"]);
+        if id.is_empty() || id == self.owner {
+            return self.me;
+        }
+        let name = [&u["username"], &u["email"]].iter().map(|v| s(v)).find(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("Persona de ClickUp {id}"));
+        let next = self.me + 1 + self.people.len() as i64;
+        let pid = self.people.entry(id).or_insert((next, name)).0;
+        self.space_people.insert(pid);
+        pid
     }
 }
 
@@ -259,7 +278,7 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
     set("Conectando con ClickUp…".into());
     let owner = c.get("/api/v2/user")?["user"].clone();
     let owner_id = s(&owner["id"]);
-    let mut b = Builder { seq: Seq::default(), me: 1, owner: owner_id.clone(), warnings: BTreeMap::new() };
+    let mut b = Builder { seq: Seq::default(), me: 1, owner: owner_id.clone(), warnings: BTreeMap::new(), people: BTreeMap::new(), space_people: Default::default() };
     let spaces_resp = c.get(&format!("/api/v2/team/{}/space?archived=false", req.team_id))?;
     let all_spaces: Vec<Value> = spaces_resp["spaces"].as_array().cloned().unwrap_or_default();
 
@@ -276,6 +295,7 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
     for (si, sp_id) in req.space_ids.iter().enumerate() {
         let sp = all_spaces.iter().find(|x| s(&x["id"]) == *sp_id).ok_or_else(|| format!("no existe el espacio {sp_id} en ese workspace"))?;
         let space_name = s(&sp["name"]);
+        b.space_people.clear();
         set(format!("Espacio «{space_name}»: listas…"));
         let lists = space_lists(c, sp_id)?;
         let mut tables: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
@@ -385,19 +405,37 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
                         "created_via": via,
                         "updated_via": via,
                     }));
-                    // Responsables: solo el dueño del token (pasa a ser quien importa)
+                    // Responsables: el dueño del token pasa a ser quien importa; el resto, personas sin acceso
                     for a in t["assignees"].as_array().into_iter().flatten() {
-                        if s(&a["id"]) == b.owner {
-                            tables.entry("task_assignees").or_default().push(json!({ "task_id": id, "user_id": b.me }));
-                        } else {
-                            b.warn("asignaciones a otras personas no se importan (solo las tuyas)");
-                        }
+                        let uid = b.person(a);
+                        tables.entry("task_assignees").or_default().push(json!({ "task_id": id, "user_id": uid }));
                     }
                     for d in t["dependencies"].as_array().into_iter().flatten() {
                         pending_deps.push((si, s(&d["task_id"]), s(&d["depends_on"])));
                     }
-                    if t["time_spent"].as_i64().unwrap_or(0) > 0 || t["time_spent"].as_str().is_some_and(|x| x != "0") {
-                        b.warn("tareas con tiempo registrado: el tiempo no se importa");
+                    // Tiempo registrado: cada intervalo, de quien lo registró
+                    if t["time_spent"].as_i64().unwrap_or(0) > 0 || t["time_spent"].as_str().is_some_and(|x| !x.is_empty() && x != "0") {
+                        match c.get(&format!("/api/v2/task/{cu_id}/time")) {
+                            Ok(resp) => {
+                                for entry in resp["data"].as_array().into_iter().flatten() {
+                                    let uid = b.person(&entry["user"]);
+                                    for iv in entry["intervals"].as_array().into_iter().flatten() {
+                                        let Some(start_ms) = s(&iv["start"]).parse::<i64>().ok() else { continue };
+                                        let end_ms = s(&iv["end"]).parse::<i64>().ok().filter(|e| *e >= start_ms).unwrap_or_else(|| start_ms + s(&iv["time"]).parse::<i64>().unwrap_or(0).max(60_000));
+                                        tables.entry("time_entries").or_default().push(json!({
+                                            "id": b.seq.id("time_entries"),
+                                            "task_id": id,
+                                            "user_id": uid,
+                                            "started_at": ms_to_ts(&json!(start_ms)),
+                                            "ended_at": ms_to_ts(&json!(end_ms)),
+                                            "note": "",
+                                            "via": "ClickUp",
+                                        }));
+                                    }
+                                }
+                            }
+                            Err(_) => b.warn("tareas cuyo tiempo registrado no se pudo leer"),
+                        }
                     }
                     // Campos personalizados
                     for f in t["custom_fields"].as_array().into_iter().flatten() {
@@ -436,10 +474,11 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
                         for cm in task_comments(c, &cu_id)? {
                             let user = s(&cm["user"]["username"]);
                             let mine = s(&cm["user"]["id"]) == b.owner;
+                            let uid = b.person(&cm["user"]);
                             tables.entry("comments").or_default().push(json!({
                                 "id": b.seq.id("comments"),
                                 "task_id": id,
-                                "user_id": b.me,
+                                "user_id": uid,
                                 "author": if mine { importer.1.to_string() } else { user.clone() },
                                 "body": s(&cm["comment_text"]),
                                 "created_at": ms_to_ts(&cm["date"]),
@@ -456,7 +495,9 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
         }
         out_spaces.push(json!({
             "space": { "id": 1, "name": space_name, "color": sp["color"].as_str().filter(|c| c.starts_with('#')).unwrap_or("#7b68ee") },
-            "members": [{ "user_id": b.me, "role": "owner" }],
+            "members": std::iter::once(json!({ "user_id": b.me, "role": "owner" }))
+                .chain(b.space_people.iter().map(|id| json!({ "user_id": id, "role": "editor" })))
+                .collect::<Vec<_>>(),
             "tables": tables,
         }));
     }
@@ -558,7 +599,9 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
         "format": orbita_core::transfer::EXPORT_FORMAT,
         "version": orbita_core::transfer::EXPORT_VERSION,
         "app_version": env!("CARGO_PKG_VERSION"),
-        "users": [{ "id": b.me, "username": importer.0, "name": importer.1 }],
+        "users": std::iter::once(json!({ "id": b.me, "username": importer.0, "name": importer.1 }))
+            .chain(b.people.values().map(|(id, name)| json!({ "id": id, "username": name, "name": name, "can_login": false })))
+            .collect::<Vec<_>>(),
         "spaces": out_spaces,
     });
     let warnings = b.warnings.iter().map(|(w, n)| format!("{n} {w}.")).collect();

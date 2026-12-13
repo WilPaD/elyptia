@@ -19,6 +19,8 @@ export const ROLE_LABELS: Record<CsvRole, string> = {
   parent: 'Tarea padre',
   created: 'Fecha de creación',
   completed: 'Fecha de finalización',
+  time_spent: 'Tiempo registrado',
+  comments: 'Comentarios',
   field: 'Campo',
   ignored: 'No se importa',
 }

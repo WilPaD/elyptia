@@ -885,7 +885,7 @@ async fn fake_clickup() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsiz
                       "priority": { "id": "1", "priority": "urgent" }, "due_date": ms("2026-12-20"), "start_date": ms("2026-12-15"),
                       "date_created": "1765000000000", "tags": [{ "name": "web" }], "parent": null,
                       "assignees": [{ "id": 9, "username": "wil" }, { "id": 5, "username": "otra" }], "creator": { "id": 9, "username": "wil" },
-                      "points": 3, "custom_fields": fields, "dependencies": [] },
+                      "points": 3, "custom_fields": fields, "dependencies": [], "time_spent": 5400000 },
                     { "id": "t2", "name": "Sub de uno", "status": { "status": "complete", "type": "closed" }, "priority": null,
                       "date_done": "1765100000000", "parent": "t1", "creator": { "id": 5, "username": "otra" }, "tags": [], "assignees": [] }
                 ] }),
@@ -900,6 +900,10 @@ async fn fake_clickup() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsiz
                 "/api/v2/task/t1/comment" => json!({ "comments": [
                     { "id": "c2", "comment_text": "Revisado", "user": { "id": 5, "username": "otra" }, "date": "1765300000000" },
                     { "id": "c1", "comment_text": "Empiezo", "user": { "id": 9, "username": "wil" }, "date": "1765200000000" }
+                ] }),
+                "/api/v2/task/t1/time" => json!({ "data": [
+                    { "user": { "id": 9, "username": "wil" }, "time": 3600000, "intervals": [{ "id": "i1", "start": "1765000000000", "end": "1765003600000", "time": "3600000" }] },
+                    { "user": { "id": 5, "username": "otra" }, "time": 1800000, "intervals": [{ "id": "i2", "start": "1765010000000", "end": "1765011800000", "time": "1800000" }] }
                 ] }),
                 p if p.starts_with("/api/v2/task/") => json!({ "comments": [] }),
                 "/api/v3/workspaces/t1/docs" => json!({ "docs": [
@@ -958,7 +962,8 @@ async fn fase4_importar_desde_clickup() {
     let report = &status["report"];
     assert_eq!((report["counts"]["tasks"].clone(), report["counts"]["docs"].clone(), report["counts"]["comments"].clone()), (json!(4), json!(2), json!(2)), "{report}");
     let warnings = report["warnings"].to_string();
-    assert!(warnings.contains("asignaciones a otras personas"), "{warnings}");
+    assert!(!warnings.contains("asignaciones"), "ya se importan: {warnings}");
+    assert_eq!(report["people"], json!(["otra"]), "{report}");
     assert!(warnings.contains("formula"), "{warnings}");
     assert!(calls.load(std::sync::atomic::Ordering::SeqCst) > 10);
 
@@ -978,7 +983,18 @@ async fn fase4_importar_desde_clickup() {
     let find = |t: &str| tasks.as_array().unwrap().iter().find(|x| x["title"] == t).unwrap().clone();
     let (uno, sub, tres) = (find("Uno"), find("Sub de uno"), find("Tres"));
     assert_eq!((uno["priority"].clone(), uno["status_name"].clone(), uno["due_date"].clone(), uno["start_date"].clone()), (json!(1), json!("In review"), json!("2026-12-20"), json!("2026-12-15")));
-    assert_eq!((uno["tags"].clone(), uno["points"].clone(), uno["assignees"][0]["username"].clone()), (json!(["web"]), json!(3.0), json!("ana")));
+    assert_eq!((uno["tags"].clone(), uno["points"].clone()), (json!(["web"]), json!(3.0)));
+    let mut who: Vec<&str> = uno["assignees"].as_array().unwrap().iter().map(|a| a["username"].as_str().unwrap()).collect();
+    who.sort();
+    assert_eq!(who, ["ana", "otra"], "la otra persona, sin acceso");
+    // Tiempo: 60 min de quien importa y 30 de la otra persona
+    let detail = c.get(&format!("/api/v1/tasks/{}", uno["id"])).await.json;
+    let mut time: Vec<(String, i64)> = detail["time_entries"].as_array().unwrap().iter().map(|e| (e["user_name"].as_str().unwrap().to_string(), e["duration"].as_i64().unwrap() / 60)).collect();
+    time.sort();
+    assert_eq!(time, [("Ana".to_string(), 60), ("otra".to_string(), 30)], "{detail}");
+    // «otra» no puede entrar
+    let mut intruso = Client::new(&app);
+    assert_eq!(intruso.post("/api/v1/auth/login", json!({ "username": "otra", "password": PASSWORD })).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(uno["description"], "**Importante**");
     assert_eq!(uno["created_via"], "ClickUp");
     assert_eq!((sub["parent_id"].clone(), sub["is_done"].clone()), (uno["id"].clone(), json!(true)));

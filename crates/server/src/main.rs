@@ -134,7 +134,7 @@ async fn main() -> anyhow::Result<()> {
                     u.username,
                     u.name,
                     u.created_at,
-                    if u.is_admin { "  admin" } else { "" }
+                    if u.is_admin { "  admin" } else if !u.can_login { "  sin acceso (importada)" } else { "" }
                 );
             }
         }
@@ -142,7 +142,11 @@ async fn main() -> anyhow::Result<()> {
             let u = find_user(&db, &username).await?;
             let password = read_password("Nueva contraseña")?;
             db.set_password(u.id, &password, None).await?;
-            println!("Contraseña cambiada; sesiones de {} cerradas.", u.username);
+            if u.can_login {
+                println!("Contraseña cambiada; sesiones de {} cerradas.", u.username);
+            } else {
+                println!("{} ya puede entrar con esa contraseña.", u.username);
+            }
         }
         Cmd::Token(TokenCmd::Add { username, name, read_only, spaces, expires_in_days }) => {
             let u = find_user(&db, &username).await?;

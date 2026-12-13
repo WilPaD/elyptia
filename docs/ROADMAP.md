@@ -97,8 +97,10 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
 - [x] Exportar e importar desde la CLI: `orbita export`, `orbita import` y `orbita clickup`
   (con el servidor o la base local)
 
-Pendiente de la 4.2: importar el tiempo registrado y las asignaciones a otras personas de ClickUp
-(hoy se avisa y se omiten).
+- [x] Responsables, tiempo registrado y autores de comentarios de otras personas (de ClickUp, de un
+  CSV o de otra copia), como **personas sin acceso** que se pueden reclamar poniéndoles contraseña
+- [x] Herramienta MCP `import_tasks` para que un agente migre tareas por lotes desde otra herramienta,
+  y [guía para migrar desde ClickUp](migrar-desde-clickup.md) (CSV, agente o API)
 
 ### Etapa 4.3: móvil y sin conexión ✅
 

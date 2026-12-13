@@ -13,7 +13,8 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
   («cuando… si… entonces…») y **plantillas** de tareas y listas.
 - **Recordatorios** en la bandeja, el escritorio, el navegador, ntfy o Telegram.
 - **Importar y exportar**: copia completa en JSON (reimportable), tareas en CSV, docs en Markdown;
-  importar desde **ClickUp** (por su API), desde CSV (hojas de cálculo, Trello, Asana…) o una copia de Orbita.
+  importar desde **ClickUp** (su CSV, su API o un agente con su MCP), desde CSV (hojas de cálculo, Trello,
+  Asana…) o una copia de Orbita. Guía: [docs/migrar-desde-clickup.md](docs/migrar-desde-clickup.md).
 - **Actividad** de cada tarea y **bandeja de entrada** con lo que hacen tus agentes en tu nombre.
 - **Paleta Ctrl/⌘ K**: busca, salta y crea tareas con una línea
   (`Revisar PR vence:viernes !alta #backend @yo lista:Sprint repite:semanal`).
@@ -133,7 +134,7 @@ Herramientas: `list_spaces`, `create_space`, `create_folder`, `create_list`, `li
 `add_dependency`, `remove_dependency`, `start_timer`, `stop_timer`, `log_time`, `get_inbox`,
 `list_docs`, `get_doc`, `create_doc`, `update_doc` (Markdown), `list_sprints`, `create_sprint`,
 `sprint_report`, `set_reminder`, `list_templates`, `apply_template`, `list_automations`,
-`create_automation`, `get_stats`.
+`create_automation`, `get_stats`, `import_tasks` (importar lotes de tareas de otra herramienta).
 
 Todo se indica por nombre, como lo diría una persona: estados (`"status": "En progreso"`),
 prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repetición
@@ -150,12 +151,19 @@ En **Ajustes › Importar y exportar**:
   vistas, automatizaciones…), tareas en CSV (para hojas de cálculo) o docs en Markdown (ZIP).
 - **Importar un archivo**: una copia de Orbita se importa como espacios nuevos (nunca sobrescribe); un CSV
   se importa como tareas, reconociendo las columnas por su nombre en español o inglés (también los CSV de
-  ClickUp, Trello o Asana), con vista previa de cómo se va a interpretar cada columna.
+  ClickUp, Trello o Asana, con su tiempo registrado y comentarios), con vista previa de cómo se va a
+  interpretar cada columna.
 - **Desde ClickUp**: con tu token personal (`pk_…`) eliges workspace y espacios; trae carpetas, listas con
-  sus estados, tareas y subtareas, campos personalizados, dependencias y, si quieres, comentarios y docs.
-  Va a unas 100 consultas por minuto (el límite de ClickUp) y al final muestra lo que no se pudo traer.
+  sus estados, tareas y subtareas, responsables, tiempo registrado, campos personalizados, dependencias y,
+  si quieres, comentarios y docs. Va a unas 100 consultas por minuto (el límite de ClickUp) y al final
+  muestra lo que no se pudo traer.
+- **Con un agente**: la herramienta MCP `import_tasks` importa lotes de tareas que el agente lee de
+  otra herramienta (p. ej. con el MCP de ClickUp), con vista previa.
 
-Lo importado va firmado «vía Importación» o «vía ClickUp» y no dispara automatizaciones ni notificaciones.
+Las personas de otra herramienta que no tienen cuenta aquí se añaden como **personas sin acceso**:
+aparecen como responsables, en el tiempo y en los comentarios, pero no pueden entrar hasta que se les
+pone contraseña (`orbita-server user passwd <usuario>`). Lo importado va firmado «vía Importación» o
+«vía ClickUp» y no dispara automatizaciones ni notificaciones.
 
 ## CLI `orbita`
 

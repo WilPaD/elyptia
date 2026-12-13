@@ -95,6 +95,8 @@ export interface Member {
   username: string
   name: string
   role: Role
+  /** `false`: persona sin acceso (traída de otra herramienta). */
+  can_login?: boolean
 }
 
 export interface UserRef {
@@ -460,12 +462,15 @@ export interface ImportReport {
   spaces: { id: number; name: string }[]
   counts: Record<string, number>
   warnings: string[]
+  /** Personas sin acceso que se conservan. */
+  people: string[]
   dry_run: boolean
 }
 
 export type CsvRole =
   | 'title' | 'description' | 'status' | 'done' | 'priority' | 'due' | 'start' | 'tags' | 'assignees'
-  | 'list' | 'folder' | 'points' | 'sprint' | 'id' | 'parent' | 'created' | 'completed' | 'field' | 'ignored'
+  | 'list' | 'folder' | 'points' | 'sprint' | 'id' | 'parent' | 'created' | 'completed' | 'time_spent' | 'comments'
+  | 'field' | 'ignored'
 
 export interface CsvReport {
   columns: { name: string; role: CsvRole; field?: string }[]
@@ -476,6 +481,10 @@ export interface CsvReport {
   warnings: string[]
   errors: string[]
   sample: { title: string; list: string | null; status: string | null; done: boolean; priority: number | null; due_date: string | null; tags: string[]; parent: string | null }[]
+  /** Personas sin acceso creadas (o que se crearían) para responsables, tiempo y comentarios. */
+  people_created: string[]
+  time_entries: number
+  comments: number
   dry_run: boolean
 }
 

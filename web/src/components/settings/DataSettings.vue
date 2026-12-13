@@ -209,6 +209,9 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
           <strong>{{ file.name }}</strong>: {{ file.preview.spaces.length === 1 ? 'el espacio' : 'los espacios' }}
           <strong>{{ file.preview.spaces.map((s) => s.name).join(', ') }}</strong> con {{ describeCounts(file.preview.counts) }}.
         </p>
+        <p v-if="file.preview.people?.length" class="muted small">
+          Personas sin acceso que se conservan como responsables: {{ file.preview.people.join(', ') }}.
+        </p>
         <ul v-if="file.preview.warnings.length" class="import-warnings">
           <li v-for="w in file.preview.warnings" :key="w"><TriangleAlert :size="13" />{{ w }}</li>
         </ul>
@@ -245,6 +248,12 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
             {{ file.preview.rows }} {{ file.preview.rows === 1 ? 'fila' : 'filas' }}.
             <template v-if="file.preview.lists_created.length">Listas nuevas: {{ file.preview.lists_created.join(', ') }}.</template>
             <template v-if="file.preview.statuses_created.length">Estados nuevos: {{ file.preview.statuses_created.join(', ') }}.</template>
+            <template v-if="file.preview.time_entries">{{ file.preview.time_entries }} registros de tiempo.</template>
+            <template v-if="file.preview.comments">{{ file.preview.comments }} comentarios.</template>
+          </p>
+          <p v-if="file.preview.people_created.length" class="muted small">
+            Se añadirán como personas sin acceso (aparecen como responsables, pero no pueden entrar):
+            {{ file.preview.people_created.join(', ') }}.
           </p>
           <table class="simple-table csv-columns">
             <thead><tr><th>Columna del archivo</th><th>Se importa como</th></tr></thead>

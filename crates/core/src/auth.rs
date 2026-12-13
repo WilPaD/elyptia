@@ -20,7 +20,7 @@ const MAX_LOCK_SECS: i64 = 15 * 60;
 const MIN_PASSWORD: usize = 8;
 pub const TOKEN_PREFIX: &str = "orb_";
 
-const USER_COLUMNS: &str = "id, username, name, is_admin, created_at";
+const USER_COLUMNS: &str = "id, username, name, is_admin, created_at, can_login";
 
 /// Secreto aleatorio en hexadecimal (`bytes` bytes de entropía).
 pub fn random_secret(bytes: usize) -> String {
@@ -246,7 +246,7 @@ impl Db {
     /// El usuario más antiguo (el dueño de una instalación personal).
     pub async fn first_user(&self) -> Result<Option<User>> {
         Ok(
-            sqlx::query_as(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY id LIMIT 1"))
+            sqlx::query_as(&format!("SELECT {USER_COLUMNS} FROM users WHERE can_login = 1 ORDER BY id LIMIT 1"))
                 .fetch_optional(&self.pool)
                 .await?,
         )
@@ -298,7 +298,8 @@ impl Db {
     pub async fn set_password(&self, id: i64, password: &str, keep_session: Option<&str>) -> Result<()> {
         validate_password(password)?;
         let hash = hash_password(password)?;
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        // Poner contraseña a una persona sin acceso le da acceso (reclama su cuenta).
+        sqlx::query("UPDATE users SET password_hash = ?, can_login = 1 WHERE id = ?")
             .bind(hash)
             .bind(id)
             .execute(&self.pool)
@@ -352,7 +353,7 @@ impl Db {
         }
 
         let row: Option<(i64, String)> =
-            sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?")
+            sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ? AND can_login = 1")
                 .bind(&username)
                 .fetch_optional(&self.pool)
                 .await?;
@@ -402,6 +403,7 @@ impl Db {
 
     /// Crea una sesión y devuelve el secreto para la cookie (solo se guarda su hash).
     pub async fn create_session(&self, user_id: i64, user_agent: &str) -> Result<String> {
+        self.require_login_allowed(user_id).await?;
         let secret = random_secret(32);
         sqlx::query("INSERT INTO sessions (id, user_id, user_agent, expires_at) VALUES (?, ?, ?, ?)")
             .bind(sha256_hex(&secret))
@@ -497,7 +499,37 @@ impl Db {
     // ---------- Tokens de API ----------
 
     /// Crea un token (`orb_…`). El secreto solo se devuelve aquí.
+    /// Las personas sin acceso no tienen sesiones ni tokens.
+    async fn require_login_allowed(&self, user_id: i64) -> Result<()> {
+        if !self.get_user(user_id).await?.can_login {
+            return Err(Error::Forbidden("esta persona no tiene acceso: ponle una contraseña primero".into()));
+        }
+        Ok(())
+    }
+
+    /// Una persona sin acceso (traída de otra herramienta) con este nombre, miembro del espacio.
+    /// Reutiliza a quien ya sea miembro con ese nombre o usuario, o a otra persona sin acceso con
+    /// el mismo nombre; si no, la crea. Nunca añade al espacio a alguien que sí puede entrar.
+    pub async fn person_without_access(&self, name: &str, space_id: i64) -> Result<Member> {
+        let name = required_name(name)?;
+        let key = name.to_lowercase();
+        if let Some(m) = self.members_raw(space_id).await?.into_iter().find(|m| m.name.to_lowercase() == key || m.username.to_lowercase() == key) {
+            return Ok(m);
+        }
+        let mut conn = self.pool.acquire().await?;
+        let id = find_or_create_person(&mut conn, &name).await?;
+        drop(conn);
+        sqlx::query("INSERT OR IGNORE INTO space_members (space_id, user_id, role) VALUES (?, ?, 'editor')")
+            .bind(space_id)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        let u = self.get_user(id).await?;
+        Ok(Member { id, username: u.username, name: u.name, role: "editor".into(), can_login: false })
+    }
+
     pub async fn create_token(&self, user_id: i64, new: NewToken) -> Result<CreatedToken> {
+        self.require_login_allowed(user_id).await?;
         let name = required_name(&new.name)?;
         // Los espacios deben ser del usuario (y al menos uno).
         let space_ids = match new.space_ids {
@@ -630,6 +662,54 @@ impl Db {
         }
         Ok(())
     }
+}
+
+
+/// Persona sin acceso con este nombre: la existente (sin acceso, mismo nombre) o una nueva con un
+/// usuario libre derivado del nombre. Sirve dentro de una transacción.
+pub(crate) async fn find_or_create_person(conn: &mut sqlx::SqliteConnection, name: &str) -> Result<i64> {
+    let name = required_name(name)?;
+    let key = name.to_lowercase();
+        let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE can_login = 0 AND lower(name) = ? ORDER BY id LIMIT 1")
+            .bind(&key)
+            .fetch_optional(&mut *conn)
+            .await?;
+        Ok(match existing {
+            Some(id) => id,
+            None => {
+                let base: String = name
+                    .to_lowercase()
+                    .chars()
+                    .map(|c| match c {
+                        'á' | 'à' | 'ä' | 'â' => 'a',
+                        'é' | 'è' | 'ë' | 'ê' => 'e',
+                        'í' | 'ì' | 'ï' | 'î' => 'i',
+                        'ó' | 'ò' | 'ö' | 'ô' => 'o',
+                        'ú' | 'ù' | 'ü' | 'û' => 'u',
+                        'ñ' => 'n',
+                        c if c.is_ascii_alphanumeric() => c,
+                        _ => '.',
+                    })
+                    .collect::<String>()
+                    .split('.')
+                    .filter(|p| !p.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let base = if base.len() < 2 { "persona".to_string() } else { base.chars().take(28).collect() };
+                let mut username = base.clone();
+                let mut n = 2;
+                while sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE username = ?").bind(&username).fetch_optional(&mut *conn).await?.is_some() {
+                    username = format!("{base}{n}");
+                    n += 1;
+                }
+                // Sin contraseña válida: «!» no es un hash, nunca coincide.
+                sqlx::query_scalar("INSERT INTO users (username, name, password_hash, can_login) VALUES (?, ?, '!', 0) RETURNING id")
+                    .bind(&username)
+                    .bind(&name)
+                    .fetch_one(&mut *conn)
+                    .await?
+            }
+        })
 }
 
 #[cfg(test)]

@@ -15,6 +15,8 @@ pub struct User {
     pub name: String,
     pub is_admin: bool,
     pub created_at: String,
+    /// `false`: persona sin acceso (importada); aparece en tareas pero no puede entrar.
+    pub can_login: bool,
 }
 
 pub const IMPORT_VIA: &str = "Importación";
@@ -251,6 +253,8 @@ pub struct Member {
     pub username: String,
     pub name: String,
     pub role: String,
+    /// `false`: persona sin acceso (importada).
+    pub can_login: bool,
 }
 
 /// Usuario mencionado en una tarea (responsable).

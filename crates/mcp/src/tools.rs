@@ -286,7 +286,64 @@ pub fn definitions() -> Vec<Value> {
             }),
             &[],
         ),
+        tool(
+            "import_tasks",
+            "Importa muchas tareas de una vez, p. ej. al migrar desde ClickUp, Trello, Jira o una hoja de cálculo \
+que lees con otra herramienta. Crea las listas, carpetas y estados que falten (por nombre), subtareas, \
+responsables (quien no es miembro del espacio queda como persona sin acceso, con su nombre), tiempo \
+registrado y comentarios con su autor y fecha originales. No envía notificaciones ni dispara \
+automatizaciones. Llama primero con dry_run: true para ver qué hará. Hasta 2000 tareas por llamada; \
+las subtareas van en la misma llamada que su padre (parent = key del padre) o, en una llamada \
+posterior, con parent_id (el informe devuelve `ids`: key → id en Orbita). Para no duplicar, no \
+repitas una llamada que ya se completó.",
+            json!({
+                "space_id": { "type": "integer", "description": "Espacio de destino (créalo antes con create_space si quieres uno nuevo)" },
+                "list_id": { "type": "integer", "description": "Todas las tareas a esta lista; sin él, cada una a su `list` (se crea si falta; sin `list`, a «Importadas»)" },
+                "dry_run": { "type": "boolean", "default": false, "description": "Solo calcular, sin guardar nada" },
+                "tasks": { "type": "array", "maxItems": 2000, "items": import_task_schema() }
+            }),
+            &["space_id", "tasks"],
+        ),
     ]
+}
+
+/// Esquema de una tarea de `import_tasks` (aparte: `json!` tiene un límite de anidamiento).
+fn import_task_schema() -> Value {
+    let mut props = json!({
+        "key": { "type": "string", "description": "Id en el origen (p. ej. el de ClickUp)" },
+        "parent": { "type": "string", "description": "key (o título) de la tarea padre en esta misma llamada" },
+        "parent_id": { "type": "integer", "description": "Tarea padre que ya existe en Orbita" },
+        "title": { "type": "string" },
+        "description": { "type": "string", "description": "Markdown permitido" },
+        "list": { "type": "string", "description": "Nombre de la lista" },
+        "folder": { "type": "string", "description": "Carpeta de la lista, si hay que crearla" },
+        "status": { "type": "string", "description": "Nombre del estado (se crea en la lista si no existe)" },
+        "done": { "type": "boolean" },
+        "priority": { "type": ["string", "integer"], "description": PRIORITY_DESC },
+        "due_date": { "type": "string", "description": "AAAA-MM-DD (también otros formatos y marcas de tiempo)" },
+        "start_date": { "type": "string" },
+        "created_at": { "type": "string", "description": "Fecha de creación original" },
+        "completed_at": { "type": "string", "description": "Fecha de finalización original (la marca como hecha)" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "assignees": { "type": "array", "items": { "type": "string" }, "description": "Nombres o usuarios" },
+        "points": { "type": "number" },
+        "sprint": { "type": "string", "description": "Nombre de un sprint existente" },
+        "fields": { "type": "object", "description": FIELDS_DESC }
+    });
+    let time_item = json!({ "type": "object", "required": ["minutes"], "properties": {
+        "person": { "type": "string", "description": "Quién; sin él, el primer responsable o tú" },
+        "minutes": { "type": "integer" },
+        "date": { "type": "string" },
+        "note": { "type": "string" }
+    } });
+    let comment_item = json!({ "type": "object", "required": ["text"], "properties": {
+        "author": { "type": "string", "description": "Nombre del autor; sin él, tú" },
+        "text": { "type": "string" },
+        "date": { "type": "string" }
+    } });
+    props["time"] = json!({ "type": "array", "description": "Tiempo registrado", "items": time_item });
+    props["comments"] = json!({ "type": "array", "items": comment_item });
+    json!({ "type": "object", "additionalProperties": false, "required": ["title"], "properties": props })
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -906,6 +963,24 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                 db.mark_read(who, Some(&ids)).await.map_err(err)?;
             }
             Ok(json!({ "count": items.len(), "notifications": items }))
+        }
+
+        "import_tasks" => {
+            let tasks: Vec<csv_import::ImportTask> = serde_json::from_value(a.get("tasks").cloned().unwrap_or(Value::Null))
+                .map_err(|e| format!("«tasks» debe ser una lista de tareas ({e})"))?;
+            if tasks.len() > 2000 {
+                return Err(format!("demasiadas tareas en una llamada ({}; máx. 2000): divídelas", tasks.len()));
+            }
+            let source = who.via.clone().unwrap_or_else(|| "MCP".into());
+            let report = db
+                .import_tasks(who, req_i64(a, "space_id")?, opt_i64(a, "list_id")?, tasks, opt_bool(a, "dry_run")?.unwrap_or(false), &source)
+                .await
+                .map_err(err)?;
+            let mut v = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+            if let Some(o) = v.as_object_mut() {
+                o.remove("columns");
+            }
+            Ok(v)
         }
 
         other => Err(format!("herramienta desconocida: {other}")),
