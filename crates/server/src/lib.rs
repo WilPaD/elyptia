@@ -7,7 +7,7 @@
 //! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
 //!   token queda firmado con su nombre ("vía Claude Code").
 
-mod clickup;
+use orbita_clickup as clickup;
 mod collab_ws;
 mod notify;
 pub mod push;
@@ -684,7 +684,7 @@ async fn export(State(st): State<AppState>, auth: Auth, Query(q): Query<ExportQu
         "csv" => ("text/csv; charset=utf-8", "csv", st.db.export_tasks_csv(&auth.actor, q.space_id).await?.into_bytes()),
         "markdown" => {
             let files = st.db.export_docs_markdown(&auth.actor, q.space_id).await?;
-            ("application/zip", "zip", zip_files(&files).map_err(|e| Error::Invalid(format!("no se pudo crear el ZIP: {e}")))?)
+            ("application/zip", "zip", transfer::zip_files(&files).map_err(|e| Error::Invalid(format!("no se pudo crear el ZIP: {e}")))?)
         }
         other => return Err(Error::Invalid(format!("formato desconocido '{other}' (json, csv o markdown)")).into()),
     };
@@ -698,25 +698,6 @@ async fn export(State(st): State<AppState>, auth: Auth, Query(q): Query<ExportQu
         bytes,
     )
         .into_response())
-}
-
-fn zip_files(files: &[(String, String)]) -> zip::result::ZipResult<Vec<u8>> {
-    use std::io::Write;
-    let mut buf = std::io::Cursor::new(Vec::new());
-    {
-        let mut zip = zip::ZipWriter::new(&mut buf);
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for (path, content) in files {
-            zip.start_file(path.as_str(), opts)?;
-            zip.write_all(content.as_bytes())?;
-        }
-        if files.is_empty() {
-            zip.start_file("LEEME.txt", opts)?;
-            zip.write_all("No hay docs que exportar.\n".as_bytes())?;
-        }
-        zip.finish()?;
-    }
-    Ok(buf.into_inner())
 }
 
 #[derive(Deserialize)]

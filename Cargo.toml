@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/server", "crates/mcp", "crates/cli", "apps/desktop"]
+members = ["crates/core", "crates/server", "crates/mcp", "crates/cli", "crates/clickup", "apps/desktop"]
 # `cargo build` sin argumentos no compila la app de escritorio (requiere webkit2gtk).
-default-members = ["crates/core", "crates/server", "crates/mcp", "crates/cli"]
+default-members = ["crates/core", "crates/server", "crates/mcp", "crates/cli", "crates/clickup"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ license = "AGPL-3.0-or-later"
 orbita-core = { path = "crates/core" }
 orbita-server = { path = "crates/server" }
 orbita-mcp = { path = "crates/mcp" }
+orbita-clickup = { path = "crates/clickup" }
 anyhow = "1"
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

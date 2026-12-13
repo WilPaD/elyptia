@@ -94,8 +94,11 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
 - [x] Mover los datos de «este equipo» a un servidor desde la app de escritorio, conservando
   actividad y fechas, y cambiar después al modo servidor
 
+- [x] Exportar e importar desde la CLI: `orbita export`, `orbita import` y `orbita clickup`
+  (con el servidor o la base local)
+
 Pendiente de la 4.2: importar el tiempo registrado y las asignaciones a otras personas de ClickUp
-(hoy se avisa y se omiten), y exportar/importar desde la CLI.
+(hoy se avisa y se omiten).
 
 ### Etapa 4.3: móvil y sin conexión ✅
 

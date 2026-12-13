@@ -176,6 +176,12 @@ orbita use Sprint                        # lista por defecto para «add»
 orbita doc show 3 > plan.md · echo "- [ ] Idea" | orbita doc append 3 -
 orbita timer start 12 · orbita timer stop · orbita log 12 1h30m
 orbita call get_stats '{"space_id": 1}'  # cualquier herramienta MCP
+
+orbita export --space Trabajo            # copia JSON reimportable (también --format csv|markdown, -o)
+orbita export --format csv | less        # en una tubería sale por la salida estándar
+orbita import copia.json --dry-run       # ver qué se importaría; sin --dry-run, crea espacios nuevos
+orbita import tareas.csv --list Pendientes
+orbita clickup                           # qué hay en ClickUp (pide un token pk_…); luego --spaces "A, B"
 ```
 
 Todas las órdenes aceptan `--json`. También se configura con `ORBITA_URL` y `ORBITA_TOKEN` (o

@@ -821,6 +821,27 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+
+/// Archivos (ruta, texto) en un ZIP: los docs exportados en Markdown.
+pub fn zip_files(files: &[(String, String)]) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (path, content) in files {
+            zip.start_file(path.as_str(), opts)?;
+            zip.write_all(content.as_bytes())?;
+        }
+        if files.is_empty() {
+            zip.start_file("LEEME.txt", opts)?;
+            zip.write_all("No hay docs que exportar.\n".as_bytes())?;
+        }
+        zip.finish()?;
+    }
+    Ok(buf.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

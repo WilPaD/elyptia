@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 orbita-core.workspace = true
 orbita-mcp.workspace = true
+orbita-clickup.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true

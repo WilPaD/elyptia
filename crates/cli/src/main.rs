@@ -7,6 +7,7 @@
 mod backend;
 mod config;
 mod quick;
+mod transfer;
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -47,6 +48,11 @@ const EXAMPLES: &str = "Ejemplos:
   orbita comment 12 \"Hecho, ver PR #42\"
   orbita doc show 3 > plan.md                  Un doc en Markdown
   echo \"- [ ] Nueva idea\" | orbita doc append 3 -
+  orbita export --space Trabajo                Copia de un espacio (JSON)
+  orbita export --format csv -o tareas.csv     Todas las tareas en CSV
+  orbita import copia.json --dry-run           Ver qué se importaría
+  orbita import tareas.csv --list Pendientes   Tareas de una hoja de cálculo
+  orbita clickup                               Qué hay en ClickUp (pide el token)
   orbita call get_stats '{\"space_id\": 1}'     Cualquier herramienta MCP";
 
 #[derive(Subcommand)]
@@ -197,6 +203,53 @@ enum Cmd {
         duration: String,
         #[arg(long)]
         note: Option<String>,
+    },
+    /// Exporta un espacio o todo: json (copia completa, reimportable), csv (tareas) o markdown
+    /// (docs en un ZIP). Sin -o, en la terminal se guarda con el nombre propuesto; en una tubería
+    /// sale por la salida estándar.
+    Export {
+        /// Espacio (id o nombre); sin él, todo
+        #[arg(long)]
+        space: Option<String>,
+        #[arg(long, short, default_value = "json", value_parser = transfer::FORMATS)]
+        format: String,
+        /// Archivo o carpeta de destino («-» para la salida estándar)
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
+    /// Importa una copia de Orbita (.json) o tareas en CSV (.csv). Nunca sobrescribe: crea
+    /// espacios nuevos (JSON) o tareas nuevas (CSV).
+    Import {
+        /// Archivo («-» para la entrada estándar, con --format)
+        file: String,
+        /// json o csv (por defecto, según la extensión)
+        #[arg(long, value_parser = ["json", "csv"])]
+        format: Option<String>,
+        /// CSV: espacio donde crear las tareas (id o nombre)
+        #[arg(long)]
+        space: Option<String>,
+        /// CSV: todas las tareas a esta lista; sin ella se usa la columna «Lista»
+        #[arg(long)]
+        list: Option<String>,
+        /// Solo mostrar qué se importaría, sin guardar nada
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Importa desde ClickUp con un token personal (pk_…, en ClickUp › Ajustes › Apps). Sin
+    /// --spaces muestra qué hay para elegir.
+    Clickup {
+        /// Token de ClickUp (si no, se pide)
+        #[arg(long = "clickup-token", id = "clickup_token", env = "CLICKUP_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+        /// Espacios de ClickUp a importar (ids o nombres separados por comas, o «todos»)
+        #[arg(long)]
+        spaces: Option<String>,
+        /// Sin los comentarios de las tareas
+        #[arg(long)]
+        no_comments: bool,
+        /// Sin los docs
+        #[arg(long)]
+        no_docs: bool,
     },
     /// Herramientas MCP disponibles con este token.
     Tools,
@@ -513,8 +566,329 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             let v = backend.call(&tool, parsed).await?;
             out.json(&v)?;
         }
+        Cmd::Export { space, format, output } => {
+            let space = match space {
+                Some(sp) => Some(resolve_space(&backend.call("list_spaces", json!({})).await?, &sp)?),
+                None => None,
+            };
+            let (bytes, name) = transfer::export(&backend, &format, space).await?;
+            let target = match output {
+                Some(p) if p.as_os_str() == "-" => None,
+                Some(p) if p.is_dir() => Some(p.join(&name)),
+                Some(p) => Some(p),
+                None if std::io::stdout().is_terminal() => Some(PathBuf::from(&name)),
+                None => None,
+            };
+            match target {
+                None => std::io::stdout().write_all(&bytes)?,
+                Some(path) => {
+                    std::fs::write(&path, &bytes).with_context(|| format!("no se pudo escribir {}", path.display()))?;
+                    if json_out {
+                        return out.json(&json!({ "file": path, "bytes": bytes.len() }));
+                    }
+                    println!("Exportado en {} ({})", path.display(), human_size(bytes.len()));
+                }
+            }
+        }
+        Cmd::Import { file, format, space, list, dry_run } => {
+            let format = match format {
+                Some(f) => f,
+                None if file == "-" => bail!("con «-» indica el formato: --format json o --format csv"),
+                None => match std::path::Path::new(&file).extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+                    Some("json") => "json".into(),
+                    Some("csv") | Some("tsv") | Some("txt") => "csv".into(),
+                    _ => bail!("no sé qué formato es «{file}»: usa --format json o --format csv"),
+                },
+            };
+            let raw = if file == "-" {
+                let mut buf = Vec::new();
+                std::io::stdin().read_to_end(&mut buf)?;
+                buf
+            } else {
+                std::fs::read(&file).with_context(|| format!("no se pudo leer {file}"))?
+            };
+            let text = String::from_utf8(raw).map_err(|_| anyhow!("el archivo no está en UTF-8"))?;
+            if format == "json" {
+                if space.is_some() || list.is_some() {
+                    bail!("--space y --list son para CSV: una copia JSON siempre crea espacios nuevos");
+                }
+                let data: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).context("el archivo no es JSON válido")?;
+                let report = transfer::import_json(&backend, data, dry_run).await?;
+                if json_out {
+                    return out.json(&report);
+                }
+                print_import_report(&report);
+            } else {
+                let spaces = backend.call("list_spaces", json!({})).await?;
+                let list_id = match &list {
+                    Some(l) => Some(resolve_list(&spaces, l)?.0),
+                    None => None,
+                };
+                let space_id = match (&space, list_id) {
+                    (Some(sp), _) => resolve_space(&spaces, sp)?.0,
+                    (None, Some(l)) => space_of_list(&spaces, l).ok_or_else(|| anyhow!("no se encuentra el espacio de la lista {l}"))?,
+                    (None, None) => bail!("indica dónde crear las tareas: --space (y opcionalmente --list)"),
+                };
+                let report = transfer::import_csv(&backend, text, space_id, list_id, dry_run).await?;
+                if json_out {
+                    return out.json(&report);
+                }
+                print_csv_report(&report);
+            }
+        }
+        Cmd::Clickup { token, spaces, no_comments, no_docs } => {
+            let token = match token {
+                Some(t) => t.trim().to_string(),
+                None => {
+                    if std::io::stdin().is_terminal() {
+                        eprintln!("Crea un token personal en ClickUp (Ajustes › Apps › API Token) y pégalo aquí.");
+                        eprint!("Token de ClickUp: ");
+                        std::io::stderr().flush()?;
+                    }
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line)?;
+                    line.trim().to_string()
+                }
+            };
+            if !token.starts_with("pk_") {
+                bail!("eso no parece un token personal de ClickUp (empiezan por «pk_»)");
+            }
+            if !json_out {
+                eprintln!("Consultando ClickUp…");
+            }
+            let preview = transfer::clickup_preview(&backend, &token).await?;
+            let Some(wanted) = spaces else {
+                if json_out {
+                    return out.json(&preview);
+                }
+                print_clickup_preview(&preview);
+                return Ok(());
+            };
+            let (team_id, space_ids) = pick_clickup_spaces(&preview, &wanted)?;
+            let req = orbita_clickup::ImportRequest { token, team_id, space_ids, include_comments: !no_comments, include_docs: !no_docs };
+            let tty = std::io::stderr().is_terminal() && !json_out;
+            let report = transfer::clickup_import(&backend, req, |step, calls| {
+                if tty {
+                    eprint!("\r\x1b[2K{step} ({calls} llamadas)");
+                    let _ = std::io::stderr().flush();
+                }
+            })
+            .await;
+            if tty {
+                eprint!("\r\x1b[2K");
+            }
+            let report = report?;
+            if json_out {
+                return out.json(&report);
+            }
+            print_import_report(&report);
+        }
     }
     Ok(())
+}
+
+// ---------- Importar y exportar ----------
+
+fn human_size(n: usize) -> String {
+    match n {
+        n if n >= 1024 * 1024 => format!("{:.1} MB", n as f64 / 1024.0 / 1024.0),
+        n if n >= 1024 => format!("{:.1} KB", n as f64 / 1024.0),
+        n => format!("{n} bytes"),
+    }
+}
+
+/// Espacio por id o por nombre (exacto o por el principio, sin distinguir mayúsculas).
+fn resolve_space(spaces: &Value, wanted: &str) -> anyhow::Result<(i64, String)> {
+    let all: Vec<(i64, String)> = spaces["spaces"].as_array().into_iter().flatten().filter_map(|sp| Some((sp["id"].as_i64()?, s(&sp["name"])))).collect();
+    pick_by_name(&all, wanted, "espacio")
+}
+
+fn pick_by_name<T: Clone + std::fmt::Display + PartialEq + std::str::FromStr>(all: &[(T, String)], wanted: &str, what: &str) -> anyhow::Result<(T, String)> {
+    if let Ok(id) = wanted.trim().parse::<T>() {
+        if let Some(found) = all.iter().find(|(i, _)| *i == id) {
+            return Ok(found.clone());
+        }
+    }
+    let w = wanted.trim().to_lowercase();
+    let exact: Vec<_> = all.iter().filter(|(_, n)| n.to_lowercase() == w).cloned().collect();
+    let found = if exact.is_empty() { all.iter().filter(|(_, n)| n.to_lowercase().starts_with(&w)).cloned().collect() } else { exact };
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => {
+            let names: Vec<&str> = all.iter().map(|(_, n)| n.as_str()).collect();
+            bail!("no existe el {what} «{wanted}». Disponibles: {}", names.join(", "))
+        }
+        many => {
+            let opts: Vec<String> = many.iter().map(|(id, n)| format!("{n} ({id})")).collect();
+            bail!("«{wanted}» coincide con varios: {}. Usa su id.", opts.join(", "))
+        }
+    }
+}
+
+fn space_of_list(spaces: &Value, list_id: i64) -> Option<i64> {
+    spaces["spaces"]
+        .as_array()?
+        .iter()
+        .find(|sp| sp["lists"].as_array().into_iter().flatten().any(|l| l["id"].as_i64() == Some(list_id)))
+        .and_then(|sp| sp["id"].as_i64())
+}
+
+fn print_import_report(r: &Value) {
+    let dry = r["dry_run"].as_bool().unwrap_or(false);
+    println!("{}", if dry { "Vista previa (no se ha guardado nada):" } else { "Importado:" });
+    for sp in r["spaces"].as_array().into_iter().flatten() {
+        if dry {
+            println!("  espacio «{}»", s(&sp["name"]));
+        } else {
+            println!("  espacio «{}» ({})", s(&sp["name"]), sp["id"]);
+        }
+    }
+    let counts: Vec<String> = r["counts"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, n)| n.as_i64().unwrap_or(0) > 0)
+        .map(|(k, n)| format!("{} {}", n, kind_name(k)))
+        .collect();
+    if !counts.is_empty() {
+        println!("  {}", counts.join(", "));
+    }
+    print_warnings(r);
+}
+
+/// Nombre legible de una tabla del export.
+fn kind_name(table: &str) -> &str {
+    match table {
+        "tasks" => "tareas",
+        "lists" => "listas",
+        "folders" => "carpetas",
+        "statuses" => "estados",
+        "docs" => "docs",
+        "comments" => "comentarios",
+        "tags" => "etiquetas",
+        "custom_fields" => "campos",
+        "custom_field_values" => "valores de campos",
+        "task_field_values" => "valores de campos",
+        "task_assignees" => "asignaciones",
+        "task_tags" => "etiquetas en tareas",
+        "task_dependencies" => "dependencias",
+        "time_entries" => "registros de tiempo",
+        "sprints" => "sprints",
+        "dashboards" => "paneles",
+        "automations" => "automatizaciones",
+        "templates" => "plantillas",
+        "views" => "vistas",
+        "activity" => "eventos de actividad",
+        "reminders" => "recordatorios",
+        other => other,
+    }
+}
+
+fn print_warnings(r: &Value) {
+    for w in r["warnings"].as_array().into_iter().flatten() {
+        println!("  ⚠ {}", s(w));
+    }
+}
+
+fn print_csv_report(r: &Value) {
+    let dry = r["dry_run"].as_bool().unwrap_or(false);
+    let rows = r["rows"].as_u64().unwrap_or(0);
+    if dry {
+        println!("Vista previa (no se ha guardado nada): {rows} filas");
+        let cols: Vec<String> = r["columns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| {
+                let role = match c["role"].as_str().unwrap_or("ignored") {
+                    "title" => "título".to_string(),
+                    "description" => "descripción".into(),
+                    "status" => "estado".into(),
+                    "done" => "completada".into(),
+                    "priority" => "prioridad".into(),
+                    "due" => "vencimiento".into(),
+                    "start" => "inicio".into(),
+                    "tags" => "etiquetas".into(),
+                    "assignees" => "responsables".into(),
+                    "list" => "lista".into(),
+                    "folder" => "carpeta".into(),
+                    "points" => "puntos".into(),
+                    "sprint" => "sprint".into(),
+                    "id" => "id".into(),
+                    "parent" => "tarea padre".into(),
+                    "created" => "creada".into(),
+                    "completed" => "completada el".into(),
+                    "field" => format!("campo «{}»", s(&c["field"])),
+                    _ => return format!("{} (se ignora)", s(&c["name"])),
+                };
+                format!("{} → {role}", s(&c["name"]))
+            })
+            .collect();
+        if !cols.is_empty() {
+            println!("  columnas: {}", cols.join(", "));
+        }
+        for t in r["sample"].as_array().into_iter().flatten().take(5) {
+            println!("  · {}", s(&t["title"]));
+        }
+    } else {
+        println!("Importadas {} tareas de {rows} filas", r["created"].as_u64().unwrap_or(0));
+    }
+    for (key, label) in [("lists_created", "listas nuevas"), ("statuses_created", "estados nuevos")] {
+        let names: Vec<String> = r[key].as_array().into_iter().flatten().map(s).collect();
+        if !names.is_empty() {
+            println!("  {label}: {}", names.join(", "));
+        }
+    }
+    print_warnings(r);
+    for e in r["errors"].as_array().into_iter().flatten() {
+        println!("  ✗ {}", s(e));
+    }
+}
+
+fn print_clickup_preview(p: &Value) {
+    println!("ClickUp de {} ({})", s(&p["user"]["username"]), s(&p["user"]["email"]));
+    for t in p["teams"].as_array().into_iter().flatten() {
+        println!("{} (workspace {})", s(&t["name"]), s(&t["id"]));
+        for sp in t["spaces"].as_array().into_iter().flatten() {
+            println!("  {}  (espacio {}): {} listas, {} tareas", s(&sp["name"]), s(&sp["id"]), sp["lists"], sp["tasks"]);
+        }
+    }
+    println!("\nPara importar: orbita clickup --spaces \"Nombre, Otro\" (o --spaces todos)");
+}
+
+/// Espacios elegidos de ClickUp → (workspace, ids). Todos deben ser del mismo workspace.
+fn pick_clickup_spaces(p: &Value, wanted: &str) -> anyhow::Result<(String, Vec<String>)> {
+    let teams = p["teams"].as_array().cloned().unwrap_or_default();
+    let all: Vec<(String, (String, String))> = teams
+        .iter()
+        .flat_map(|t| t["spaces"].as_array().cloned().unwrap_or_default().into_iter().map(move |sp| (s(&t["id"]), (s(&sp["id"]), s(&sp["name"])))))
+        .collect();
+    if all.is_empty() {
+        bail!("no hay espacios en ClickUp");
+    }
+    let chosen: Vec<(String, String)> = if matches!(wanted.trim().to_lowercase().as_str(), "todos" | "all" | "*") {
+        let first_team = all[0].0.clone();
+        if all.iter().any(|(t, _)| *t != first_team) {
+            bail!("tienes varios workspaces: elige los espacios por nombre o id (de uno solo)");
+        }
+        all.iter().map(|(t, (id, _))| (t.clone(), id.clone())).collect()
+    } else {
+        let names: Vec<(String, String)> = all.iter().map(|(_, sp)| sp.clone()).collect();
+        let mut out = Vec::new();
+        for w in wanted.split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            let (id, _) = pick_by_name(&names, w, "espacio de ClickUp")?;
+            let team = all.iter().find(|(_, (i, _))| *i == id).map(|(t, _)| t.clone()).unwrap_or_default();
+            if !out.iter().any(|(_, i)| *i == id) {
+                out.push((team, id));
+            }
+        }
+        out
+    };
+    let team = chosen.first().map(|(t, _)| t.clone()).ok_or_else(|| anyhow!("elige al menos un espacio"))?;
+    if chosen.iter().any(|(t, _)| *t != team) {
+        bail!("los espacios elegidos son de workspaces distintos: impórtalos por separado");
+    }
+    Ok((team, chosen.into_iter().map(|(_, id)| id).collect()))
 }
 
 // ---------- Conexión ----------

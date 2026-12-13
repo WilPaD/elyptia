@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 orbita-core.workspace = true
+orbita-clickup.workspace = true
 orbita-mcp.workspace = true
 anyhow.workspace = true
 axum = { workspace = true, features = ["ws"] }
@@ -25,7 +26,6 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ureq = { version = "3", features = ["json"] }
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 hkdf = "0.12"
 aes-gcm = "0.10"
@@ -39,3 +39,4 @@ http-body-util = "0.1"
 tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["util"] }
 yrs = "0.28"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

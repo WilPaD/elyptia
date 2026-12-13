@@ -200,7 +200,7 @@ fn space_lists(c: &Client, space_id: &str) -> Result<Vec<ListInfo>, String> {
 // Importación
 // =====================================================================
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct ImportRequest {
     pub token: String,
     pub team_id: String,
