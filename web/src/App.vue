@@ -15,6 +15,8 @@ import { checkReminderAlerts } from '@/composables/reminderAlerts'
 import { refreshPush } from '@/composables/push'
 import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
 import { onSynced, onUnauthorized } from '@/lib/api'
+import { realId } from '@/lib/offline'
+import { prefetchForOffline } from '@/lib/prefetch'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -44,9 +46,24 @@ function isBusy(): boolean {
   return !!a && a.id !== 'search' && a.matches('input, textarea, select')
 }
 
-// Tras enviar los cambios hechos sin conexión, se recarga todo del servidor.
+// Tras enviar los cambios hechos sin conexión, se recarga todo del servidor; si se está viendo
+// algo creado sin conexión (id provisional), se pasa a su id real.
 onSynced(() => {
-  if (session.authenticated) void ws.refresh().then(() => ws.remoteTick++)
+  if (!session.authenticated) return
+  void (async () => {
+    const params: Record<string, string> = {}
+    for (const key of ['listId', 'docId', 'spaceId']) {
+      const v = Number(route.params[key])
+      if (v < 0) {
+        const real = await realId(v)
+        if (real > 0) params[key] = String(real)
+      }
+    }
+    if (Object.keys(params).length) await router.replace({ name: route.name!, params: { ...route.params, ...params }, query: route.query })
+    await ws.refresh()
+    ws.remoteTick++
+    void prefetchForOffline(ws.tree, ws.docs)
+  })()
 })
 
 // La sesión caducó o se cerró desde otro dispositivo.
@@ -68,6 +85,8 @@ watch(
     await guard(() => ws.loadTree())
     await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread()), guard(() => ws.loadDocs())])
     ws.startSync(isBusy)
+    // Lo necesario para trabajar sin conexión, en segundo plano.
+    setTimeout(() => void prefetchForOffline(ws.tree, ws.docs), 3000)
     void refreshPush()
     // La primera vez, la introducción (no en la ventana de captura rápida).
     if (!route.meta.bare) void maybeShowOnboarding()

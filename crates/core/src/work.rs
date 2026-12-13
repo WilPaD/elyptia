@@ -255,14 +255,20 @@ impl Db {
 
     /// Inicia el temporizador en una tarea (detiene el que estuviera en marcha).
     pub async fn start_timer(&self, a: &Actor, task_id: i64) -> Result<TimeEntry> {
+        self.start_timer_at(a, task_id, None).await
+    }
+
+    /// Como `start_timer`, con la hora en que se pulsó (hecho sin conexión).
+    pub async fn start_timer_at(&self, a: &Actor, task_id: i64, at: Option<DateTime<Utc>>) -> Result<TimeEntry> {
         self.get_task(a, task_id).await?;
-        self.stop_timer(a).await?;
+        let at = client_now(at);
+        self.stop_timer_at(a, Some(at)).await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO time_entries (task_id, user_id, started_at, via) VALUES (?, ?, ?, ?) RETURNING id",
         )
         .bind(task_id)
         .bind(a.user_id)
-        .bind(ts(Utc::now()))
+        .bind(ts(at))
         .bind(&a.via)
         .fetch_one(&self.pool)
         .await?;
@@ -271,14 +277,20 @@ impl Db {
 
     /// Detiene el temporizador en marcha y devuelve el registro, si había uno.
     pub async fn stop_timer(&self, a: &Actor) -> Result<Option<TimeEntry>> {
+        self.stop_timer_at(a, None).await
+    }
+
+    /// Como `stop_timer`, con la hora en que se pulsó (nunca antes de que empezara).
+    pub async fn stop_timer_at(&self, a: &Actor, at: Option<DateTime<Utc>>) -> Result<Option<TimeEntry>> {
+        let at = client_now(at);
         let id: Option<i64> =
             sqlx::query_scalar("SELECT id FROM time_entries WHERE user_id = ? AND ended_at IS NULL")
                 .bind(a.user_id)
                 .fetch_optional(&self.pool)
                 .await?;
         let Some(id) = id else { return Ok(None) };
-        sqlx::query("UPDATE time_entries SET ended_at = ? WHERE id = ?")
-            .bind(ts(Utc::now()))
+        sqlx::query("UPDATE time_entries SET ended_at = MAX(started_at, ?) WHERE id = ?")
+            .bind(ts(at))
             .bind(id)
             .execute(&self.pool)
             .await?;
@@ -287,6 +299,11 @@ impl Db {
 
     /// Registro manual (p. ej. "45 minutos ayer").
     pub async fn add_time_entry(&self, a: &Actor, task_id: i64, new: NewTimeEntry) -> Result<TimeEntry> {
+        self.add_time_entry_at(a, task_id, new, None).await
+    }
+
+    /// Como `add_time_entry`; sin inicio, termina en `at` (la hora del cliente) en vez de ahora.
+    pub async fn add_time_entry_at(&self, a: &Actor, task_id: i64, new: NewTimeEntry, at: Option<DateTime<Utc>>) -> Result<TimeEntry> {
         self.get_task(a, task_id).await?;
         if !(1..=MAX_ENTRY_MINUTES).contains(&new.minutes) {
             return Err(Error::Invalid("la duración debe estar entre 1 minuto y 7 días".into()));
@@ -296,7 +313,7 @@ impl Db {
             Some(s) => DateTime::parse_from_rfc3339(s)
                 .map(|d| d.with_timezone(&Utc))
                 .map_err(|_| Error::Invalid(format!("fecha de inicio inválida '{s}' (ISO 8601)")))?,
-            None => Utc::now() - duration,
+            None => client_now(at) - duration,
         };
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO time_entries (task_id, user_id, started_at, ended_at, note, via)
@@ -406,3 +423,14 @@ impl Db {
         Ok(())
     }
 }
+
+/// Hora de un cambio hecho sin conexión: la del cliente, pero nunca en el futuro ni más de 30 días
+/// atrás (un reloj mal puesto no debe crear registros absurdos).
+fn client_now(at: Option<DateTime<Utc>>) -> DateTime<Utc> {
+    let now = Utc::now();
+    match at {
+        Some(t) if t <= now && t > now - Duration::days(30) => t,
+        _ => now,
+    }
+}
+

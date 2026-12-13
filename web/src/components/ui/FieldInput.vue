@@ -20,7 +20,7 @@ function onInput(e: Event) {
       const ids = raw
         .split(/[,\s]+/)
         .map((x) => Number(x.replace('#', '')))
-        .filter((n) => Number.isInteger(n) && n > 0)
+        .filter((n) => Number.isInteger(n) && n !== 0)
       emit('change', ids.length ? ids : null)
       break
     }

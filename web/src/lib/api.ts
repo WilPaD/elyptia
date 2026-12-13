@@ -51,13 +51,15 @@ import {
   enqueue,
   flush,
   isCacheable,
+  pointsToUnsent,
   queueable,
-  realId,
+  realPath,
   syncState,
   withPending,
   type SendResult,
 } from './offline'
 import type { PendingOp } from './syncOverlay'
+import { localDocName } from './ydocRegistry'
 
 export const API_BASE = '/api/v1'
 
@@ -90,13 +92,6 @@ class RawBody {
 const UNAVAILABLE = [502, 503, 504]
 const OFFLINE_MESSAGE = 'Sin conexión: podrás hacerlo cuando vuelva.'
 
-/** Tareas creadas sin conexión: su id real si ya se enviaron. */
-async function resolveTemp(path: string): Promise<string> {
-  const m = /\/tasks\/(-\d+)/.exec(path)
-  if (!m) return path
-  const real = await realId(Number(m[1]))
-  return real > 0 ? path.replace(m[0], `/tasks/${real}`) : path
-}
 
 /** Sin conexión: lo guardado (con los cambios pendientes) o la cola. */
 async function offline<T>(method: string, path: string, body: unknown): Promise<T> {
@@ -118,13 +113,15 @@ async function offline<T>(method: string, path: string, body: unknown): Promise<
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  path = await resolveTemp(path)
-  const temp = /\/tasks\/-\d+/.test(path)
+  // Lo creado sin conexión que ya se envió: con su id real.
+  path = await realPath(path)
+  const temp = await pointsToUnsent(path)
   // Lo creado sin conexión que aún no se envió solo existe en este dispositivo.
   if (temp && method === 'GET') {
-    const data = await withPending<T>(path, null)
-    if (data) return data
-    throw new ApiError(404, 'Esta tarea todavía no se ha sincronizado.')
+    const detail = /\/-\d+$/.test(path.split('?')[0]!)
+    const data = await withPending<T>(path, (detail ? null : []) as T | null)
+    if (data !== null && data !== undefined) return data
+    throw new ApiError(404, 'Todavía no se ha sincronizado: estará disponible al volver la conexión.')
   }
   // Con cambios en cola, los nuevos van detrás (para respetar el orden).
   if (method !== 'GET' && (temp || syncState.pending > 0) && queueable(method, path, body)) {
@@ -184,6 +181,12 @@ export function onSynced(fn: () => void) {
 }
 
 async function sendOp(op: PendingOp): Promise<SendResult> {
+  // Un doc creado sin conexión se crea con lo escrito en el dispositivo (su historia Yjs).
+  if (op.method === 'POST' && op.path === '/docs' && op.temp !== undefined) {
+    const { localDocStateB64 } = await import('./ydocStore')
+    const ystate = await localDocStateB64(localDocName(op.temp, null))
+    if (ystate) op = { ...op, body: { ...op.body, ystate } }
+  }
   const headers: Record<string, string> = {
     'X-Requested-With': 'orbita',
     'X-Orbita-Client-Time': String(op.at),
@@ -207,19 +210,46 @@ function scheduleFlush() {
   flushTimer = setTimeout(() => void syncNow(), 300)
 }
 
+/** Tras enviar una operación: lo escrito en un doc nuevo después de crearlo, también. */
+async function afterSent(op: PendingOp, res: SendResult) {
+  const id = (res.json as { id?: number } | null)?.id
+  if (res.ok && op.method === 'POST' && op.path === '/docs' && op.temp !== undefined && typeof id === 'number') {
+    const { adoptCreatedDoc } = await import('./ydocStore')
+    await adoptCreatedDoc(localDocName(op.temp, null), id)
+  }
+}
+
+let pushingDocs = false
+/** Envía los docs editados sin conexión (sin abrirlos). */
+async function syncDocs() {
+  if (pushingDocs) return
+  pushingDocs = true
+  try {
+    const { dirtyDocs } = await import('./ydocRegistry')
+    if (!Object.keys(await dirtyDocs()).length) return
+    const { pushPendingDocs } = await import('./ydocStore')
+    syncState.notices.push(...(await pushPendingDocs()))
+  } finally {
+    pushingDocs = false
+  }
+}
+
 /** Envía ahora los cambios pendientes. */
 export async function syncNow() {
-  if (await flush(sendOp)) {
-    syncState.online = true
-    afterSync?.()
-  }
+  const sent = await flush(sendOp, afterSent)
+  if (sent) syncState.online = true
+  if (syncState.pending === 0 && syncState.online) await syncDocs()
+  if (sent) afterSync?.()
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => void syncNow())
-  // Reintentos mientras quede algo pendiente.
+  // Reintentos mientras quede algo pendiente (cambios o docs editados sin conexión).
   setInterval(() => {
-    if (syncState.pending > 0) void syncNow()
+    void (async () => {
+      const { dirtyDocs } = await import('./ydocRegistry')
+      if (syncState.pending > 0 || Object.keys(await dirtyDocs()).length) void syncNow()
+    })()
   }, 15_000)
 }
 

@@ -35,13 +35,16 @@ const iconFor = (k: ViewKind) => KINDS.find((x) => x.kind === k)?.icon ?? ListIc
 
 const routeListId = computed(() => {
   const n = Number(route.params.listId)
-  return Number.isInteger(n) && n > 0 ? n : null
+  return Number.isInteger(n) && n !== 0 ? n : null
 })
 const routeKind = computed<ViewKind>(() => (route.params.view as ViewKind | undefined) || prefs.view)
 const routeSavedId = computed(() => {
   const n = Number(route.query.v)
-  return Number.isInteger(n) && n > 0 ? n : null
+  return Number.isInteger(n) && n !== 0 ? n : null
 })
+
+/** Texto del buscador (se vacía al cambiar de lista). */
+const searchText = ref('')
 
 // Sincroniza la lista abierta con la URL; sin lista en la URL, abre la última usada o la primera.
 watch(
@@ -103,7 +106,6 @@ async function deleteView(v: SavedView) {
 }
 
 // Búsqueda con espera para no consultar en cada tecla
-const searchText = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchText, (q) => {
   clearTimeout(searchTimer)

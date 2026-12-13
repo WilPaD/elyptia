@@ -124,8 +124,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <div class="spacer" />
       <span v-if="doc" class="muted small save-state">
         <template v-if="saving || dirty"><Loader :size="13" />Guardando…</template>
-        <span v-else-if="collab.state === 'offline'" class="collab-state offline" title="Puedes seguir escribiendo: se envía al servidor cuando vuelva la conexión (mantén la pestaña abierta)"><CloudOff :size="13" />Sin conexión: se enviará al volver</span>
-        <span v-else-if="collab.state === 'readonly'" class="collab-state offline" title="Para editar el doc hace falta conexión con el servidor"><CloudOff :size="13" />Sin conexión: solo lectura</span>
+        <span v-else-if="collab.state === 'offline'" class="collab-state offline" title="Puedes seguir escribiendo: se guarda en este dispositivo y se envía al servidor cuando vuelva la conexión"><CloudOff :size="13" />Sin conexión: guardado en este dispositivo</span>
+        <span v-else-if="collab.state === 'readonly'" class="collab-state offline" title="Este doc no se había abierto en este dispositivo con la versión actual: ábrelo una vez con conexión para poder editarlo sin ella"><CloudOff :size="13" />Sin conexión: solo lectura</span>
         <template v-else-if="collab.state === 'connecting'"><Loader :size="13" />Conectando…</template>
         <template v-else><Check :size="13" />Guardado</template>
       </span>
@@ -153,7 +153,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <span>Editado {{ fmtDateTime(doc.updated_at) }}<template v-if="doc.updated_by_name"> por {{ doc.updated_by_name }}</template></span>
         <span v-if="doc.updated_via" class="via">vía {{ doc.updated_via }}</span>
       </div>
-      <DocEditor :doc-id="doc.id" :content="doc.content" :space-id="doc.space_id" :user="session.user" @status="collab = $event" @open-task="openTask" />
+      <DocEditor
+        :doc-id="doc.id"
+        :content="doc.content"
+        :space-id="doc.space_id"
+        :user="session.user"
+        :ystate="doc.ystate"
+        :yepoch="doc.yepoch"
+        @status="collab = $event"
+        @open-task="openTask"
+      />
       <div v-if="doc.mentions.length" class="doc-mentions">
         <div class="section-title">Tareas mencionadas</div>
         <div class="task-links">

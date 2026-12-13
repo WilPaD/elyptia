@@ -1290,3 +1290,77 @@ async fn fase4_docs_colaborativos_por_websocket() {
         assert!(text_of(doc).contains("Punto nuevo"), "{}", text_of(doc));
     }
 }
+
+#[tokio::test]
+async fn fase4_todo_sin_conexion_idempotencia_temporizador_y_docs() {
+    use base64::Engine;
+    use yrs::updates::decoder::Decode;
+    use yrs::{GetString, ReadTxn, Text, Transact, XmlFragment};
+    let (_, _, mut c) = logged_in().await;
+
+    // Cualquier creación con clave: el reintento recibe la misma respuesta y no duplica
+    let mut first = Value::Null;
+    for _ in 0..2 {
+        c.extra.push(("X-Orbita-Idempotency-Key".into(), "lista-abc".into()));
+        let r = c.post("/api/v1/lists", json!({ "space_id": 1, "name": "Hecha sin red" })).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        if first.is_null() {
+            first = r.json.clone();
+        } else {
+            assert_eq!(r.json, first, "misma respuesta");
+        }
+    }
+    let tree = c.get("/api/v1/tree").await.json;
+    let n = tree[0]["lists"].as_array().unwrap().iter().filter(|l| l["name"] == "Hecha sin red").count();
+    assert_eq!(n, 1);
+    // Los errores no se guardan: un reintento corregido funciona
+    c.extra.push(("X-Orbita-Idempotency-Key".into(), "carpeta-1".into()));
+    assert_eq!(c.post("/api/v1/folders", json!({ "space_id": 1, "name": "" })).await.status, StatusCode::BAD_REQUEST);
+    c.extra.push(("X-Orbita-Idempotency-Key".into(), "carpeta-1".into()));
+    assert_eq!(c.post("/api/v1/folders", json!({ "space_id": 1, "name": "Clientes" })).await.status, StatusCode::OK);
+
+    // Temporizador con la hora en que se pulsó
+    let task = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Medir" })).await.json["id"].as_i64().unwrap();
+    let start = chrono::Utc::now() - chrono::Duration::minutes(50);
+    let stop = start + chrono::Duration::minutes(25);
+    c.extra.push(("X-Orbita-Client-Time".into(), start.timestamp_millis().to_string()));
+    c.post(&format!("/api/v1/tasks/{task}/timer"), json!({})).await;
+    c.extra.push(("X-Orbita-Client-Time".into(), stop.timestamp_millis().to_string()));
+    let r = c.post("/api/v1/timer/stop", json!({})).await;
+    assert_eq!(r.json["duration"], 25 * 60, "{}", r.text);
+    // Un reloj en el futuro no vale: se usa la hora del servidor
+    let future = chrono::Utc::now() + chrono::Duration::days(2);
+    c.extra.push(("X-Orbita-Client-Time".into(), future.timestamp_millis().to_string()));
+    let r = c.post(&format!("/api/v1/tasks/{task}/timer"), json!({})).await;
+    assert!(r.json["started_at"].as_str().unwrap() < future.to_rfc3339().as_str());
+    c.post("/api/v1/timer/stop", json!({})).await;
+
+    // Doc escrito sin conexión: se crea con la misma historia Yjs que el dispositivo
+    let device = orbita_core::collab::new_doc();
+    {
+        let f = device.get_or_insert_xml_fragment("default");
+        let mut txn = device.transact_mut();
+        let p = f.push_back(&mut txn, yrs::XmlElementPrelim::empty("paragraph"));
+        let t = p.push_back(&mut txn, yrs::XmlTextPrelim::new(""));
+        t.insert(&mut txn, 0, "Escrito en el tren");
+    }
+    let state = device.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&state);
+    let r = c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Notas", "ystate": b64 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let id = r.json["id"].as_i64().unwrap();
+    let doc = c.get(&format!("/api/v1/docs/{id}")).await.json;
+    assert_eq!(doc["markdown"], "Escrito en el tren");
+    let epoch = doc["yepoch"].as_str().unwrap().to_string();
+    assert!(!epoch.is_empty());
+    // El estado del servidor es la misma historia: lo que el dispositivo ya tiene no se duplica
+    let server_state = base64::engine::general_purpose::STANDARD.decode(doc["ystate"].as_str().unwrap()).unwrap();
+    device.transact_mut().apply_update(yrs::Update::decode_v1(&server_state).unwrap()).unwrap();
+    let f = device.get_or_insert_xml_fragment("default");
+    let txn = device.transact();
+    assert_eq!(f.len(&txn), 1, "sin duplicar");
+    assert_eq!(f.get_string(&txn), "<paragraph>Escrito en el tren</paragraph>");
+    drop(txn);
+    // La época se mantiene entre lecturas
+    assert_eq!(c.get(&format!("/api/v1/docs/{id}")).await.json["yepoch"], json!(epoch));
+}

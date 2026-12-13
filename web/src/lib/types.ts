@@ -347,6 +347,9 @@ export interface DocSummary {
 }
 
 export interface Doc extends DocSummary {
+  /** Estado Yjs (base64) y su época, para editarlo sin conexión (solo en `GET /docs/{id}`). */
+  ystate?: string
+  yepoch?: string
   content: Record<string, unknown>
   markdown: string
   created_at: string
@@ -512,9 +515,9 @@ export interface PushDevice {
 }
 
 /**
- * Edición colaborativa de un doc. `live`: en vivo; `connecting`: aún no ha llegado; `offline`: se
- * perdió la conexión con el doc abierto (se sigue editando y se envía al volver); `readonly`: sin
- * conexión desde el principio, se muestra lo guardado.
+ * Edición colaborativa de un doc. `live`: en vivo; `connecting`: aún no ha llegado; `offline`: sin
+ * conexión, se edita la copia del dispositivo y se envía al volver; `readonly`: sin conexión y
+ * sin copia (el doc no se había abierto antes), se muestra lo guardado.
  */
 export interface CollabStatus {
   state: 'connecting' | 'live' | 'offline' | 'readonly'

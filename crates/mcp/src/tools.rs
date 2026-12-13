@@ -871,6 +871,7 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                     title: req_str(a, "title")?,
                     markdown: opt_str(a, "markdown")?,
                     content: None,
+                    ystate: None,
                 })
                 .await
                 .map_err(err)?;

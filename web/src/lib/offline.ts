@@ -1,16 +1,33 @@
 // Trabajo sin conexión.
 //
 // - Cada respuesta de lectura (GET) se guarda en IndexedDB; sin conexión se usa la guardada.
-// - Crear, cambiar y borrar tareas y comentar se pueden hacer sin conexión: van a una cola y la
-//   interfaz los muestra ya aplicados (syncOverlay). Al volver la conexión se envían en orden, con
-//   la hora en que se hicieron: el servidor decide campo a campo (gana el último cambio) y no
-//   duplica creaciones al reintentar.
+// - Casi todo se puede hacer sin conexión (crear espacios, listas, tareas, docs, sprints…; cambiar
+//   y borrar): va a una cola y la interfaz lo muestra ya aplicado (syncOverlay). Lo creado lleva un
+//   id provisional (negativo) que los cambios siguientes pueden usar. Al volver la conexión se
+//   envía en orden, con la hora en que se hizo: en las tareas el servidor decide campo a campo
+//   (gana el último cambio), y ninguna creación se duplica al reintentar.
+// - Solo necesitan conexión la cuenta (sesiones, contraseña, tokens), importar y exportar y las
+//   notificaciones push.
 // - Al cerrar sesión se borra todo lo guardado en el dispositivo.
 
 import { reactive } from 'vue'
 import { idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
-import { overlayTaskDetail, overlayTaskList, remapOp, type OverlayCtx, type PendingOp } from './syncOverlay'
-import type { AuthStatus, SpaceTree, TaskDetail, Task } from './types'
+import { clearLocalDocs } from './ydocRegistry'
+import {
+  hasTempRef,
+  overlayCollection,
+  overlayDetail,
+  overlayTaskDetail,
+  overlayTaskList,
+  overlayTimer,
+  overlayTree,
+  provisional,
+  remapOp,
+  remapPath,
+  type OverlayCtx,
+  type PendingOp,
+} from './syncOverlay'
+import type { AuthStatus, SpaceTree, TaskDetail, Task, TimeEntry } from './types'
 
 export const syncState = reactive({
   /** Hay conexión con el servidor. */
@@ -77,6 +94,7 @@ export async function claimFor(userId: number | null) {
 }
 
 export async function clearOffline() {
+  await clearLocalDocs()
   await idbClear('cache')
   await idbClear('meta')
   ops = []
@@ -85,40 +103,140 @@ export async function clearOffline() {
   syncState.notices = []
 }
 
-async function ctx(): Promise<OverlayCtx> {
-  const tree = (await cacheGet<SpaceTree[]>('/tree')) ?? null
+async function ctx(pending: PendingOp[]): Promise<OverlayCtx> {
   const status = await cacheGet<AuthStatus>('/auth/status')
-  return { tree, me: status?.user ? { id: status.user.id, username: status.user.username, name: status.user.name } : null }
+  const me = status?.user ? { id: status.user.id, username: status.user.username, name: status.user.name } : null
+  const cached = (await cacheGet<SpaceTree[]>('/tree')) ?? null
+  // El árbol con lo pendiente: así una tarea en una lista nueva sabe sus estados.
+  return { tree: cached ? overlayTree(cached, pending, me) : null, me }
 }
+
+/** Una tarea de alguna lista guardada (para abrirla sin conexión aunque no se abriera antes). */
+async function findCachedTask(id: number): Promise<Task | null> {
+  for (const key of await idbKeys('cache')) {
+    if (!key.startsWith('/tasks?')) continue
+    const found = (await cacheGet<Task[]>(key))?.find((t) => t.id === id)
+    if (found) return found
+  }
+  return null
+}
+
+/** Tipos con detalle `/{tipo}/{id}` que se pueden crear o cambiar sin conexión. */
+const DETAIL_TYPES = ['docs', 'sprints', 'views', 'automations', 'dashboards', 'templates']
 
 /** Aplica los cambios pendientes a una lectura (guardada o recién llegada). */
 export async function withPending<T>(path: string, data: T | null): Promise<T | null> {
   await load()
-  if (!ops.length) return data
   const [p, query = ''] = path.split('?')
-  const pending = ops.map((o) => remapOp(o, ids))
-  if (p === '/tasks' && Array.isArray(data)) return overlayTaskList(query, data as Task[], pending, await ctx()) as T
   const m = /^\/tasks\/(-?\d+)$/.exec(p!)
-  if (m) return overlayTaskDetail(Number(m[1]), data as TaskDetail | null, pending, await ctx()) as T | null
+  // Una tarea que no se abrió antes: su versión de la lista sirve de base.
+  if (m && data === null) {
+    const t = await findCachedTask(Number(m[1]))
+    if (t) data = { ...t, subtasks: [], comments: [], statuses: [], blocked_by: [], blocking: [], time_entries: [], activity: [], mentioned_in: [], reminders: [] } as T
+  }
+  if (!ops.length) return data
+  const pending = ops.map((o) => remapOp(o, ids))
+  const c = await ctx(pending)
+  if (p === '/tree' && Array.isArray(data)) return c.tree as T
+  if (p === '/tasks' && Array.isArray(data)) return overlayTaskList(query, data as Task[], pending, c) as T
+  if (m) {
+    const detail = overlayTaskDetail(Number(m[1]), data as TaskDetail | null, pending, c)
+    if (detail && !detail.statuses.length) detail.statuses = c.tree?.flatMap((s) => s.lists).find((l) => l.id === detail.list_id)?.statuses ?? []
+    return detail as T | null
+  }
+  if (p === '/timer') return overlayTimer(data as TimeEntry | null, pending, c) as T
+  const parts = p!.split('/').filter(Boolean)
+  if (parts.length === 2 && DETAIL_TYPES.includes(parts[0]!) && /^-?\d+$/.test(parts[1]!)) {
+    return overlayDetail(p!, data as { id: number } | null, pending, c) as T | null
+  }
+  if (Array.isArray(data)) return overlayCollection(path, data as { id: number }[], pending, c) as T
   return data
 }
 
-/** Id real de una tarea creada sin conexión, si ya se envió. */
+/** Id real de algo creado sin conexión, si ya se envió. */
 export async function realId(id: number): Promise<number> {
   await load()
   return ids[id] ?? id
 }
 
+/** Cambia en una ruta los ids provisionales que ya tienen id real. */
+export async function realPath(path: string): Promise<string> {
+  await load()
+  return remapPath(path, ids)
+}
+
+/** ¿La ruta apunta a algo creado sin conexión que aún no se ha enviado? */
+export async function pointsToUnsent(path: string): Promise<boolean> {
+  return hasTempRef(await realPath(path))
+}
+
 // ---------- Cola ----------
+
+/** Solo con conexión: la cuenta, importar y exportar, y las notificaciones push. */
+const ONLINE_ONLY = [/^\/auth\//, /^\/tokens/, /^\/import/, /^\/export/, /^\/backup/, /^\/push\//, /^\/settings\/test-notification/]
+
+const NOUNS: Record<string, string> = {
+  spaces: 'un espacio',
+  folders: 'una carpeta',
+  lists: 'una lista',
+  statuses: 'un estado',
+  fields: 'un campo',
+  docs: 'un doc',
+  sprints: 'un sprint',
+  views: 'una vista',
+  automations: 'una automatización',
+  dashboards: 'un panel',
+  templates: 'una plantilla',
+  time: 'un registro de tiempo',
+  reminders: 'un recordatorio',
+  tasks: 'una tarea',
+  settings: 'los ajustes',
+}
 
 /** ¿Se puede hacer sin conexión? Devuelve la etiqueta para los avisos, o null. */
 export function queueable(method: string, path: string, body: unknown): string | null {
+  if (method === 'GET' || ONLINE_ONLY.some((r) => r.test(path))) return null
   const b = (body ?? {}) as Record<string, unknown>
-  if (method === 'POST' && path === '/tasks') return `crear «${String(b.title ?? '')}»`
-  if (method === 'PATCH' && /^\/tasks\/-?\d+$/.test(path)) return 'cambiar una tarea'
-  if (method === 'DELETE' && /^\/tasks\/-?\d+$/.test(path)) return 'eliminar una tarea'
-  if (method === 'POST' && /^\/tasks\/-?\d+\/comments$/.test(path)) return 'comentar'
-  return null
+  const p = path.split('?')[0]!
+  if (method === 'POST' && p === '/tasks') return `crear «${String(b.title ?? '')}»`
+  if (method === 'PATCH' && /^\/tasks\/-?\d+$/.test(p)) return 'cambiar una tarea'
+  if (method === 'DELETE' && /^\/tasks\/-?\d+$/.test(p)) return 'eliminar una tarea'
+  if (method === 'POST' && /\/comments$/.test(p)) return 'comentar'
+  if (/\/complete$/.test(p)) return 'completar una tarea'
+  if (/\/timer$/.test(p)) return 'iniciar el temporizador'
+  if (p === '/timer/stop') return 'parar el temporizador'
+  if (/\/dependencies/.test(p)) return 'cambiar las dependencias de una tarea'
+  if (/\/apply$/.test(p)) return 'aplicar una plantilla'
+  if (/\/template$/.test(p)) return 'guardar una plantilla'
+  if (p.startsWith('/inbox')) return 'marcar avisos como leídos'
+  const segs = p.split('/').filter(Boolean)
+  const type = method === 'POST' ? segs[segs.length - 1]! : segs[0]!
+  const noun = NOUNS[type] ?? 'un elemento'
+  const verb = method === 'POST' ? 'crear' : method === 'DELETE' ? 'eliminar' : 'cambiar'
+  const name = b.name ?? b.title
+  return typeof name === 'string' && name && method !== 'DELETE' ? `${verb} ${noun} «${name}»` : `${verb} ${noun}`
+}
+
+/** Quita de la cola lo que apunta a algo que ya no se creará (y lo que dependa de ello). */
+function cancelCreated(temp: number) {
+  const doomed = new Set<number>([temp])
+  const refers = (o: PendingOp) => [...doomed].some((id) => new RegExp(`(^|[^\\d])${id}(?!\\d)`).test(JSON.stringify({ p: o.path, b: o.body ?? null })))
+  let changed = true
+  while (changed) {
+    changed = false
+    const keep: PendingOp[] = []
+    for (const o of ops) {
+      if ((o.temp !== undefined && doomed.has(o.temp)) || refers(o)) {
+        if (o.temp !== undefined && !doomed.has(o.temp)) {
+          doomed.add(o.temp)
+          changed = true
+        }
+        continue
+      }
+      keep.push(o)
+    }
+    ops = keep
+  }
 }
 
 let tempSeq = 0
@@ -126,32 +244,49 @@ let tempSeq = 0
 export async function enqueue(method: PendingOp['method'], path: string, body: Record<string, unknown> | undefined, label: string): Promise<unknown> {
   await load()
   const op: PendingOp = { at: Date.now(), method, path, body, label }
+  const newTemp = () => -(Date.now() * 100 + (tempSeq++ % 100))
   if (method === 'POST') {
     op.key = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
-    op.temp = -(Date.now() * 10 + (tempSeq++ % 10))
+    op.temp = newTemp()
+    // Una lista nueva trae sus estados: ids provisionales para poder usarlos ya.
+    if (path === '/lists') op.extra = { statuses: [newTemp(), newTemp(), newTemp()] }
   }
-  // Si la tarea se creó sin conexión y luego se borra, basta con no crearla.
-  const target = /^\/tasks\/(-\d+)$/.exec(path)
-  if (method === 'DELETE' && target) {
-    const tid = Number(target[1])
-    if (ids[tid] === undefined) {
-      ops = ops.filter((o) => o.temp !== tid && !o.path.startsWith(`/tasks/${tid}`) && o.body?.parent_id !== tid)
-      await saveQueue()
-      return undefined
-    }
+  // Si algo se creó sin conexión y luego se borra, basta con no crearlo (ni lo que dependa).
+  const target = /\/(-\d{6,})$/.exec(path)
+  if (method === 'DELETE' && target && ids[Number(target[1])] === undefined) {
+    cancelCreated(Number(target[1]))
+    await saveQueue()
+    return undefined
   }
   ops.push(op)
   await saveQueue()
   if (method === 'DELETE') return undefined
-  if (method === 'POST' && path === '/tasks') {
-    return (await withPending(`/tasks/${op.temp}`, null)) ?? { id: op.temp }
-  }
-  if (method === 'POST') {
-    const detail = await withPending(path.replace(/\/comments$/, ''), (await cacheGet<TaskDetail>(path.replace(/\/comments$/, ''))) ?? null)
+  const p = path.split('?')[0]!
+  if (method === 'POST' && p === '/tasks') return (await withPending(`/tasks/${op.temp}`, null)) ?? { id: op.temp }
+  if (method === 'POST' && /\/comments$/.test(p)) {
+    const taskPath = p.replace(/\/comments$/, '')
+    const detail = await withPending(taskPath, (await cacheGet<TaskDetail>(taskPath)) ?? null)
     return detail?.comments[detail.comments.length - 1]
   }
-  const cached = (await cacheGet<TaskDetail>(path)) ?? null
-  return (await withPending(path, cached)) ?? { id: Number(path.split('/').pop()) }
+  const complete = /^(\/tasks\/-?\d+)\/complete$/.exec(p)
+  if (complete) return await withPending(complete[1]!, (await cacheGet<TaskDetail>(complete[1]!)) ?? null)
+  if (p === '/timer/stop') return null
+  if (method === 'POST') {
+    // Lo creado, tal como lo verá la interfaz (con lo que añade el servidor: estados, etc.).
+    const pending = ops.map((o) => remapOp(o, ids))
+    const c = await ctx(pending)
+    if (p === '/spaces' || p === '/lists' || p === '/folders' || /\/(statuses|fields)$/.test(p)) {
+      const all = c.tree ?? []
+      const found =
+        all.find((s) => s.id === op.temp) ??
+        all.flatMap((s) => [...s.lists, ...s.folders, ...s.fields]).find((x) => x.id === op.temp) ??
+        all.flatMap((s) => s.lists.flatMap((l) => l.statuses)).find((x) => x.id === op.temp)
+      if (found) return found
+    }
+    return provisional(op, c) ?? { id: op.temp }
+  }
+  const cached = (await cacheGet<{ id: number }>(path)) ?? null
+  return (await withPending(path, cached)) ?? { id: Number(path.split('/').pop()), ...(body ?? {}) }
 }
 
 export interface SendResult {
@@ -177,7 +312,7 @@ const FIELD_NAMES: Record<string, string> = {
  * Envía la cola en orden. `send` hace la petición; si lanza (sin conexión) se para y se reintenta
  * más tarde. Devuelve true si se envió algo.
  */
-export async function flush(send: (op: PendingOp) => Promise<SendResult>): Promise<boolean> {
+export async function flush(send: (op: PendingOp) => Promise<SendResult>, after?: (op: PendingOp, res: SendResult) => Promise<void>): Promise<boolean> {
   await load()
   if (!ops.length || syncState.syncing) return false
   syncState.syncing = true
@@ -194,10 +329,13 @@ export async function flush(send: (op: PendingOp) => Promise<SendResult>): Promi
       }
       sent = true
       if (res.ok) {
-        if (op.temp !== undefined && op.path === '/tasks') {
-          const id = (res.json as { id?: number } | null)?.id
-          if (typeof id === 'number') ids[op.temp] = id
-        }
+        const json = res.json as { id?: number; statuses?: { id: number }[] } | null
+        if (op.temp !== undefined && typeof json?.id === 'number') ids[op.temp] = json.id
+        op.extra?.statuses?.forEach((temp, i) => {
+          const real = json?.statuses?.[i]?.id
+          if (typeof real === 'number') ids[temp] = real
+        })
+        await after?.(op, res)
         if (res.ignored) {
           const fields = res.ignored.split(',').map((f) => FIELD_NAMES[f] ?? f)
           syncState.notices.push(`Al ${op.label}: no se cambió ${fields.join(', ')} porque alguien lo cambió después.`)

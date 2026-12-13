@@ -1,7 +1,7 @@
 // Cambios pendientes (hechos sin conexión) aplicados sobre los datos guardados, para que lo que
 // se ve ya los incluya. Funciones puras.
 
-import type { Comment, SpaceTree, Task, TaskDetail, UserRef } from './types'
+import type { Comment, CustomField, Doc, Folder, List, Space, SpaceTree, Status, Task, TaskDetail, TimeEntry, UserRef } from './types'
 
 export interface PendingOp {
   /** Cuándo se hizo (ms). */
@@ -15,7 +15,20 @@ export interface PendingOp {
   temp?: number
   /** Para los avisos: «crear «Comprar pan»». */
   label: string
+  /** Ids provisionales de lo que el servidor crea por su cuenta (los estados de una lista nueva). */
+  extra?: { statuses?: number[] }
 }
+
+/** Los ids provisionales son negativos y grandes (no se confunden con otros números negativos). */
+export const isTempId = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n < -100_000
+const TEMP_IN_TEXT = /-\d{6,}/g
+
+/** Estados que el servidor crea en cada lista nueva. */
+export const DEFAULT_STATUSES: [string, string, boolean][] = [
+  ['Por hacer', '#94a3b8', false],
+  ['En progreso', '#3b82f6', false],
+  ['Hecho', '#22c55e', true],
+]
 
 export interface OverlayCtx {
   tree: SpaceTree[] | null
@@ -113,6 +126,18 @@ export function buildTask(op: PendingOp, ctx: OverlayCtx, parentList?: number): 
   return mergeTask(base, rest, ctx, op.at)
 }
 
+/** Completar (`POST /tasks/{id}/complete`): pasa al primer estado terminado de su lista. */
+function markDone<T extends Task>(t: T, ctx: OverlayCtx, at: number): T {
+  const done = listOf(ctx, t.list_id)?.list.statuses.find((s) => s.is_done)
+  if (!done) return { ...t, is_done: true }
+  return mergeTask(t, { status_id: done.id }, ctx, at)
+}
+
+const completeOf = (op: PendingOp) => {
+  const m = op.method === 'POST' ? /^\/tasks\/(-?\d+)\/complete$/.exec(op.path) : null
+  return m ? Number(m[1]) : null
+}
+
 const taskIdOf = (path: string) => {
   const m = /^\/tasks\/(-?\d+)(\/comments)?$/.exec(path.split('?')[0]!)
   return m ? { id: Number(m[1]), comments: !!m[2] } : null
@@ -139,6 +164,11 @@ export function overlayTaskList(query: string, tasks: Task[], ops: PendingOp[], 
       if (topLevel && t.parent_id !== null) continue
       if (text && !t.title.toLowerCase().includes(text)) continue
       out.push(t)
+      continue
+    }
+    const completed = completeOf(op)
+    if (completed !== null) {
+      out = out.map((t) => (t.id === completed ? markDone(t, ctx, op.at) : t))
       continue
     }
     const target = taskIdOf(op.path)
@@ -168,6 +198,19 @@ export function overlayTaskDetail(id: number, detail: TaskDetail | null, ops: Pe
       if (t) out = { ...out, subtasks: [...out.subtasks, t] }
       continue
     }
+    const completed = completeOf(op)
+    if (completed !== null) {
+      if (completed === id) out = markDone(out, ctx, op.at)
+      else out = { ...out, subtasks: out.subtasks.map((s) => (s.id === completed ? markDone(s, ctx, op.at) : s)) }
+      continue
+    }
+    const sub = /^\/tasks\/(-?\d+)\/(time|reminders)$/.exec(op.path)
+    if (sub && Number(sub[1]) === id && op.method === 'POST') {
+      const item = provisional(op, ctx)
+      if (item && sub[2] === 'time') out = { ...out, time_entries: [...out.time_entries, item as unknown as TimeEntry], time_spent: out.time_spent + Number(item.duration ?? 0) }
+      if (item && sub[2] === 'reminders') out = { ...out, reminders: [...out.reminders, item as unknown as TaskDetail['reminders'][number]] }
+      continue
+    }
     const target = taskIdOf(op.path)
     if (!target) continue
     if (target.id === id && target.comments && op.method === 'POST') {
@@ -192,16 +235,210 @@ export function overlayTaskDetail(id: number, detail: TaskDetail | null, ops: Pe
   return out
 }
 
+/** Cambia ids provisionales por los reales en cualquier valor (números y claves de objetos). */
+export function remapValue<T>(v: T, ids: Record<number, number>): T {
+  if (isTempId(v)) return (ids[v] ?? v) as T
+  if (Array.isArray(v)) return v.map((x) => remapValue(x, ids)) as T
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      const key = /^-\d{6,}$/.test(k) && ids[Number(k)] !== undefined ? String(ids[Number(k)]) : k
+      out[key] = remapValue(x, ids)
+    }
+    return out as T
+  }
+  return v
+}
+
+/** Cambia ids provisionales por los reales en una ruta (`/lists/-123/views`, `?list_id=-123`). */
+export function remapPath(path: string, ids: Record<number, number>): string {
+  return path.replace(TEMP_IN_TEXT, (m) => (ids[Number(m)] !== undefined ? String(ids[Number(m)]) : m))
+}
+
+/** ¿La ruta apunta a algo que todavía solo existe en este dispositivo? */
+export const hasTempRef = (path: string) => /(^|[/=])-\d{6,}/.test(path)
+
 /** Cambia ids provisionales por los reales en una operación pendiente. */
 export function remapOp(op: PendingOp, ids: Record<number, number>): PendingOp {
-  const path = op.path.replace(/\/tasks\/(-\d+)/, (m, id: string) => (ids[Number(id)] !== undefined ? `/tasks/${ids[Number(id)]}` : m))
-  let body = op.body
-  if (body) {
-    body = { ...body }
-    for (const k of ['parent_id', 'task_id']) {
-      const v = body[k]
-      if (typeof v === 'number' && v < 0 && ids[v] !== undefined) body[k] = ids[v]
+  return { ...op, path: remapPath(op.path, ids), body: op.body === undefined ? undefined : remapValue(op.body, ids) }
+}
+
+// ---------- Árbol de espacios ----------
+
+const maxPos = (xs: { position: number }[]) => xs.reduce((m, x) => Math.max(m, x.position), 0)
+const pick = <T extends object>(target: T, patch: Record<string, unknown>, keys: string[]): T => {
+  const out = { ...target } as Record<string, unknown>
+  for (const k of keys) if (k in patch && patch[k] !== undefined) out[k] = patch[k]
+  return out as T
+}
+const seg = (path: string) => path.split('?')[0]!.split('/').filter(Boolean)
+
+/** Lista provisional (con los estados que el servidor creará). */
+function buildList(op: PendingOp, spaceId: number): List {
+  const b = op.body ?? {}
+  const temps = op.extra?.statuses ?? []
+  return {
+    id: op.temp!,
+    space_id: spaceId,
+    folder_id: (b.folder_id as number | null | undefined) ?? null,
+    name: String(b.name ?? ''),
+    position: Number.MAX_SAFE_INTEGER / 2,
+    created_at: iso(op.at),
+    statuses: DEFAULT_STATUSES.map(([name, color, done], i) => ({ id: temps[i] ?? op.temp! - 1 - i, list_id: op.temp!, name, color, position: i + 1, is_done: done })),
+  }
+}
+
+/** Árbol (`/tree`) con los espacios, carpetas, listas, estados y campos pendientes. */
+export function overlayTree(tree: SpaceTree[], ops: PendingOp[], me: UserRef | null): SpaceTree[] {
+  let out: SpaceTree[] = tree.map((s) => ({ ...s, folders: [...s.folders], lists: s.lists.map((l) => ({ ...l, statuses: [...l.statuses] })), fields: [...s.fields] }))
+  const space = (id: unknown) => out.find((s) => s.id === id)
+  const listById = (id: number) => out.flatMap((s) => s.lists).find((l) => l.id === id)
+  for (const op of ops) {
+    const p = seg(op.path)
+    const b = op.body ?? {}
+    const id = Number(p[1])
+    if (op.method === 'POST' && op.path === '/spaces' && op.temp !== undefined) {
+      const s: Space = { id: op.temp, name: String(b.name ?? ''), color: String(b.color ?? '#14b8a6'), position: maxPos(out) + 1, created_at: iso(op.at), agent_instructions: '' }
+      out.push({ ...s, role: 'owner', folders: [], lists: [], fields: [], members: me ? [{ ...me, role: 'owner', can_login: true }] : [] })
+    } else if (p[0] === 'spaces' && p.length === 2 && op.method === 'PATCH') {
+      out = out.map((s) => (s.id === id ? pick(s, b, ['name', 'color', 'position', 'agent_instructions']) : s))
+    } else if (p[0] === 'spaces' && p.length === 2 && op.method === 'DELETE') {
+      out = out.filter((s) => s.id !== id)
+    } else if (op.method === 'POST' && op.path === '/folders' && op.temp !== undefined) {
+      const s = space(b.space_id)
+      if (s) s.folders.push({ id: op.temp, space_id: s.id, name: String(b.name ?? ''), position: maxPos(s.folders) + 1, created_at: iso(op.at) } satisfies Folder)
+    } else if (p[0] === 'folders' && p.length === 2 && op.method !== 'POST') {
+      for (const s of out) {
+        if (op.method === 'PATCH') s.folders = s.folders.map((f) => (f.id === id ? pick(f, b, ['name', 'position']) : f))
+        else {
+          s.folders = s.folders.filter((f) => f.id !== id)
+          s.lists = s.lists.filter((l) => l.folder_id !== id)
+        }
+      }
+    } else if (op.method === 'POST' && op.path === '/lists' && op.temp !== undefined) {
+      const s = space(b.space_id)
+      if (s) s.lists.push(buildList(op, s.id))
+    } else if (p[0] === 'lists' && p.length === 2 && op.method === 'PATCH') {
+      const l = listById(id)
+      if (!l) continue
+      const moved = pick(l, b, ['name', 'position', 'folder_id'])
+      for (const s of out) s.lists = s.lists.filter((x) => x.id !== id)
+      const target = space(typeof b.space_id === 'number' ? b.space_id : l.space_id)
+      target?.lists.push({ ...moved, space_id: target.id })
+    } else if (p[0] === 'lists' && p.length === 2 && op.method === 'DELETE') {
+      for (const s of out) s.lists = s.lists.filter((l) => l.id !== id)
+    } else if (op.method === 'POST' && p[0] === 'lists' && p[2] === 'statuses' && op.temp !== undefined) {
+      const l = listById(id)
+      if (l) l.statuses.push({ id: op.temp, list_id: l.id, name: String(b.name ?? ''), color: String(b.color ?? '#94a3b8'), position: maxPos(l.statuses) + 1, is_done: !!b.is_done } satisfies Status)
+    } else if (p[0] === 'statuses' && p.length === 2 && op.method !== 'POST') {
+      for (const l of out.flatMap((s) => s.lists)) {
+        l.statuses = op.method === 'PATCH' ? l.statuses.map((x) => (x.id === id ? pick(x, b, ['name', 'color', 'is_done', 'position']) : x)) : l.statuses.filter((x) => x.id !== id)
+      }
+    } else if (op.method === 'POST' && p[0] === 'spaces' && p[2] === 'fields' && op.temp !== undefined) {
+      const s = space(id)
+      const options = ((b.options as { id?: string; name?: string; color?: string | null }[] | undefined) ?? []).map((o, i) => ({ id: o.id ?? `nueva-${i}`, name: String(o.name ?? ''), color: o.color ?? null }))
+      if (s) s.fields.push({ id: op.temp, space_id: s.id, name: String(b.name ?? ''), kind: b.kind as CustomField['kind'], options, position: maxPos(s.fields) + 1 })
+    } else if (p[0] === 'fields' && p.length === 2 && op.method !== 'POST') {
+      for (const s of out) s.fields = op.method === 'PATCH' ? s.fields.map((f) => (f.id === id ? pick(f, b, ['name', 'options', 'position']) : f)) : s.fields.filter((f) => f.id !== id)
     }
   }
-  return { ...op, path, body }
+  const byPos = (a: { position: number }, c: { position: number }) => a.position - c.position
+  out.sort(byPos)
+  for (const s of out) {
+    s.folders.sort(byPos)
+    s.lists.sort(byPos)
+    for (const l of s.lists) l.statuses.sort(byPos)
+  }
+  return out
+}
+
+// ---------- Colecciones y detalles genéricos ----------
+
+/** Objeto provisional de una creación pendiente (la forma que devolvería el servidor). */
+export function provisional(op: PendingOp, ctx: OverlayCtx): Record<string, unknown> | null {
+  if (op.method !== 'POST' || op.temp === undefined) return null
+  const b = op.body ?? {}
+  const p = seg(op.path)
+  const base = { ...b, id: op.temp }
+  const now = iso(op.at)
+  if (op.path === '/docs') {
+    const d: Doc = {
+      id: op.temp, space_id: Number(b.space_id), title: String(b.title ?? ''), position: Number.MAX_SAFE_INTEGER / 2,
+      updated_at: now, updated_by_name: ctx.me?.name ?? null, updated_via: null,
+      content: { type: 'doc', content: [{ type: 'paragraph' }] }, markdown: String(b.markdown ?? ''),
+      created_at: now, created_by_name: ctx.me?.name ?? null, created_via: null, mentions: [],
+    }
+    return d as unknown as Record<string, unknown>
+  }
+  if (p[0] === 'spaces' && p[2] === 'sprints') return { goal: '', ...base, space_id: Number(p[1]) }
+  if (p[0] === 'lists' && p[2] === 'views') return { config: {}, ...base, list_id: Number(p[1]), position: Number.MAX_SAFE_INTEGER / 2 }
+  if (p[0] === 'spaces' && p[2] === 'automations') return { list_id: null, enabled: true, conditions: [], ...base, space_id: Number(p[1]), run_count: 0, last_run_at: null, last_error: null }
+  if (p[0] === 'spaces' && p[2] === 'dashboards') return { widgets: [], ...base, space_id: Number(p[1]), position: Number.MAX_SAFE_INTEGER / 2 }
+  if (p[0] === 'tasks' && p[2] === 'time') {
+    const minutes = Number(b.minutes ?? 0)
+    const start = typeof b.started_at === 'string' ? b.started_at : iso(op.at - minutes * 60_000)
+    return { id: op.temp, task_id: Number(p[1]), task_title: '', user_id: ctx.me?.id ?? 0, user_name: ctx.me?.name ?? '', started_at: start, ended_at: iso(new Date(start).getTime() + minutes * 60_000), duration: minutes * 60, note: String(b.note ?? ''), via: null } satisfies TimeEntry
+  }
+  if (p[0] === 'tasks' && p[2] === 'timer') {
+    return { id: op.temp, task_id: Number(p[1]), task_title: '', user_id: ctx.me?.id ?? 0, user_name: ctx.me?.name ?? '', started_at: now, ended_at: null, duration: 0, note: '', via: null } satisfies TimeEntry
+  }
+  if (p[0] === 'tasks' && p[2] === 'reminders') return { note: '', ...base, task_id: Number(p[1]), task_title: '', user_id: ctx.me?.id ?? 0, sent_at: null }
+  return base
+}
+
+/**
+ * Colección (`/docs?space_id=1`, `/spaces/1/sprints`, `/lists/3/views`…) con lo pendiente: se
+ * añade lo creado en esa misma ruta y se aplican cambios y borrados de sus elementos
+ * (`/sprints/5`, `/views/7`…).
+ */
+export function overlayCollection<T extends { id: number }>(path: string, items: T[], ops: PendingOp[], ctx: OverlayCtx): T[] {
+  const [p, query = ''] = path.split('?')
+  const q = new URLSearchParams(query)
+  const type = seg(p!).at(-1)
+  let out = [...items]
+  for (const op of ops) {
+    const s = seg(op.path)
+    if (op.method === 'POST' && op.path === p) {
+      const item = provisional(op, ctx)
+      if (!item) continue
+      let ok = true
+      for (const [k, v] of q) {
+        if (k === 'q') ok &&= String(item.title ?? item.name ?? '').toLowerCase().includes(v.toLowerCase())
+        else if (k in item && String(item[k]) !== v) ok = false
+      }
+      if (ok) out.push(item as unknown as T)
+    } else if (s.length === 2 && s[0] === type) {
+      const id = Number(s[1])
+      if (op.method === 'DELETE') out = out.filter((x) => x.id !== id)
+      if (op.method === 'PATCH') out = out.map((x) => (x.id === id ? { ...x, ...(op.body ?? {}), id } : x))
+    }
+  }
+  return out
+}
+
+/** Detalle (`/docs/5`, `/sprints/2`…) con lo pendiente; `null` si se borró o no se tiene. */
+export function overlayDetail<T extends { id: number }>(path: string, data: T | null, ops: PendingOp[], ctx: OverlayCtx): T | null {
+  const [type, raw] = seg(path)
+  const id = Number(raw)
+  let out = data
+  for (const op of ops) {
+    if (!out && op.temp === id && op.method === 'POST' && seg(op.path)[0] === type) out = provisional(op, ctx) as unknown as T
+    const s = seg(op.path)
+    if (s.length === 2 && s[0] === type && Number(s[1]) === id) {
+      if (op.method === 'DELETE') return null
+      if (op.method === 'PATCH' && out) out = { ...out, ...(op.body ?? {}), id, updated_at: iso(op.at) }
+    }
+  }
+  return out
+}
+
+/** Temporizador en marcha (`/timer`) con los inicios y paradas pendientes. */
+export function overlayTimer(data: TimeEntry | null, ops: PendingOp[], ctx: OverlayCtx): TimeEntry | null {
+  let out = data
+  for (const op of ops) {
+    const s = seg(op.path)
+    if (op.method === 'POST' && s[0] === 'tasks' && s[2] === 'timer') out = provisional(op, ctx) as unknown as TimeEntry
+    if (op.method === 'POST' && op.path === '/timer/stop') out = null
+  }
+  return out
 }

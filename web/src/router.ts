@@ -16,10 +16,10 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: MainView },
-    { path: '/l/:listId(\\d+)/:view(list|board|table|calendar|gantt)?', name: 'list', component: MainView },
-    { path: '/d/:docId(\\d+)', name: 'doc', component: () => import('@/views/DocView.vue') },
+    { path: '/l/:listId(-?\\d+)/:view(list|board|table|calendar|gantt)?', name: 'list', component: MainView },
+    { path: '/d/:docId(-?\\d+)', name: 'doc', component: () => import('@/views/DocView.vue') },
     {
-      path: '/s/:spaceId(\\d+)/:tab(dashboards|docs|sprints|automations|templates)?',
+      path: '/s/:spaceId(-?\\d+)/:tab(dashboards|docs|sprints|automations|templates)?',
       name: 'space',
       component: () => import('@/views/SpaceView.vue'),
     },

@@ -643,6 +643,10 @@ pub struct NewDoc {
     pub content: Option<Value>,
     /// Markdown (se convierte).
     pub markdown: Option<String>,
+    /// Estado Yjs (actualización v1 en base64) de un doc escrito sin conexión: el doc se crea con
+    /// esa misma historia, así el dispositivo sigue editándolo sin duplicar nada.
+    #[serde(default)]
+    pub ystate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

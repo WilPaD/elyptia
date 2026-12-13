@@ -1,0 +1,42 @@
+// Con conexión, se guarda en el dispositivo lo necesario para trabajar sin ella: las tareas de
+// todas las listas, sus vistas, los docs (con su estado para editarlos) y lo de cada espacio
+// (sprints, paneles, automatizaciones, plantillas). Despacio y como mucho cada 10 minutos.
+
+import { api } from './api'
+import { syncState } from './offline'
+import type { DocSummary, SpaceTree } from './types'
+
+const EVERY = 10 * 60_000
+let last = 0
+let running = false
+
+const pause = () => new Promise((r) => setTimeout(r, 50))
+
+export async function prefetchForOffline(tree: SpaceTree[], docs: DocSummary[]) {
+  if (running || Date.now() - last < EVERY || !navigator.onLine || !syncState.online || syncState.pending > 0) return
+  running = true
+  last = Date.now()
+  const quiet = async (fn: () => Promise<unknown>) => {
+    // Si se corta la conexión a medias, se deja para la próxima.
+    if (!syncState.online) throw new Error('sin conexión')
+    await fn().catch(() => undefined)
+    await pause()
+  }
+  try {
+    for (const s of tree.filter((x) => x.id > 0)) {
+      for (const l of s.lists.filter((x) => x.id > 0)) {
+        await quiet(() => api.tasks({ list_id: l.id, top_level: true }))
+        await quiet(() => api.views(l.id))
+      }
+      await quiet(() => api.sprints(s.id))
+      await quiet(() => api.dashboards(s.id))
+      await quiet(() => api.automations(s.id))
+      await quiet(() => api.templates(s.id))
+    }
+    for (const d of docs.filter((x) => x.id > 0)) await quiet(() => api.doc(d.id))
+  } catch {
+    last = 0
+  } finally {
+    running = false
+  }
+}

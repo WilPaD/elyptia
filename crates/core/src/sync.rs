@@ -69,6 +69,31 @@ impl Db {
     }
 
     /// Resultado de una creación anterior con la misma clave (si la hubo).
+    /// Respuesta guardada de una creación con esta clave (estado HTTP y cuerpo).
+    pub async fn idempotent_response(&self, user_id: i64, key: &str) -> Result<Option<(u16, Vec<u8>)>> {
+        Ok(sqlx::query_as::<_, (i64, Vec<u8>)>("SELECT status, body FROM idempotent_responses WHERE user_id = ? AND key = ?")
+            .bind(user_id)
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(|(s, b)| (s as u16, b)))
+    }
+
+    /// Guarda la respuesta de una creación (y olvida las de hace más de 30 días).
+    pub async fn remember_response(&self, user_id: i64, key: &str, status: u16, body: &[u8]) -> Result<()> {
+        sqlx::query("INSERT OR IGNORE INTO idempotent_responses (user_id, key, status, body) VALUES (?, ?, ?, ?)")
+            .bind(user_id)
+            .bind(key)
+            .bind(status as i64)
+            .bind(body)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("DELETE FROM idempotent_responses WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn idempotent_result(&self, user_id: i64, key: &str, kind: &str) -> Result<Option<i64>> {
         Ok(sqlx::query_scalar("SELECT result_id FROM idempotency_keys WHERE user_id = ? AND key = ? AND kind = ?")
             .bind(user_id)

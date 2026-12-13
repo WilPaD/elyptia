@@ -22,9 +22,12 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
   **MCP**, y cada cambio queda firmado («vía Claude Code»).
 
 - **App de escritorio**: en este equipo (sin servidor ni cuentas) o conectada a tu servidor.
-- **En el móvil**: la web se instala como app (PWA), recibe **notificaciones push** y sigue
-  funcionando **sin conexión**: lo visto queda guardado y los cambios de tareas y comentarios se
-  envían al volver (si dos dispositivos cambian lo mismo, gana el último cambio, campo a campo).
+- **En el móvil**: la web se instala como app (PWA), recibe **notificaciones push** y funciona
+  **sin conexión**: se guarda en el dispositivo todo lo necesario (tareas de todas las listas, docs,
+  sprints…), y sin red se puede crear y cambiar de todo (espacios, listas, tareas, docs, sprints,
+  tiempo…) y escribir en los docs. Al volver la conexión se envía en orden y sin duplicar; en las
+  tareas, si dos dispositivos cambian lo mismo, gana el último cambio campo a campo, y los docs se
+  unen sin perder lo escrito en ninguno.
 - **Servidor**: un contenedor Docker y un archivo SQLite. Ver [docs/deploy.md](docs/deploy.md).
 - Hacia dónde va: [docs/ROADMAP.md](docs/ROADMAP.md).
 

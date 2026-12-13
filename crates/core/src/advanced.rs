@@ -154,10 +154,15 @@ impl Db {
     pub async fn create_doc(&self, a: &Actor, new: NewDoc) -> Result<Doc> {
         self.require_space(a, new.space_id).await?;
         let title = required_name(&new.title)?;
-        let content = match (new.content, new.markdown) {
-            (Some(c), _) => c,
-            (None, Some(md)) => markdown::from_markdown(&md),
-            (None, None) => markdown::empty_doc(),
+        let ydoc = match &new.ystate {
+            Some(b64) => Some(crate::collab::doc_from_state_b64(b64)?),
+            None => None,
+        };
+        let content = match (&ydoc, new.content, new.markdown) {
+            (Some(d), _, _) => crate::collab::doc_json(d),
+            (None, Some(c), _) => c,
+            (None, None, Some(md)) => markdown::from_markdown(&md),
+            (None, None, None) => markdown::empty_doc(),
         };
         let raw = Self::check_content(&content)?;
         let id: i64 = sqlx::query_scalar(
@@ -175,8 +180,14 @@ impl Db {
         .bind(&a.via)
         .fetch_one(&self.pool)
         .await?;
-        let state = crate::collab::doc_from_json(&content).transact().encode_state_as_update_v1(&yrs::StateVector::default());
-        sqlx::query("UPDATE docs SET ydoc = ? WHERE id = ?").bind(state).bind(id).execute(&self.pool).await?;
+        let ydoc = ydoc.unwrap_or_else(|| crate::collab::doc_from_json(&content));
+        let state = ydoc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+        sqlx::query("UPDATE docs SET ydoc = ?, yepoch = ? WHERE id = ?")
+            .bind(state)
+            .bind(crate::auth::random_secret(8))
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
         self.index_doc(id, new.space_id, &content).await?;
         self.get_doc(a, id).await
     }

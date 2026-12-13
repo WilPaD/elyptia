@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { _resetForTests, cachePut, enqueue, flush, syncState, withPending, type SendResult } from './offline'
+import { _resetForTests, cachePut, enqueue, flush, queueable, syncState, withPending, type SendResult } from './offline'
 import type { PendingOp } from './syncOverlay'
 import { makeTask } from '@/test/factories'
 
@@ -52,6 +52,39 @@ describe('cola sin conexión', () => {
     await enqueue('PATCH', `/tasks/${t.id}`, { title: 'Otra' }, 'cambiar una tarea')
     await enqueue('DELETE', `/tasks/${t.id}`, undefined, 'eliminar una tarea')
     expect(syncState.pending).toBe(0)
+  })
+
+  it('todo se puede encolar salvo la cuenta, importar, exportar y push', () => {
+    expect(queueable('POST', '/spaces', { name: 'Viaje' })).toBe('crear un espacio «Viaje»')
+    expect(queueable('POST', '/lists/3/statuses', { name: 'Pagado' })).toBe('crear un estado «Pagado»')
+    expect(queueable('PATCH', '/docs/4', { title: 'X' })).toBe('cambiar un doc «X»')
+    expect(queueable('DELETE', '/sprints/2', undefined)).toBe('eliminar un sprint')
+    expect(queueable('POST', '/tasks/3/timer', undefined)).toBe('iniciar el temporizador')
+    for (const p of ['/auth/password', '/tokens', '/import', '/push/subscriptions']) expect(queueable('POST', p, {})).toBeNull()
+  })
+
+  it('una lista nueva sin conexión: sus estados se enlazan con los del servidor', async () => {
+    await cachePut('/tree', [{ id: 1, name: 'Trabajo', color: '#000', position: 1, created_at: '', agent_instructions: '', role: 'owner', folders: [], lists: [], fields: [], members: [] }])
+    const list = (await enqueue('POST', '/lists', { space_id: 1, name: 'Nueva' }, 'crear una lista')) as { id: number; statuses: { id: number }[] }
+    expect(list.statuses).toHaveLength(3)
+    const enCurso = list.statuses[1]!.id
+    await enqueue('POST', '/tasks', { list_id: list.id, title: 'T', status_id: enCurso }, 'crear')
+    const sent: PendingOp[] = []
+    await flush(async (o) => {
+      sent.push(o)
+      if (o.path === '/lists') return { ok: true, status: 200, json: { id: 50, statuses: [{ id: 501 }, { id: 502 }, { id: 503 }] }, ignored: null }
+      return { ok: true, status: 200, json: { id: 60 }, ignored: null }
+    })
+    expect(sent[1]!.body).toMatchObject({ list_id: 50, status_id: 502 })
+  })
+
+  it('borrar algo creado sin conexión anula también lo que dependía de ello', async () => {
+    const space = (await enqueue('POST', '/spaces', { name: 'Efímero' }, 'crear')) as { id: number }
+    const list = (await enqueue('POST', '/lists', { space_id: space.id, name: 'L' }, 'crear')) as { id: number }
+    await enqueue('POST', '/tasks', { list_id: list.id, title: 'T' }, 'crear')
+    await enqueue('PATCH', '/tasks/1', { title: 'Ajena' }, 'cambiar una tarea')
+    await enqueue('DELETE', `/spaces/${space.id}`, undefined, 'eliminar')
+    expect(syncState.pending).toBe(1)
   })
 
   it('las lecturas incluyen lo pendiente', async () => {

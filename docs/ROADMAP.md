@@ -108,21 +108,26 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
   versión nueva
 - [x] Notificaciones push web para los recordatorios (además de ntfy/Telegram), con clave VAPID
   propia y cifrado RFC 8291, sin servicios de terceros
-- [x] Trabajo sin conexión: lecturas guardadas en IndexedDB, cola de cambios (crear, cambiar,
-  completar y borrar tareas, comentar) y sincronización con resolución por campo (relojes por
-  campo, gana el último cambio) e idempotencia
+- [x] Trabajo sin conexión, de todo: lo necesario se guarda en IndexedDB en segundo plano; sin red
+  se crea, cambia y borra cualquier cosa (espacios, carpetas, listas, estados, campos, tareas,
+  comentarios, docs, sprints, vistas, paneles, automatizaciones, tiempo y temporizador), con ids
+  provisionales que lo siguiente puede usar; sincronización en orden con resolución por campo en
+  las tareas (gana el último cambio) e idempotencia para todas las creaciones
 - [x] Docs con edición colaborativa en tiempo real (Yjs): varias personas y los agentes a la vez,
-  con cursores; si se corta la conexión con el doc abierto se sigue escribiendo y se envía al volver
+  con cursores; también sin conexión (docs nuevos o existentes, aunque se recargue la página): se
+  guardan en el dispositivo y se unen al volver sin duplicar texto
 - [x] Indicador de estado de sincronización y de cambios pendientes
 
 Decisiones y pendientes de la 4.3:
 - En lugar de una réplica SQLite en el navegador (más de 1 MB de WebAssembly) se guarda en
   IndexedDB lo que ya se ha visto, con la cola de cambios encima. La app de escritorio en «este
   equipo» no lo necesita (la base está en el propio equipo).
-- Sin conexión no se pueden crear listas, espacios ni docs, ni cambiar el resto de ajustes.
-- Un doc que no se había abierto con conexión se ve en solo lectura hasta que vuelve. El estado Yjs
-  no se guarda en el navegador a propósito: al restaurar una copia del servidor se mezclaría con
-  el antiguo y duplicaría texto.
+- Solo necesitan conexión la cuenta (sesiones, contraseña, tokens), importar y exportar, y activar
+  las notificaciones push.
+- Cada doc se guarda en el dispositivo por «época» de su estado Yjs: si el servidor lo rehace
+  desde cero, la copia anterior se descarta en lugar de mezclar dos historias (duplicaría texto).
+- Lo que se guarda para trabajar sin conexión se precarga como mucho cada 10 minutos; un doc o
+  una lista creados en otro dispositivo después no están hasta la siguiente precarga.
 
 ## Mejoras menores
 

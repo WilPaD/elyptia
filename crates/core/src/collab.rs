@@ -233,6 +233,29 @@ pub fn doc_from_json(content: &Value) -> Doc {
     doc
 }
 
+/// Contenido actual de un documento Yjs como JSON de ProseMirror.
+pub fn doc_json(doc: &Doc) -> Value {
+    let fragment = doc.get_or_insert_xml_fragment(FIELD);
+    let txn = doc.transact();
+    fragment_to_json(&txn, &fragment)
+}
+
+/// Documento Yjs desde un estado en base64 (de un dispositivo).
+pub fn doc_from_state_b64(b64: &str) -> Result<Doc> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| Error::Invalid("estado Yjs no válido (base64)".into()))?;
+    let doc = new_doc();
+    doc.get_or_insert_xml_fragment(FIELD);
+    {
+        let mut txn = doc.transact_mut();
+        let update = Update::decode_v1(&bytes).map_err(|e| Error::Invalid(format!("estado Yjs no válido: {e}")))?;
+        txn.apply_update(update).map_err(|e| Error::Invalid(format!("estado Yjs no válido: {e}")))?;
+    }
+    Ok(doc)
+}
+
 /// Contenido JSON de un estado Yjs guardado.
 pub fn json_from_state(state: &[u8]) -> Result<Value> {
     let doc = new_doc();
@@ -282,7 +305,13 @@ impl Db {
                 let content: Value = serde_json::from_str(&content).unwrap_or_else(|_| markdown::empty_doc());
                 let doc = doc_from_json(&content);
                 let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
-                sqlx::query("UPDATE docs SET ydoc = ? WHERE id = ?").bind(state).bind(id).execute(&self.pool).await?;
+                // Historia nueva: época nueva (los dispositivos descartan su copia anterior).
+                sqlx::query("UPDATE docs SET ydoc = ?, yepoch = ? WHERE id = ?")
+                    .bind(state)
+                    .bind(crate::auth::random_secret(8))
+                    .bind(id)
+                    .execute(&self.pool)
+                    .await?;
                 doc
             }
         };
@@ -296,6 +325,22 @@ impl Db {
         map.retain(|_, w| w.strong_count() > 0);
         map.insert(id, Arc::downgrade(&live));
         Ok(live)
+    }
+
+    /// Estado Yjs completo de un doc y su época, para editarlo sin conexión en un dispositivo.
+    pub async fn doc_sync_state(&self, a: &Actor, id: i64) -> Result<(Vec<u8>, String)> {
+        self.get_doc(a, id).await?;
+        let live = self.live_doc_raw(id).await?;
+        let epoch: Option<String> = sqlx::query_scalar("SELECT yepoch FROM docs WHERE id = ?").bind(id).fetch_one(&self.pool).await?;
+        let epoch = match epoch {
+            Some(e) => e,
+            None => {
+                let e = crate::auth::random_secret(8);
+                sqlx::query("UPDATE docs SET yepoch = ? WHERE id = ?").bind(&e).bind(id).execute(&self.pool).await?;
+                e
+            }
+        };
+        Ok((live.state(), epoch))
     }
 
     /// Aplica un cambio de un editor (actualización Yjs) y lo reparte a los demás.

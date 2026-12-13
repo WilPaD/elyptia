@@ -128,7 +128,7 @@ impl AppState {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .nest(API_PREFIX, api_v1())
+        .nest(API_PREFIX, api_v1().layer(axum::middleware::from_fn_with_state(state.clone(), idempotency)))
         .route("/mcp", post(mcp).get(mcp_get).delete(mcp_get))
         .fallback(web)
         .with_state(state)
@@ -182,6 +182,44 @@ pub async fn deliver_reminders(state: &AppState) -> Result<usize> {
         }
     }
     Ok(due.len())
+}
+
+/// Creaciones hechas sin conexión: un POST con `X-Orbita-Idempotency-Key` guarda su respuesta y
+/// un reintento con la misma clave (p. ej. si se cortó la conexión antes de recibirla) la recibe
+/// tal cual, sin repetir la operación.
+async fn idempotency(State(st): State<AppState>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    const MAX_BODY: usize = 4 * 1024 * 1024;
+    if req.method() != Method::POST {
+        return next.run(req).await;
+    }
+    let Some(key) = idempotency_key(req.headers()) else { return next.run(req).await };
+    let (mut parts, body) = req.into_parts();
+    let user = match Auth::from_request_parts(&mut parts, &st).await {
+        Ok(a) => a.user.id,
+        // Sin sesión: que responda el handler (401).
+        Err(_) => return next.run(axum::extract::Request::from_parts(parts, body)).await,
+    };
+    match st.db.idempotent_response(user, &key).await {
+        Ok(Some((status, bytes))) => {
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+            return (status, [(header::CONTENT_TYPE, "application/json")], bytes).into_response();
+        }
+        Ok(None) => {}
+        Err(e) => return ApiError::from(e).into_response(),
+    }
+    let res = next.run(axum::extract::Request::from_parts(parts, body)).await;
+    if !res.status().is_success() {
+        return res;
+    }
+    let (parts, body) = res.into_parts();
+    let bytes = match axum::body::to_bytes(body, MAX_BODY).await {
+        Ok(b) => b,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "respuesta demasiado grande").into_response(),
+    };
+    if let Err(e) = st.db.remember_response(user, &key, parts.status.as_u16(), &bytes).await {
+        tracing::warn!("idempotencia: {e}");
+    }
+    Response::from_parts(parts, axum::body::Body::from(bytes))
 }
 
 fn api_v1() -> Router<AppState> {
@@ -1186,22 +1224,24 @@ async fn task_activity(State(st): State<AppState>, auth: Auth, Path(id): Path<i6
 async fn add_time_entry(
     State(st): State<AppState>,
     auth: Auth,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(b): Json<NewTimeEntry>,
 ) -> ApiResult<TimeEntry> {
-    Ok(Json(st.db.add_time_entry(&auth.actor, id, b).await?))
+    Ok(Json(st.db.add_time_entry_at(&auth.actor, id, b, client_time(&headers)).await?))
 }
 
-async fn start_timer(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<TimeEntry> {
-    Ok(Json(st.db.start_timer(&auth.actor, id).await?))
+/// Con `X-Orbita-Client-Time` (hecho sin conexión), el temporizador empieza o se para a esa hora.
+async fn start_timer(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<TimeEntry> {
+    Ok(Json(st.db.start_timer_at(&auth.actor, id, client_time(&headers)).await?))
 }
 
 async fn running_timer(State(st): State<AppState>, auth: Auth) -> ApiResult<Option<TimeEntry>> {
     Ok(Json(st.db.running_timer(&auth.actor).await?))
 }
 
-async fn stop_timer(State(st): State<AppState>, auth: Auth) -> ApiResult<Option<TimeEntry>> {
-    Ok(Json(st.db.stop_timer(&auth.actor).await?))
+async fn stop_timer(State(st): State<AppState>, auth: Auth, headers: HeaderMap) -> ApiResult<Option<TimeEntry>> {
+    Ok(Json(st.db.stop_timer_at(&auth.actor, client_time(&headers)).await?))
 }
 
 async fn delete_time_entry(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
@@ -1271,8 +1311,16 @@ async fn create_doc(State(st): State<AppState>, auth: Auth, Json(b): Json<NewDoc
     Ok(Json(st.db.create_doc(&auth.actor, b).await?))
 }
 
-async fn get_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Doc> {
-    Ok(Json(st.db.get_doc(&auth.actor, id).await?))
+/// El doc, con su estado Yjs (`ystate`, base64) y la época de ese estado (`yepoch`): con ellos
+/// la interfaz lo puede editar sin conexión y unir los cambios al volver.
+async fn get_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Value> {
+    use base64::Engine;
+    let doc = st.db.get_doc(&auth.actor, id).await?;
+    let (state, epoch) = st.db.doc_sync_state(&auth.actor, id).await?;
+    let mut v = serde_json::to_value(doc).map_err(|e| Error::Invalid(e.to_string()))?;
+    v["ystate"] = json!(base64::engine::general_purpose::STANDARD.encode(state));
+    v["yepoch"] = json!(epoch);
+    Ok(Json(v))
 }
 
 async fn update_doc(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<DocPatch>) -> ApiResult<Doc> {
