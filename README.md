@@ -274,6 +274,7 @@ pnpm -C web dev                                         # http://127.0.0.1:5173 
 cargo test             # núcleo, API HTTP, MCP y escritorio
 pnpm -C web test       # utilidades y componentes (Vitest)
 pnpm -C web typecheck  # tipos (vue-tsc)
+web/e2e/run.sh         # de extremo a extremo en Chrome (ver web/e2e/README.md)
 ```
 
 ## Licencia

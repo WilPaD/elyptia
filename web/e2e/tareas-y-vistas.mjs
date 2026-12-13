@@ -1,0 +1,105 @@
+// Prueba e2e «tareas-y-vistas»: Calendario semanal, arrastrar listas a carpetas, repetición con copia y campos de una lista.
+// Uso: node tareas-y-vistas.mjs <servidor> <carpeta de salida> <token> (mejor con ./run.sh tareas-y-vistas)
+import { spawn } from 'node:child_process'
+import { writeFileSync, rmSync } from 'node:fs'
+const [base, out, token] = process.argv.slice(2)
+rmSync(out + '/chrome-men', { recursive: true, force: true })
+const chrome = spawn('google-chrome', ['--headless=new', '--remote-debugging-port=9366', '--window-size=1440,900', '--user-data-dir=' + out + '/chrome-men', '--no-first-run', 'about:blank'], { stdio: 'ignore' })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let targets
+for (let i = 0; i < 50; i++) { try { targets = await (await fetch('http://127.0.0.1:9366/json')).json(); break } catch { await sleep(200) } }
+const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
+await new Promise((r) => ws.addEventListener('open', r))
+let id = 0; const pending = new Map(); const errors = []
+ws.addEventListener('message', (m) => {
+  const d = JSON.parse(m.data)
+  if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id) }
+  if (d.method === 'Runtime.exceptionThrown') errors.push('EXC ' + JSON.stringify(d.params.exceptionDetails).slice(0, 300))
+  if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(d.params.type)) errors.push(d.params.type + ' ' + JSON.stringify(d.params.args).slice(0, 300))
+})
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) })
+const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(expr + ' ' + JSON.stringify(r.result.exceptionDetails.exception?.description)); return r.result?.result?.value }
+const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${out}/${name}.png`, Buffer.from(r.result.data, 'base64')) }
+const J = JSON.stringify
+const results = []; const check = (n, ok, x = '') => results.push(`${ok ? '✓' : '✗'} ${n}${x ? ' — ' + x : ''}`)
+process.on('uncaughtException', (e) => { console.log(results.join('\n')); console.log('FALLO: ' + e.message.slice(0, 500)); console.log(errors.join('\n')); chrome.kill(); process.exit(1) })
+const api = async (path, opts = {}) => (await fetch(base + '/api/v1' + path, { ...opts, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers ?? {}) } })).json()
+const clickText = (sel, text) => ev(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find(e => e.textContent.includes(${J(text)})); if (!e) throw new Error('no ' + ${J(text)}); e.click() })()`)
+const setFile = async (path) => {
+  const doc = await send('DOM.getDocument', {})
+  const node = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: 'input[type=file]' })
+  await send('DOM.setFileInputFiles', { nodeId: node.result.nodeId, files: [path] })
+}
+const text = (sel) => ev(`[...document.querySelectorAll(${J(sel)})].map(e => e.textContent).join(' | ')`)
+
+await send('Runtime.enable'); await send('DOM.enable')
+await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
+await send('Page.navigate', { url: base + '/login' }); await sleep(1000)
+await ev(`(() => { const i = document.querySelectorAll('form.auth-card input'); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }; set(i[0], 'wilbert'); set(i[1], 'contraseña-segura') })()`)
+await ev(`document.querySelector('form.auth-card button').click()`); await sleep(1500)
+await send('Page.navigate', { url: base + '/settings/data' }); await sleep(1200)
+
+const key = async (k) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: k === 'Escape' ? 27 : 13 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k }) }
+const setOffline = (off) => send('Network.emulateNetworkConditions', { offline: off, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+const typeInto = (sel, v, evt = 'input') => ev(`(() => { const e = document.querySelector(${J(sel)}); e.value = ${J(v)}; e.dispatchEvent(new Event(${J(evt)}, { bubbles: true })) })()`)
+const pill = () => ev(`document.querySelector('.sync-pill')?.textContent.trim() ?? ''`)
+const mouse = async (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' })
+const center = (sel, text) => ev(`(() => { const e = [...document.querySelectorAll(${J(sel)})].find(e => e.textContent.includes(${J(text)})); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+await send('Runtime.enable')
+await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
+
+// 1. Calendario semanal
+await send('Page.navigate', { url: base + '/l/1/calendar' }); await sleep(1500)
+await clickText('.cal-mode button', 'Semana'); await sleep(400)
+check('la semana tiene 7 días', (await ev(`document.querySelectorAll('.cal-grid.week .cal-day').length`)) === 7)
+check('muestra la tarea que vence esta semana', (await ev(`document.querySelector('.cal-grid.week').textContent`)).includes('Revisar contrato'))
+const label1 = await ev(`document.querySelector('.cal-head h2').textContent`)
+await ev(`document.querySelector('.cal-head .icon-btn[title="Semana siguiente"]').click()`); await sleep(300)
+check('semana siguiente: la otra tarea', (await ev(`document.querySelector('.cal-grid.week').textContent`)).includes('Preparar propuesta'), label1 + ' → ' + await ev(`document.querySelector('.cal-head h2').textContent`))
+await shot('men-1-semana')
+await send('Page.reload'); await sleep(1500)
+check('recuerda el modo semana', (await ev(`document.querySelectorAll('.cal-grid.week .cal-day').length`)) === 7)
+
+// 2. Arrastrar una lista a una carpeta
+const folder = await api('/folders', { method: 'POST', body: J({ space_id: 1, name: 'Clientes' }) })
+await send('Page.navigate', { url: base + '/l/2/list' }); await sleep(1500)
+const [x0, y0] = await center('.list-row', 'Tareas')
+const [x1, y1] = await center('.folder-row', 'Clientes')
+await mouse('mouseMoved', x0, y0); await mouse('mousePressed', x0, y0)
+for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', x0 + (x1 - x0) * i / 8, y0 + (y1 - y0) * i / 8); await sleep(30) }
+check('al arrastrar se marca la carpeta de destino', await ev(`!!document.querySelector('.folder-row.drop-here')`))
+await mouse('mouseReleased', x1, y1); await sleep(1200)
+const tree = await api('/tree')
+check('la lista pasa a la carpeta', tree[0].lists.find((l) => l.id === 1).folder_id === folder.id, J(tree[0].lists))
+check('soltar no abre la lista arrastrada', (await ev('location.pathname')).startsWith('/l/2'), await ev('location.pathname'))
+await shot('men-2-carpeta')
+// Y de vuelta, fuera de la carpeta (sobre la cabecera del espacio)
+const [x2, y2] = await center('.list-row.in-folder', 'Tareas')
+const [x3, y3] = await center('.space-row', 'Personal')
+await mouse('mouseMoved', x2, y2); await mouse('mousePressed', x2, y2)
+for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', x2 + (x3 - x2) * i / 8, y2 + (y3 - y2) * i / 8); await sleep(30) }
+await mouse('mouseReleased', x3, y3); await sleep(1200)
+check('y sale de la carpeta', (await api('/tree'))[0].lists.find((l) => l.id === 1).folder_id === null)
+
+// 3. Repetición con copia y campo de una lista, desde la tarea
+await send('Page.navigate', { url: base + '/l/1/list?task=2' }); await sleep(1500)
+await ev(`(() => { const s = [...document.querySelectorAll('.modal select')].find(s => [...s.options].some(o => o.value === 'weekly')); s.value = 'weekly'; s.dispatchEvent(new Event('change')) })()`); await sleep(800)
+await ev(`(() => { const s = document.querySelector('.modal select[aria-label="Al completarla"]'); s.value = 'copy'; s.dispatchEvent(new Event('change')) })()`); await sleep(800)
+check('la tarea guarda la repetición con copia', (await api('/tasks/2')).recurrence?.mode === 'copy', J((await api('/tasks/2')).recurrence))
+await clickText('.modal .add-inline', 'Añadir campo'); await sleep(300)
+await typeInto('.stack-form input[required]', 'Contrato')
+await ev(`(() => { const s = [...document.querySelectorAll('.stack-form select')].find(s => [...s.options].some(o => o.value === 'list')); s.value = 'list'; s.dispatchEvent(new Event('change')) })()`)
+await clickText('.stack-form button', 'Crear campo'); await sleep(1200)
+const fields = (await api('/tree'))[0].fields
+check('el campo es solo de la lista de la tarea', fields.find((f) => f.name === 'Contrato')?.list_id === 1, J(fields))
+check('aparece en la tarea', (await ev(`document.querySelector('.modal').textContent`)).includes('Contrato'))
+await shot('men-3-tarea')
+await key('Escape'); await sleep(300)
+await api('/tasks/2/complete', { method: 'POST' })
+const copies = await api('/tasks?q=' + encodeURIComponent('Revisar contrato') + '&include_done=true')
+check('al completarla queda hecha y aparece la copia', copies.length === 2 && copies.some((t) => t.is_done) && copies.some((t) => !t.is_done), J(copies.map((t) => [t.id, t.is_done, t.due_date])))
+await send('Page.navigate', { url: base + '/l/2/list?task=3' }); await sleep(1500)
+check('en otra lista el campo no aparece', !(await ev(`document.querySelector('.modal').textContent`)).includes('Contrato'))
+
+console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
+ws.close(); chrome.kill()
