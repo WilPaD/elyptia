@@ -258,7 +258,12 @@ fn api_v1() -> Router<AppState> {
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/comments", get(list_comments).post(add_comment))
         // Fase 2
-        .route("/spaces/{id}/members", get(list_members))
+        .route("/spaces/{id}/members", get(list_members).post(add_member))
+        .route("/spaces/{id}/members/{user_id}", patch(set_member_role).delete(remove_member))
+        .route("/spaces/{id}/invites", get(list_invites).post(create_invite))
+        // Públicas: ver y aceptar una invitación (con sesión, o creando la cuenta).
+        .route("/invites/{key}", get(invite_info).delete(revoke_invite))
+        .route("/invites/{key}/accept", post(accept_invite))
         .route("/spaces/{id}/fields", get(list_fields).post(create_field))
         .route("/fields/{id}", patch(update_field).delete(delete_field))
         .route("/folders", post(create_folder))
@@ -432,6 +437,9 @@ fn token_policy(scope: &Scope, method: &Method, path: &str) -> Result<()> {
         || p.starts_with("/auth/password")
         || p.starts_with("/backup")
         || p.starts_with("/push")
+        // El equipo: invitaciones y cambios de miembros.
+        || p.contains("/invites")
+        || (!read && p.contains("/members"))
         || (!read && (p.starts_with("/auth/me") || p.starts_with("/settings")));
     if account {
         return Err(Error::Forbidden("un token con límites no puede gestionar la cuenta".into()));
@@ -1277,6 +1285,71 @@ struct ReadBody {
 async fn inbox_read(State(st): State<AppState>, auth: Auth, Json(b): Json<ReadBody>) -> ApiResult<Value> {
     let n = st.db.mark_read(&auth.actor, b.ids.as_deref()).await?;
     Ok(Json(json!({ "marked": n })))
+}
+
+// ---------- Equipo ----------
+
+#[derive(Deserialize)]
+struct AddMemberBody {
+    username: String,
+    role: Option<String>,
+}
+
+async fn add_member(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<AddMemberBody>) -> ApiResult<Member> {
+    Ok(Json(st.db.add_member(&auth.actor, id, &b.username, b.role.as_deref()).await?))
+}
+
+#[derive(Deserialize)]
+struct RoleBody {
+    role: String,
+}
+
+async fn set_member_role(State(st): State<AppState>, auth: Auth, Path((id, user)): Path<(i64, i64)>, Json(b): Json<RoleBody>) -> Empty {
+    st.db.set_member_role(&auth.actor, id, user, &b.role).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(State(st): State<AppState>, auth: Auth, Path((id, user)): Path<(i64, i64)>) -> Empty {
+    st.db.remove_member(&auth.actor, id, user).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_invites(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<orbita_core::team::Invite>> {
+    Ok(Json(st.db.list_invites(&auth.actor, id).await?))
+}
+
+async fn create_invite(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<orbita_core::team::NewInvite>) -> ApiResult<orbita_core::team::CreatedInvite> {
+    Ok(Json(st.db.create_invite(&auth.actor, id, b).await?))
+}
+
+async fn revoke_invite(State(st): State<AppState>, auth: Auth, Path(key): Path<String>) -> Empty {
+    let id: i64 = key.parse().map_err(|_| Error::NotFound("invitación".into()))?;
+    st.db.revoke_invite(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn invite_info(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<orbita_core::team::InviteInfo> {
+    Ok(Json(st.db.invite_info(&key).await?))
+}
+
+/// Con sesión (o token), se acepta con esa cuenta; sin ella, se crea la cuenta (o se reclama la
+/// de la persona sin acceso) y se entra.
+async fn accept_invite(State(st): State<AppState>, request: axum::extract::Request) -> Result<Response, ApiError> {
+    let (mut parts, body) = request.into_parts();
+    let key = parts.uri.path().rsplit('/').nth(1).unwrap_or_default().to_string();
+    let has_credentials = bearer(&parts.headers).is_some() || cookie_value(&parts.headers, SESSION_COOKIE).is_some();
+    if has_credentials {
+        if let Ok(auth) = Auth::from_request_parts(&mut parts, &st).await {
+            let space = st.db.accept_invite(auth.user.id, &key).await?;
+            return Ok(Json(json!({ "space_id": space, "user": st.db.get_user(auth.user.id).await? })).into_response());
+        }
+    }
+    let bytes = axum::body::to_bytes(body, 64 * 1024).await.map_err(|_| Error::Invalid("cuerpo no válido".into()))?;
+    let signup: orbita_core::team::InviteSignup = serde_json::from_slice(&bytes)
+        .map_err(|_| Error::Invalid("indica usuario, nombre y contraseña para crear tu cuenta".into()))?;
+    let (user, space) = st.db.accept_invite_signup(&key, signup).await?;
+    let cookie = start_session(&st, &user, &parts.headers).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "space_id": space, "user": user }))).into_response())
 }
 
 // ---------- Edición colaborativa ----------

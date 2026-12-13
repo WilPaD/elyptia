@@ -27,6 +27,12 @@ export const useSession = defineStore('session', () => {
     needsSetup.value = false
   }
 
+  /** Tras aceptar una invitación creando la cuenta: ya hay sesión. */
+  function signedIn(u: User) {
+    user.value = u
+    needsSetup.value = false
+  }
+
   async function setup(body: { code: string; username: string; name: string; password: string }) {
     user.value = await api.setup(body)
     needsSetup.value = false
@@ -47,5 +53,5 @@ export const useSession = defineStore('session', () => {
     user.value = null
   }
 
-  return { loaded, needsSetup, local, user, authenticated, load, login, setup, logout, expire }
+  return { loaded, needsSetup, local, user, authenticated, load, login, setup, logout, expire, signedIn }
 })

@@ -131,7 +131,7 @@ impl Db {
             .ok_or_else(|| Error::NotFound(format!("espacio {space_id}")))
     }
 
-    async fn require_owner(&self, a: &Actor, space_id: i64) -> Result<()> {
+    pub(crate) async fn require_owner(&self, a: &Actor, space_id: i64) -> Result<()> {
         match self.require_space(a, space_id).await? {
             Role::Owner => Ok(()),
             Role::Editor => Err(Error::Forbidden(

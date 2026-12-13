@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// Página de un espacio: paneles, docs, sprints, automatizaciones y plantillas.
+// Página de un espacio: paneles, docs, sprints, automatizaciones, plantillas y miembros.
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { FileText, LayoutDashboard, LayoutTemplate, Rocket, Zap } from '@lucide/vue'
+import { FileText, LayoutDashboard, LayoutTemplate, Rocket, Users, Zap } from '@lucide/vue'
 import AutomationsTab from '@/components/space/AutomationsTab.vue'
 import DashboardsTab from '@/components/space/DashboardsTab.vue'
 import DocsTab from '@/components/space/DocsTab.vue'
+import MembersTab from '@/components/space/MembersTab.vue'
 import SprintsTab from '@/components/space/SprintsTab.vue'
 import TemplatesTab from '@/components/space/TemplatesTab.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
@@ -21,6 +22,7 @@ const TABS = [
   { key: 'sprints', label: 'Sprints', icon: Rocket },
   { key: 'automations', label: 'Automatizaciones', icon: Zap },
   { key: 'templates', label: 'Plantillas', icon: LayoutTemplate },
+  { key: 'members', label: 'Miembros', icon: Users },
 ] as const
 
 const spaceId = computed(() => Number(route.params.spaceId))
@@ -58,6 +60,7 @@ function go(key: string) {
       <SprintsTab v-else-if="tab === 'sprints'" :space-id="space.id" />
       <AutomationsTab v-else-if="tab === 'automations'" :space-id="space.id" />
       <TemplatesTab v-else-if="tab === 'templates'" :space-id="space.id" />
+      <MembersTab v-else-if="tab === 'members'" :space-id="space.id" />
     </template>
   </section>
 </template>

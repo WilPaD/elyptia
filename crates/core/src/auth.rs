@@ -67,7 +67,7 @@ fn password_matches(password: &str, hash: &str) -> bool {
         .is_ok()
 }
 
-fn validate_username(username: &str) -> Result<String> {
+pub(crate) fn validate_username(username: &str) -> Result<String> {
     let u = username.trim().to_lowercase();
     let ok = (2..=32).contains(&u.len())
         && u.chars()

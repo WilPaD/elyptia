@@ -397,3 +397,11 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .doc-subpages .section-title { display: flex; align-items: center; gap: 10px; }
 .doc-place { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; }
 .doc-place select { font-size: 13px; }
+
+/* Miembros del espacio */
+.member-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.member-row:last-child { border-bottom: 0; }
+.member-name { flex: 1; min-width: 0; }
+.member-add { display: flex; gap: 8px; align-items: center; }
+.member-add input { flex: 1; }
+.invite-link { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }

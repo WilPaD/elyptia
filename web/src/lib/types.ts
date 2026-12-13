@@ -99,6 +99,25 @@ export interface Member {
   can_login?: boolean
 }
 
+export interface Invite {
+  id: number
+  space_id: number
+  role: Role
+  person_id: number | null
+  person_name: string | null
+  created_by_name: string | null
+  expires_at: string
+  created_at: string
+}
+
+export interface InviteInfo {
+  space_name: string
+  role: Role
+  invited_by: string | null
+  person_name: string | null
+  expires_at: string
+}
+
 export interface UserRef {
   id: number
   username: string

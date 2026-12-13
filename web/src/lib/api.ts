@@ -5,6 +5,8 @@ import type {
   CsvReport,
   ImportJob,
   ImportReport,
+  Invite,
+  InviteInfo,
   NewToken,
   Automation,
   Dashboard,
@@ -341,6 +343,16 @@ export const api = {
 
   // Miembros y campos
   members: (spaceId: number) => request<Member[]>('GET', `/spaces/${spaceId}/members`),
+  addMember: (spaceId: number, body: { username: string; role?: string }) => request<Member>('POST', `/spaces/${spaceId}/members`, body),
+  setMemberRole: (spaceId: number, userId: number, role: string) => request<void>('PATCH', `/spaces/${spaceId}/members/${userId}`, { role }),
+  removeMember: (spaceId: number, userId: number) => request<void>('DELETE', `/spaces/${spaceId}/members/${userId}`),
+  invites: (spaceId: number) => request<Invite[]>('GET', `/spaces/${spaceId}/invites`),
+  createInvite: (spaceId: number, body: { role?: string; days?: number; person_id?: number }) =>
+    request<Invite & { token: string }>('POST', `/spaces/${spaceId}/invites`, body),
+  revokeInvite: (id: number) => request<void>('DELETE', `/invites/${id}`),
+  inviteInfo: (token: string) => request<InviteInfo>('GET', `/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, body: { username?: string; name?: string; password?: string } = {}) =>
+    request<{ space_id: number | null; user: User }>('POST', `/invites/${encodeURIComponent(token)}/accept`, body),
   createField: (spaceId: number, body: { name: string; kind: FieldKind; options?: Partial<FieldOption>[]; list_id?: number | null; folder_id?: number | null }) =>
     request<CustomField>('POST', `/spaces/${spaceId}/fields`, body),
   updateField: (id: number, patch: { name?: string; options?: Partial<FieldOption>[]; position?: number }) =>

@@ -134,8 +134,9 @@ Decisiones y pendientes de la 4.3:
 Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la fase 4.
 
 **Equipo** (para cuando haya más personas; el modelo de datos y los permisos ya están)
-- [ ] Invitaciones por enlace
-- [ ] Gestión de miembros y roles desde la interfaz
+- [x] Invitaciones por enlace (un solo uso, con caducidad), también para que una persona importada
+  reclame su cuenta con sus tareas
+- [x] Gestión de miembros y roles desde la interfaz (pestaña Miembros del espacio)
 
 **Tareas y vistas**
 - [x] Campos personalizados por lista o carpeta (además de por espacio)

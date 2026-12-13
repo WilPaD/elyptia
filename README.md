@@ -15,6 +15,8 @@ Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
 - **Importar y exportar**: copia completa en JSON (reimportable), tareas en CSV, docs en Markdown;
   importar desde **ClickUp** (su CSV, su API o un agente con su MCP), desde CSV (hojas de cálculo, Trello,
   Asana…) o una copia de Orbita. Guía: [docs/migrar-desde-clickup.md](docs/migrar-desde-clickup.md).
+- **Equipo**: invita por enlace a cada espacio como propietario o editor (o para que alguien
+  importado de otra herramienta reclame su cuenta con sus tareas), y gestiona miembros y roles.
 - **Actividad** de cada tarea y **bandeja de entrada** con lo que hacen tus agentes en tu nombre.
 - **Paleta Ctrl/⌘ K**: busca, salta y crea tareas con una línea
   (`Revisar PR vence:viernes !alta #backend @yo lista:Sprint repite:semanal`).
@@ -214,6 +216,9 @@ Todas las órdenes aceptan `--json`. También se configura con `ORBITA_URL` y `O
 - Los tokens pueden ser de solo lectura, limitados a espacios y con caducidad; uno limitado no puede
   gestionar la cuenta ni crear otros tokens.
 - El WebSocket de los docs solo acepta conexiones de la propia Orbita (cabecera `Origin`).
+- Las invitaciones (Espacio › Miembros) son enlaces de un solo uso que caducan; solo se guarda su
+  hash. No hay registro abierto: solo se entra con una invitación o con una cuenta creada en el
+  servidor.
 - Lo guardado sin conexión (IndexedDB) se borra del dispositivo al cerrar sesión.
 
 ## API REST v1

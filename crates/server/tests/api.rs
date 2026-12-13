@@ -1364,3 +1364,41 @@ async fn fase4_todo_sin_conexion_idempotencia_temporizador_y_docs() {
     // La época se mantiene entre lecturas
     assert_eq!(c.get(&format!("/api/v1/docs/{id}")).await.json["yepoch"], json!(epoch));
 }
+
+#[tokio::test]
+async fn equipo_invitaciones_por_enlace() {
+    let (app, _, mut ana) = logged_in().await;
+    // Invitación de editor
+    let inv = ana.post("/api/v1/spaces/1/invites", json!({ "role": "editor", "days": 3 })).await;
+    assert_eq!(inv.status, StatusCode::OK, "{}", inv.text);
+    let token = inv.json["token"].as_str().unwrap().to_string();
+    // Cualquiera con el enlace ve de qué es (sin entrar)
+    let mut anon = Client::new(&app);
+    let info = anon.get(&format!("/api/v1/invites/{token}")).await;
+    assert_eq!((info.status, info.json["role"].clone()), (StatusCode::OK, json!("editor")));
+    // Acepta creando su cuenta: queda con sesión y ve el espacio
+    let r = anon.post(&format!("/api/v1/invites/{token}/accept"), json!({ "username": "luis", "name": "Luis", "password": PASSWORD })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["space_id"], 1);
+    assert!(r.headers.get("set-cookie").is_some());
+    anon.cookie = r.headers.get("set-cookie").and_then(|v| v.to_str().ok()).and_then(|c| c.split(';').next()).and_then(|c| c.split('=').nth(1)).map(str::to_string);
+    let tree = anon.get("/api/v1/tree").await.json;
+    assert!(tree.as_array().unwrap().iter().any(|s| s["id"] == 1), "{tree}");
+    // Un solo uso
+    assert_eq!(anon.get(&format!("/api/v1/invites/{token}")).await.status, StatusCode::BAD_REQUEST);
+    // Miembros: el propietario cambia el rol; el editor no gestiona el equipo
+    let members = ana.get("/api/v1/spaces/1/members").await.json;
+    let luis = members.as_array().unwrap().iter().find(|m| m["username"] == "luis").unwrap()["id"].as_i64().unwrap();
+    assert_eq!(anon.post("/api/v1/spaces/1/invites", json!({})).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(ana.send("PATCH", &format!("/api/v1/spaces/1/members/{luis}"), Some(json!({ "role": "owner" }))).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ana.send("DELETE", &format!("/api/v1/spaces/1/members/{luis}"), None).await.status, StatusCode::NO_CONTENT);
+    assert!(!anon.get("/api/v1/tree").await.json.as_array().unwrap().iter().any(|s| s["id"] == 1));
+    // Invitar a alguien que ya tiene cuenta: acepta con su sesión
+    let inv2 = ana.post("/api/v1/spaces/1/invites", json!({})).await.json["token"].as_str().unwrap().to_string();
+    assert_eq!(anon.post(&format!("/api/v1/invites/{inv2}/accept"), json!({})).await.json["space_id"], 1);
+    // Un token con límites no gestiona el equipo
+    let limited = ana.post("/api/v1/tokens", json!({ "name": "lector", "read_only": true })).await.json["secret"].as_str().unwrap().to_string();
+    let mut bot = Client::new(&app);
+    bot.bearer = Some(limited);
+    assert_eq!(bot.get("/api/v1/spaces/1/invites").await.status, StatusCode::FORBIDDEN);
+}

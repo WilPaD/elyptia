@@ -173,7 +173,7 @@ export async function pointsToUnsent(path: string): Promise<boolean> {
 // ---------- Cola ----------
 
 /** Solo con conexión: la cuenta, importar y exportar, y las notificaciones push. */
-const ONLINE_ONLY = [/^\/auth\//, /^\/tokens/, /^\/import/, /^\/export/, /^\/backup/, /^\/push\//, /^\/settings\/test-notification/]
+const ONLINE_ONLY = [/^\/auth\//, /^\/tokens/, /^\/import/, /^\/export/, /^\/backup/, /^\/push\//, /^\/settings\/test-notification/, /\/invites/, /\/members/]
 
 const NOUNS: Record<string, string> = {
   spaces: 'un espacio',

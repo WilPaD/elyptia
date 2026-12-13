@@ -15,6 +15,7 @@ pub mod transfer;
 pub mod csv_import;
 pub mod push_store;
 pub mod collab;
+pub mod team;
 mod sync;
 mod work;
 

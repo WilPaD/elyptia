@@ -19,7 +19,7 @@ export const router = createRouter({
     { path: '/l/:listId(-?\\d+)/:view(list|board|table|calendar|gantt)?', name: 'list', component: MainView },
     { path: '/d/:docId(-?\\d+)', name: 'doc', component: () => import('@/views/DocView.vue') },
     {
-      path: '/s/:spaceId(-?\\d+)/:tab(dashboards|docs|sprints|automations|templates)?',
+      path: '/s/:spaceId(-?\\d+)/:tab(dashboards|docs|sprints|automations|templates|members)?',
       name: 'space',
       component: () => import('@/views/SpaceView.vue'),
     },
@@ -29,6 +29,8 @@ export const router = createRouter({
     { path: '/settings/:section?', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { public: true } },
+    // Invitación: con o sin sesión.
+    { path: '/invitar/:token', name: 'invite', component: () => import('@/views/InviteView.vue'), meta: { public: true, any: true, bare: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -47,6 +49,6 @@ router.beforeEach(async (to) => {
   if (!session.authenticated && !to.meta.public) {
     return { name: 'login', query: to.fullPath === '/' ? {} : { next: to.fullPath } }
   }
-  if (session.authenticated && to.meta.public) return { name: 'home' }
+  if (session.authenticated && to.meta.public && !to.meta.any) return { name: 'home' }
   return true
 })
