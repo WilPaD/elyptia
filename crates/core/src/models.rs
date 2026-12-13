@@ -901,6 +901,20 @@ pub struct StatsTotals {
     pub time_seconds: i64,
 }
 
+/// Filtros de las estadísticas de un espacio (widgets configurables).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StatsFilter {
+    pub list_id: Option<i64>,
+    /// Solo las tareas de esta persona.
+    pub assignee: Option<i64>,
+    pub tag: Option<String>,
+    pub priority: Option<i64>,
+    /// Semanas de «completadas por semana» (8 por defecto).
+    pub weeks: Option<i64>,
+    /// Tiempo registrado de los últimos N días (sin él, todo).
+    pub days: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SpaceStats {
     pub totals: StatsTotals,

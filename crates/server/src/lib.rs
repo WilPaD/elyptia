@@ -1563,10 +1563,25 @@ async fn delete_dashboard(State(st): State<AppState>, auth: Auth, Path(id): Path
 #[derive(Deserialize)]
 struct StatsQuery {
     list_id: Option<i64>,
+    /// «me», un id o un nombre de usuario.
+    assignee: Option<String>,
+    tag: Option<String>,
+    priority: Option<i64>,
+    weeks: Option<i64>,
+    days: Option<i64>,
 }
 
 async fn space_stats(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Query(q): Query<StatsQuery>) -> ApiResult<SpaceStats> {
-    Ok(Json(st.db.space_stats(&auth.actor, id, q.list_id).await?))
+    let assignee = match q.assignee.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some("me") => Some(auth.user.id),
+        Some(s) => match s.parse::<i64>() {
+            Ok(n) => Some(n),
+            Err(_) => Some(st.db.find_user(s).await?.ok_or_else(|| Error::Invalid(format!("no existe el usuario '{s}'")))?.id),
+        },
+    };
+    let filter = StatsFilter { list_id: q.list_id, assignee, tag: q.tag, priority: q.priority, weeks: q.weeks, days: q.days };
+    Ok(Json(st.db.space_stats_with(&auth.actor, id, filter).await?))
 }
 
 #[cfg(test)]

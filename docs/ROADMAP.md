@@ -153,7 +153,8 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
   y vuelven cuando la tarea se repite
 
 **Paneles**
-- [ ] Widgets configurables: filtros, rangos de fechas y tamaño
+- [x] Widgets configurables: título, tamaño, lista, responsable, etiqueta, prioridad y rango
+  (semanas de completadas, días de tiempo registrado)
 
 **Escritorio**
 - [ ] Cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión)

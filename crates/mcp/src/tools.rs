@@ -283,7 +283,15 @@ pub fn definitions() -> Vec<Value> {
         tool(
             "get_stats",
             "Resumen de un espacio (o lista): abiertas, hechas, vencidas, por estado, prioridad y responsable, completadas por semana y tiempo.",
-            json!({ "space_id": { "type": "integer" }, "list_id": { "type": "integer" } }),
+            json!({
+                "space_id": { "type": "integer" },
+                "list_id": { "type": "integer" },
+                "assignee": { "type": "string", "description": "Solo las tareas de esta persona: \"me\" o un usuario" },
+                "tag": { "type": "string" },
+                "priority": { "type": ["string", "integer"], "description": PRIORITY_DESC },
+                "weeks": { "type": "integer", "description": "Semanas de completadas por semana (8 por defecto)" },
+                "days": { "type": "integer", "description": "Tiempo registrado de los últimos N días (sin él, todo)" }
+            }),
             &["space_id"],
         ),
         tool(
@@ -972,7 +980,22 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
             .await,
         ),
 
-        "get_stats" => to_value(db.space_stats(who, req_i64(a, "space_id")?, opt_i64(a, "list_id")?).await),
+        "get_stats" => {
+            let assignee = match opt_str(a, "assignee")?.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some("me") => Some(who.user_id),
+                Some(u) => Some(db.find_user(u).await.map_err(err)?.ok_or_else(|| format!("no existe el usuario '{u}'"))?.id),
+            };
+            let filter = StatsFilter {
+                list_id: opt_i64(a, "list_id")?,
+                assignee,
+                tag: opt_str(a, "tag")?,
+                priority: opt_priority(a)?,
+                weeks: opt_i64(a, "weeks")?,
+                days: opt_i64(a, "days")?,
+            };
+            to_value(db.space_stats_with(who, req_i64(a, "space_id")?, filter).await)
+        }
 
         "get_inbox" => {
             let unread_only = opt_bool(a, "unread_only")?.unwrap_or(true);

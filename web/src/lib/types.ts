@@ -444,6 +444,26 @@ export interface Widget {
   type: 'totals' | 'by_status' | 'by_priority' | 'by_assignee' | 'by_list' | 'completed_per_week' | 'time_by_task' | 'overdue' | 'sprint'
   title?: string
   sprint_id?: number
+  /** Tamaño en el panel: una columna, dos o todo el ancho (por defecto, según el tipo). */
+  size?: 'sm' | 'md' | 'lg'
+  /** Filtros propios (si no, los del panel): lista, responsable («me» o usuario), etiqueta y prioridad. */
+  list_id?: number | null
+  assignee?: string
+  tag?: string
+  priority?: number
+  /** Rango: semanas de «completadas por semana» y días del tiempo registrado. */
+  weeks?: number
+  days?: number
+}
+
+/** Filtros de `GET /spaces/{id}/stats`. */
+export interface StatsQuery {
+  list_id?: number
+  assignee?: string
+  tag?: string
+  priority?: number
+  weeks?: number
+  days?: number
 }
 
 export interface Dashboard {

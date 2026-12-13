@@ -7,10 +7,12 @@ import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
-import { DEFAULT_WIDGETS, WIDGETS, widgetInfo } from '@/lib/dashboard'
+import { DEFAULT_WIDGETS, WIDGETS, sizeClass, widgetInfo } from '@/lib/dashboard'
+import { priorityInfo } from '@/lib/format'
 import type { Dashboard, SpaceStats, Sprint, Widget } from '@/lib/types'
 import { useWorkspace } from '@/stores/workspace'
 import DashboardWidget from './DashboardWidget.vue'
+import WidgetSettings from './WidgetSettings.vue'
 
 const props = defineProps<{ spaceId: number }>()
 const ws = useWorkspace()
@@ -34,7 +36,7 @@ async function load() {
 }
 
 async function loadStats() {
-  stats.value = (await guard(() => api.stats(props.spaceId, listId.value ?? undefined))) ?? stats.value
+  stats.value = (await guard(() => api.stats(props.spaceId, listId.value === null ? {} : { list_id: listId.value }))) ?? stats.value
 }
 
 watch(() => props.spaceId, () => {
@@ -60,6 +62,22 @@ async function saveWidgets(next: Widget[]) {
 function addWidget(w: Widget) {
   addOpen.value = false
   void saveWidgets([...widgets.value, w])
+}
+
+function updateWidget(i: number, w: Widget) {
+  void saveWidgets(widgets.value.map((x, j) => (j === i ? w : x)))
+}
+
+/** «Casa · Yo · #web · urgente»: los filtros propios del widget. */
+function filtersOf(w: Widget): string {
+  const parts: string[] = []
+  if (w.list_id) parts.push(space.value?.lists.find((l) => l.id === w.list_id)?.name ?? 'lista')
+  if (w.assignee) parts.push(w.assignee === 'me' ? 'yo' : (space.value?.members.find((m) => m.username === w.assignee)?.name ?? w.assignee))
+  if (w.tag) parts.push(`#${w.tag}`)
+  if (w.priority !== undefined) parts.push(priorityInfo(w.priority).label.toLowerCase())
+  if (w.weeks) parts.push(`${w.weeks} semanas`)
+  if (w.days) parts.push(`últimos ${w.days} días`)
+  return parts.join(' · ')
 }
 
 function removeWidget(i: number) {
@@ -134,14 +152,16 @@ const titleOf = (w: Widget) => {
     </div>
 
     <div v-if="stats" class="cards">
-      <section v-for="(w, i) in widgets" :key="i" class="wcard" :class="{ wide: widgetInfo(w.type).wide }">
+      <section v-for="(w, i) in widgets" :key="i" class="wcard" :class="sizeClass(w)">
         <div class="wcard-head">
           {{ titleOf(w) }}
+          <span v-if="filtersOf(w)" class="wcard-filters">{{ filtersOf(w) }}</span>
           <span class="row-actions">
+            <WidgetSettings :widget="w" :space="space" @save="updateWidget(i, $event)" />
             <button class="icon-btn" title="Quitar widget" @click="removeWidget(i)"><X :size="14" /></button>
           </span>
         </div>
-        <DashboardWidget :widget="w" :stats="stats" />
+        <DashboardWidget :widget="w" :stats="stats" :space-id="spaceId" :panel-list="listId" />
       </section>
     </div>
     <p v-if="stats && !widgets.length" class="muted">Este panel está vacío. Añade widgets con el botón «Widget».</p>

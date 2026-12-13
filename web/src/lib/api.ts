@@ -12,6 +12,7 @@ import type {
   DocSummary,
   Reminder,
   SpaceStats,
+  StatsQuery,
   Sprint,
   SprintReport,
   Template,
@@ -427,5 +428,5 @@ export const api = {
     request<Dashboard>('POST', `/spaces/${spaceId}/dashboards`, body),
   updateDashboard: (id: number, patch: { name?: string; widgets?: Widget[] }) => request<Dashboard>('PATCH', `/dashboards/${id}`, patch),
   deleteDashboard: (id: number) => request<void>('DELETE', `/dashboards/${id}`),
-  stats: (spaceId: number, listId?: number) => request<SpaceStats>('GET', `/spaces/${spaceId}/stats${toQuery({ list_id: listId })}`),
+  stats: (spaceId: number, q: StatsQuery = {}) => request<SpaceStats>('GET', `/spaces/${spaceId}/stats${toQuery(q)}`),
 }

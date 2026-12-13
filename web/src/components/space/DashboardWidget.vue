@@ -6,11 +6,12 @@ import DonutChart from '@/components/charts/DonutChart.vue'
 import LineChart from '@/components/charts/LineChart.vue'
 import { useTaskNav } from '@/composables/navigation'
 import { api } from '@/lib/api'
+import { hasOwnFilters, widgetQuery } from '@/lib/dashboard'
 import { fmtDuration } from '@/lib/format'
 import type { SpaceStats, SprintReport, Widget } from '@/lib/types'
 import { useWorkspace } from '@/stores/workspace'
 
-const props = defineProps<{ widget: Widget; stats: SpaceStats }>()
+const props = defineProps<{ widget: Widget; stats: SpaceStats; spaceId: number; panelList: number | null }>()
 const { openTask } = useTaskNav()
 const ws = useWorkspace()
 
@@ -24,8 +25,18 @@ watch(
   { immediate: true },
 )
 
+/** Con filtros propios, el widget pide sus estadísticas; si no, usa las del panel. */
+const own = ref<SpaceStats | null>(null)
+watch(
+  () => [JSON.stringify(props.widget), props.panelList, ws.remoteTick, props.stats],
+  async () => {
+    own.value = hasOwnFilters(props.widget) ? await api.stats(props.spaceId, widgetQuery(props.widget, props.panelList)).catch(() => null) : null
+  },
+  { immediate: true },
+)
+
 const bars = (items: SpaceStats['by_status']) => items.map((i) => ({ label: i.label, value: i.count, color: i.color }))
-const s = computed(() => props.stats)
+const s = computed(() => own.value ?? props.stats)
 </script>
 
 <template>

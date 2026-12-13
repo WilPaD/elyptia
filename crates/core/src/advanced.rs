@@ -885,6 +885,13 @@ impl Db {
 
     /// Estadísticas del espacio (o de una lista) para los paneles.
     pub async fn space_stats(&self, a: &Actor, space_id: i64, list_id: Option<i64>) -> Result<SpaceStats> {
+        self.space_stats_with(a, space_id, StatsFilter { list_id, ..Default::default() }).await
+    }
+
+    /// Estadísticas con filtros (los widgets configurables de los paneles): lista, responsable,
+    /// etiqueta, prioridad, semanas de «completadas por semana» y días del tiempo registrado.
+    pub async fn space_stats_with(&self, a: &Actor, space_id: i64, f: StatsFilter) -> Result<SpaceStats> {
+        let list_id = f.list_id;
         self.require_space(a, space_id).await?;
         if let Some(l) = list_id {
             if self.get_list(a, l).await?.space_id != space_id {
@@ -895,8 +902,24 @@ impl Db {
         let today_s = today.format("%Y-%m-%d").to_string();
         let week_end = (today + Duration::days(6)).format("%Y-%m-%d").to_string();
         // Tareas del ámbito: (list) del espacio
-        let scope = "FROM tasks t JOIN lists l ON l.id = t.list_id JOIN statuses s ON s.id = t.status_id
-                     WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2)";
+        // Filtros (valores numéricos o texto escapado: van en el SQL).
+        let mut extra = String::new();
+        if let Some(u) = f.assignee {
+            extra.push_str(&format!(" AND EXISTS (SELECT 1 FROM task_assignees fa WHERE fa.task_id = t.id AND fa.user_id = {u})"));
+        }
+        if let Some(tag) = f.tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            extra.push_str(&format!(" AND EXISTS (SELECT 1 FROM json_each(t.tags) WHERE lower(value) = lower('{}'))", tag.replace('\'', "''")));
+        }
+        if let Some(p) = f.priority {
+            extra.push_str(&format!(" AND t.priority = {}", p.clamp(0, 4)));
+        }
+        let scope = format!(
+            "FROM tasks t JOIN lists l ON l.id = t.list_id JOIN statuses s ON s.id = t.status_id
+                     WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2){extra}"
+        );
+        // Tiempo registrado: solo el de los últimos N días, si se pide.
+        let since = f.days.map(|d| crate::auth::ts(chrono::Utc::now() - Duration::days(d.clamp(1, 3650))));
+        let time_since = since.map(|s| format!(" AND e.started_at >= '{s}'")).unwrap_or_default();
 
         let (open, done, overdue, due_week, p_open, p_done): (i64, i64, i64, i64, f64, f64) = sqlx::query_as(&format!(
             "SELECT
@@ -917,7 +940,7 @@ impl Db {
 
         let time_seconds: i64 = sqlx::query_scalar(&format!(
             "SELECT CAST(COALESCE(SUM(ROUND((julianday(COALESCE(e.ended_at, {NOW})) - julianday(e.started_at)) * 86400)), 0) AS INTEGER)
-             FROM time_entries e WHERE e.task_id IN (SELECT t.id {scope})"
+             FROM time_entries e WHERE e.task_id IN (SELECT t.id {scope}){time_since}"
         ))
         .bind(space_id)
         .bind(list_id)
@@ -946,13 +969,13 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
 
-        let by_assignee: Vec<CountBy> = sqlx::query_as(
+        let by_assignee: Vec<CountBy> = sqlx::query_as(&format!(
             "SELECT COALESCE(CAST(u.id AS TEXT), '0') AS key, COALESCE(u.name, 'Sin asignar') AS label, NULL AS color, COUNT(*) AS count
              FROM tasks t JOIN lists l ON l.id = t.list_id JOIN statuses s ON s.id = t.status_id
              LEFT JOIN task_assignees ta ON ta.task_id = t.id LEFT JOIN users u ON u.id = ta.user_id
-             WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2) AND s.is_done = 0
-             GROUP BY u.id ORDER BY count DESC",
-        )
+             WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2) AND s.is_done = 0{extra}
+             GROUP BY u.id ORDER BY count DESC"
+        ))
         .bind(space_id)
         .bind(list_id)
         .fetch_all(&self.pool)
@@ -967,9 +990,10 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
 
-        // Completadas por semana (8 semanas, empezando en lunes).
+        // Completadas por semana (8 por defecto, empezando en lunes).
+        let weeks = f.weeks.unwrap_or(8).clamp(1, 52);
         let this_monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
-        let first_monday = this_monday - Duration::weeks(7);
+        let first_monday = this_monday - Duration::weeks(weeks - 1);
         let completions: Vec<String> = sqlx::query_scalar(&format!(
             "SELECT t.completed_at {scope} AND t.completed_at IS NOT NULL AND t.completed_at >= ?3"
         ))
@@ -980,7 +1004,7 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         let completions: Vec<String> = completions.iter().map(|c| crate::local_day(c)).collect();
-        let completed_per_week = (0..8)
+        let completed_per_week = (0..weeks)
             .map(|w| {
                 let start = first_monday + Duration::weeks(w);
                 let end = start + Duration::days(6);
@@ -998,7 +1022,7 @@ impl Db {
             "SELECT CAST(t.id AS TEXT) AS key, t.title AS label, NULL AS color,
                     CAST(SUM(ROUND((julianday(COALESCE(e.ended_at, {NOW})) - julianday(e.started_at)) * 86400)) AS INTEGER) AS count
              FROM time_entries e JOIN tasks t ON t.id = e.task_id JOIN lists l ON l.id = t.list_id
-             WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2)
+             WHERE l.space_id = ?1 AND (?2 IS NULL OR t.list_id = ?2){extra}{time_since}
              GROUP BY t.id ORDER BY count DESC LIMIT 10"
         ))
         .bind(space_id)
@@ -1065,6 +1089,42 @@ mod tests {
             .await
             .unwrap();
         (db, Actor::user(u.id))
+    }
+
+    #[tokio::test]
+    async fn estadisticas_con_filtros() {
+        let (db, a) = setup().await;
+        let new = |title: &str, prio: i64, tags: &[&str], mine: bool| NewTask {
+            list_id: Some(1),
+            title: title.into(),
+            priority: Some(prio),
+            tags: Some(tags.iter().map(|t| t.to_string()).collect()),
+            assignees: mine.then(|| vec![a.user_id]),
+            ..Default::default()
+        };
+        let t1 = db.create_task(&a, new("Web", 1, &["web"], true)).await.unwrap();
+        db.create_task(&a, new("Copy", 3, &["Web", "texto"], false)).await.unwrap();
+        db.create_task(&a, new("Factura", 1, &["admin"], true)).await.unwrap();
+        db.add_time_entry(&a, t1.id, NewTimeEntry { minutes: 30, ..Default::default() }).await.unwrap();
+        let old = (chrono::Utc::now() - Duration::days(40)).to_rfc3339();
+        db.add_time_entry(&a, t1.id, NewTimeEntry { minutes: 60, started_at: Some(old), ..Default::default() }).await.unwrap();
+
+        let all = db.space_stats_with(&a, 1, StatsFilter::default()).await.unwrap();
+        assert_eq!(all.totals.open, 3);
+        assert_eq!(all.completed_per_week.len(), 8);
+        let f = |filter: StatsFilter| db.space_stats_with(&a, 1, filter);
+        assert_eq!(f(StatsFilter { tag: Some("WEB".into()), ..Default::default() }).await.unwrap().totals.open, 2, "etiqueta sin distinguir mayúsculas");
+        assert_eq!(f(StatsFilter { assignee: Some(a.user_id), ..Default::default() }).await.unwrap().totals.open, 2);
+        let urgent_mine = f(StatsFilter { assignee: Some(a.user_id), priority: Some(1), tag: Some("admin".into()), ..Default::default() }).await.unwrap();
+        assert_eq!(urgent_mine.totals.open, 1);
+        assert_eq!(urgent_mine.by_assignee.len(), 1);
+        assert_eq!(f(StatsFilter { weeks: Some(4), ..Default::default() }).await.unwrap().completed_per_week.len(), 4);
+        // Tiempo: todo (90 min) o los últimos 30 días (30 min)
+        assert_eq!(all.totals.time_seconds, 90 * 60);
+        let recent = f(StatsFilter { days: Some(30), ..Default::default() }).await.unwrap();
+        assert_eq!((recent.totals.time_seconds, recent.time_by_task[0].count), (30 * 60, 30 * 60));
+        // Una etiqueta con comillas no rompe nada
+        assert_eq!(f(StatsFilter { tag: Some("o'brien".into()), ..Default::default() }).await.unwrap().totals.open, 0);
     }
 
     #[tokio::test]
