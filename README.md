@@ -83,9 +83,13 @@ no se borra nada). Los ajustes de la app están en
   Teclado › Atajos personalizados* con el comando `orbita-desktop --capture` (si la app ya está
   abierta, solo muestra la ventana).
 - **Bandeja del sistema**: abrir, captura rápida y salir (en GNOME necesita la extensión
-  *AppIndicator*).
+  *AppIndicator*). El icono es claro u oscuro según el panel (o el que elijas en **Orbita › Icono de
+  la bandeja**).
+- **Segundo plano**: al cerrar la ventana, la app sigue abierta para que lleguen los recordatorios;
+  vuelve desde la bandeja o abriendo Orbita otra vez. Para salir: **Orbita › Salir**, o desactiva
+  **Orbita › Seguir en segundo plano al cerrar**.
 - **Recordatorios**: en el modo «en este equipo» llegan como notificaciones del sistema mientras la
-  app está abierta.
+  app está abierta (también en segundo plano).
 
 ### Servidor
 

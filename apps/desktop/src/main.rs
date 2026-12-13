@@ -11,7 +11,9 @@
 //!   Windows, macOS) o `orbita-desktop --capture`, que se puede asignar a un atajo del
 //!   escritorio (GNOME en Wayland). Si la app ya está abierta, la segunda instancia solo le pasa
 //!   la orden.
-//! - **Icono en la bandeja** con abrir, captura rápida y salir.
+//! - **Icono en la bandeja** con abrir, captura rápida y salir; claro u oscuro según el panel.
+//! - **Sigue en segundo plano al cerrar la ventana** (los recordatorios siguen llegando); se vuelve
+//!   a abrir desde la bandeja o abriendo Orbita otra vez (aunque el escritorio no tenga bandeja).
 //! - **Notificaciones del sistema** para los recordatorios (modo "en este equipo").
 //!
 //! Las páginas del servidor no tienen acceso a los comandos de la app (Tauri bloquea la IPC
@@ -24,9 +26,9 @@ use std::sync::{Arc, Mutex};
 
 use orbita_core::Db;
 use serde::{Deserialize, Serialize};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
@@ -43,6 +45,14 @@ struct Settings {
     server: Option<String>,
     /// Puerto del servidor local: fijo para conservar la sesión y las preferencias del navegador.
     local_port: Option<u16>,
+    /// Al cerrar la ventana: seguir en segundo plano (por defecto) o salir.
+    #[serde(default)]
+    quit_on_close: bool,
+    /// Ya se avisó de que sigue en segundo plano.
+    #[serde(default)]
+    close_hint_shown: bool,
+    /// Icono de la bandeja: "auto" (por defecto), "light" (blanco) o "dark" (negro).
+    tray_icon: Option<String>,
 }
 
 #[derive(Default)]
@@ -389,18 +399,87 @@ fn open_capture(app: &AppHandle) {
     });
 }
 
+/// Una llamada D-Bus de la sesión con `gdbus` (viene con GLib); su salida, o nada.
+#[cfg(target_os = "linux")]
+fn gdbus(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("gdbus").arg("call").arg("--session").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// ¿Hay quien muestre iconos de bandeja (KDE, GNOME con AppIndicator, XFCE…)?
+fn tray_host_available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        gdbus(&[
+            "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+            "--method", "org.freedesktop.DBus.NameHasOwner", "org.kde.StatusNotifierWatcher",
+        ])
+        .is_some_and(|o| o.contains("true"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// ¿El panel es claro? En GNOME la barra superior es siempre oscura; en el resto se sigue el
+/// tema del sistema (portal de freedesktop: 1 = oscuro, 2 = claro).
+#[cfg(target_os = "linux")]
+fn panel_is_light() -> bool {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
+    if desktop.contains("gnome") {
+        return false;
+    }
+    gdbus(&[
+        "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop",
+        "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "color-scheme",
+    ])
+    .is_some_and(|o| o.contains("uint32 2"))
+}
+
 /// Icono simbólico de la bandeja: una sola tinta, como los iconos del sistema (ver assets/tray-*.svg).
-/// - Linux: blanco, para la barra oscura de GNOME (y la mayoría de paneles).
+/// - Linux: blanco en paneles oscuros (GNOME y la mayoría), negro en paneles claros; o el elegido.
 /// - macOS: negro como «plantilla»; el sistema lo recolorea según la barra.
 /// - Windows: el logo a color (los iconos de su bandeja suelen serlo).
-fn tray_icon() -> Option<tauri::image::Image<'static>> {
+fn tray_icon(choice: Option<&str>) -> Option<tauri::image::Image<'static>> {
     #[cfg(target_os = "linux")]
-    let bytes: Option<&[u8]> = Some(include_bytes!("../icons/tray-light.png"));
+    let bytes: Option<&[u8]> = {
+        let dark = match choice {
+            Some("dark") => true,
+            Some("light") => false,
+            _ => panel_is_light(),
+        };
+        Some(if dark { include_bytes!("../icons/tray-dark.png") } else { include_bytes!("../icons/tray-light.png") })
+    };
     #[cfg(target_os = "macos")]
-    let bytes: Option<&[u8]> = Some(include_bytes!("../icons/tray-dark.png"));
+    let bytes: Option<&[u8]> = {
+        let _ = choice;
+        Some(include_bytes!("../icons/tray-dark.png"))
+    };
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let bytes: Option<&[u8]> = None;
+    let bytes: Option<&[u8]> = {
+        let _ = choice;
+        None
+    };
     bytes.and_then(|b| tauri::image::Image::from_bytes(b).ok())
+}
+
+/// Vuelve a poner el icono de la bandeja (tras cambiar la opción o el tema del sistema).
+fn refresh_tray_icon(app: &AppHandle) {
+    let choice = { app.state::<AppState>().settings.lock().unwrap().tray_icon.clone() };
+    if let (Some(tray), Some(icon)) = (app.tray_by_id("orbita"), tray_icon(choice.as_deref())) {
+        let _ = tray.set_icon(Some(icon));
+    }
+}
+
+/// Cambia un ajuste del escritorio y lo guarda.
+fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) {
+    let state = app.state::<AppState>();
+    let mut s = state.settings.lock().unwrap();
+    f(&mut s);
+    if let Err(e) = save_settings(app, &s) {
+        eprintln!("no se pudieron guardar los ajustes: {e}");
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -423,7 +502,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_main(tray.app_handle());
             }
         });
-    tray = match tray_icon() {
+    let choice = app.state::<AppState>().settings.lock().unwrap().tray_icon.clone();
+    tray = match tray_icon(choice.as_deref()) {
         Some(icon) if cfg!(target_os = "macos") => tray.icon_templated(icon),
         Some(icon) => tray.icon(icon),
         None => match app.default_window_icon() {
@@ -436,13 +516,29 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let (background, tray_choice) = {
+        let s = app.state::<AppState>().settings.lock().unwrap().clone();
+        (!s.quit_on_close, s.tray_icon.unwrap_or_else(|| "auto".into()))
+    };
+    let keep = CheckMenuItem::with_id(app, "keep-running", "Seguir en segundo plano al cerrar", true, background, None::<&str>)?;
+    let icon = Submenu::with_items(
+        app,
+        "Icono de la bandeja",
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "tray-auto", "Automático (según el panel)", true, tray_choice == "auto", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "tray-light", "Claro (paneles oscuros)", true, tray_choice == "light", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "tray-dark", "Oscuro (paneles claros)", true, tray_choice == "dark", None::<&str>)?,
+        ],
+    )?;
     let change = MenuItem::with_id(app, "change-server", "Cambiar de servidor…", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "Captura rápida", true, None::<&str>)?;
     let move_data = MenuItem::with_id(app, "move-data", "Mover mis datos a un servidor…", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, "reload", "Recargar", true, Some("CmdOrCtrl+R"))?;
     let quit = PredefinedMenuItem::quit(app, Some("Salir"))?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &move_data, &reload, &sep, &quit])?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &move_data, &reload, &sep, &keep, &icon, &sep2, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Editar",
@@ -482,6 +578,35 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
+        // Cerrar la ventana principal la oculta (sigue en segundo plano), salvo que se elija salir.
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } if window.label() == MAIN => {
+                let app = window.app_handle();
+                let (quit, hint_shown) = {
+                    let state = app.state::<AppState>();
+                    let s = state.settings.lock().unwrap();
+                    (s.quit_on_close, s.close_hint_shown)
+                };
+                if quit {
+                    return;
+                }
+                api.prevent_close();
+                let _ = window.hide();
+                if !hint_shown {
+                    update_settings(app, |s| s.close_hint_shown = true);
+                    let how = if tray_host_available() { "desde el icono de la bandeja" } else { "abriendo Orbita otra vez desde las aplicaciones" };
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title("Orbita sigue en segundo plano")
+                        .body(format!("Los recordatorios seguirán llegando. Vuelve {how}. Para salir: menú Orbita › Salir (o desactiva «Seguir en segundo plano al cerrar»)."))
+                        .show();
+                }
+            }
+            // El tema del sistema cambió: el icono de la bandeja quizá también.
+            WindowEvent::ThemeChanged(_) => refresh_tray_icon(window.app_handle()),
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![connect_info, use_local, use_server, resume, move_to_server])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -516,6 +641,21 @@ fn main() {
                         let mut url = connect_url();
                         url.set_fragment(Some("mover"));
                         let _ = window.navigate(url);
+                    }
+                    "keep-running" => {
+                        update_settings(app, |s| s.quit_on_close = !s.quit_on_close);
+                        if let Ok(m) = build_menu(app) {
+                            let _ = app.set_menu(m);
+                        }
+                    }
+                    id @ ("tray-auto" | "tray-light" | "tray-dark") => {
+                        let choice = id.trim_start_matches("tray-").to_string();
+                        update_settings(app, |s| s.tray_icon = (choice != "auto").then_some(choice));
+                        refresh_tray_icon(app);
+                        // Las casillas del submenú actúan como opciones: se rehace el menú.
+                        if let Ok(m) = build_menu(app) {
+                            let _ = app.set_menu(m);
+                        }
                     }
                     _ => {}
                 }

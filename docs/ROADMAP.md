@@ -157,8 +157,9 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
   (semanas de completadas, días de tiempo registrado)
 
 **Escritorio**
-- [ ] Cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión)
-- [ ] Icono de la bandeja oscuro en paneles claros (detectar el tema del panel)
+- [x] Cerrar a la bandeja: la app sigue en segundo plano (recordatorios) y vuelve desde la bandeja o
+  abriéndola otra vez (también en GNOME sin bandeja); se puede desactivar en el menú Orbita
+- [x] Icono de la bandeja oscuro en paneles claros: automático según el escritorio y el tema, o a mano
 
 ## Instaladores para Linux
 
