@@ -31,7 +31,7 @@ import SyncStatus from '@/components/SyncStatus.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
-import { useTaskNav } from '@/composables/navigation'
+import { dragging, useTaskNav } from '@/composables/navigation'
 import { openPalette } from '@/composables/palette'
 import { applyUpdate, canInstall, promptInstall, updateReady } from '@/composables/pwa'
 import { guard, toast } from '@/composables/toast'
@@ -67,6 +67,71 @@ async function logout() {
   await guard(() => session.logout())
   await router.push({ name: 'login' })
 }
+
+// ---------- Arrastrar listas a otra carpeta o espacio ----------
+// Con eventos de puntero (como el calendario): funciona igual en el navegador y en la app de
+// escritorio. Destinos: una carpeta (`folder:id:espacio`) o la cabecera de un espacio (`space:id`).
+
+const listDrag = ref<{ list: List; x: number; y: number; moved: boolean } | null>(null)
+const dropTarget = ref<string | null>(null)
+let suppressClick = false
+
+function dropAt(x: number, y: number): string | null {
+  return document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop]')?.dataset.drop ?? null
+}
+
+function onListPointerDown(e: PointerEvent, list: List) {
+  // Con el dedo, deslizar es desplazar la barra.
+  if (e.button !== 0 || e.pointerType === 'touch' || (e.target as HTMLElement).closest('.row-actions')) return
+  listDrag.value = { list, x: e.clientX, y: e.clientY, moved: false }
+  document.addEventListener('pointermove', onListPointerMove)
+  document.addEventListener('pointerup', onListPointerUp, { once: true })
+}
+
+function onListPointerMove(e: PointerEvent) {
+  const d = listDrag.value
+  if (!d) return
+  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
+    d.moved = true
+    dragging.value = true
+  }
+  if (d.moved) {
+    d.x = e.clientX
+    d.y = e.clientY
+    dropTarget.value = dropAt(e.clientX, e.clientY)
+  }
+}
+
+async function onListPointerUp(e: PointerEvent) {
+  document.removeEventListener('pointermove', onListPointerMove)
+  const d = listDrag.value
+  listDrag.value = null
+  dropTarget.value = null
+  dragging.value = false
+  if (!d?.moved) return
+  suppressClick = true
+  const target = dropAt(e.clientX, e.clientY)
+  if (!target) return
+  const [kind, a, b] = target.split(':')
+  const folderId = kind === 'folder' ? Number(a) : null
+  const spaceId = kind === 'folder' ? Number(b) : Number(a)
+  if (folderId === d.list.folder_id && spaceId === d.list.space_id) return
+  await guard(() => ws.moveList(d.list.id, folderId, spaceId === d.list.space_id ? undefined : spaceId))
+  if (folderId !== null) prefs.collapsedFolders.includes(folderId) && prefs.toggleFolder(folderId)
+}
+
+/** Tras arrastrar, el clic que sigue no abre la lista. */
+function onListClick(e: MouseEvent) {
+  if (suppressClick) {
+    suppressClick = false
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    return
+  }
+  emit('navigate')
+}
+
+onBeforeUnmount(() => document.removeEventListener('pointermove', onListPointerMove))
 
 async function addSpace() {
   const name = await ask('Nuevo espacio')
@@ -180,7 +245,7 @@ async function removeList(list: List) {
         class="space"
         :class="{ collapsed: prefs.collapsedSpaces.includes(space.id) }"
       >
-        <div class="space-row" @click="prefs.toggleSpace(space.id)">
+        <div class="space-row" :data-drop="`space:${space.id}`" :class="{ 'drop-here': dropTarget === `space:${space.id}` }" @click="prefs.toggleSpace(space.id)">
           <button class="caret" aria-label="Plegar"><ChevronDown :size="14" /></button>
           <AvatarBadge :name="space.name" :color="space.color" />
           <span class="name">{{ space.name }}</span>
@@ -216,7 +281,12 @@ async function removeList(list: List) {
             class="folder"
             :class="{ collapsed: prefs.collapsedFolders.includes(folder.id) }"
           >
-            <div class="folder-row" @click="prefs.toggleFolder(folder.id)">
+            <div
+              class="folder-row"
+              :data-drop="`folder:${folder.id}:${space.id}`"
+              :class="{ 'drop-here': dropTarget === `folder:${folder.id}:${space.id}` }"
+              @click="prefs.toggleFolder(folder.id)"
+            >
               <button class="caret" aria-label="Plegar"><ChevronDown :size="13" /></button>
               <FolderIcon :size="14" />
               <span class="name">{{ folder.name }}</span>
@@ -232,8 +302,11 @@ async function removeList(list: List) {
                 :key="list.id"
                 :to="{ name: 'list', params: { listId: list.id } }"
                 class="list-row in-folder"
-                :class="{ active: route.name === 'list' && list.id === ws.listId }"
-                @click="emit('navigate')"
+                :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+                title="Arrastra para moverla a otra carpeta o espacio"
+                draggable="false"
+                @pointerdown="onListPointerDown($event, list)"
+                @click.capture="onListClick"
               >
                 <ListIcon :size="14" />
                 <span class="name">{{ list.name }}</span>
@@ -251,8 +324,11 @@ async function removeList(list: List) {
             :key="list.id"
             :to="{ name: 'list', params: { listId: list.id } }"
             class="list-row"
-            :class="{ active: route.name === 'list' && list.id === ws.listId }"
-            @click="emit('navigate')"
+            :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+            title="Arrastra para moverla a otra carpeta o espacio"
+                draggable="false"
+            @pointerdown="onListPointerDown($event, list)"
+            @click.capture="onListClick"
           >
             <ListIcon :size="14" />
             <span class="name">{{ list.name }}</span>
@@ -277,6 +353,9 @@ async function removeList(list: List) {
       </div>
       <div v-if="ws.loaded && !ws.tree.length" class="muted small empty-lists">Crea tu primer espacio con +</div>
     </nav>
+    <div v-if="listDrag?.moved" class="list-ghost" :style="{ left: listDrag.x + 10 + 'px', top: listDrag.y + 6 + 'px' }">
+      <ListIcon :size="13" />{{ listDrag.list.name }}
+    </div>
 
     <div class="side-footer">
       <SyncStatus />

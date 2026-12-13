@@ -425,6 +425,10 @@ impl Db {
             None if space_id != cur.space_id => None,
             None => cur.folder_id,
         };
+        // Los campos propios de la lista viajan con ella a otro espacio.
+        if space_id != cur.space_id {
+            sqlx::query("UPDATE custom_fields SET space_id = ? WHERE list_id = ?").bind(space_id).bind(id).execute(&self.pool).await?;
+        }
         Ok(sqlx::query_as(
             "UPDATE lists SET name = ?, position = ?, space_id = ?, folder_id = ? WHERE id = ? RETURNING *",
         )
@@ -709,7 +713,7 @@ impl Db {
             .resolve_assignees(list.space_id, new.assignees.as_deref().unwrap_or(&[]))
             .await?;
         let fields = match &new.fields {
-            Some(map) => self.resolve_field_values(list.space_id, map).await?,
+            Some(map) => self.resolve_field_values(list.space_id, list.id, map).await?,
             None => Vec::new(),
         };
         if let Some(sid) = new.sprint_id {
@@ -787,7 +791,7 @@ impl Db {
             None => cur.due_date.clone(),
         };
         check_date_order(start_date.as_deref(), due_date.as_deref())?;
-        let recurrence = match patch.recurrence {
+        let mut recurrence = match patch.recurrence {
             Some(r) => r,
             None => cur.recurrence,
         };
@@ -856,7 +860,7 @@ impl Db {
             None => None,
         };
         let fields = match &patch.fields {
-            Some(map) => self.resolve_field_values(target_list.space_id, map).await?,
+            Some(map) => self.resolve_field_values(target_list.space_id, target_list.id, map).await?,
             None => Vec::new(),
         };
         let sprint_id = match patch.sprint_id {
@@ -878,6 +882,15 @@ impl Db {
         let statuses = self.statuses_raw(list_id).await?;
         let now_done = statuses.iter().find(|s| s.id == status_id).is_some_and(|s| s.is_done);
         let mut recurred: Option<String> = None;
+        let mut copy_rule: Option<Recurrence> = None;
+        if let (true, false, Some(rule)) = (now_done, cur.is_done, recurrence) {
+            if rule.mode == RecurMode::Copy {
+                // Se completa de verdad; la repetición pasa a la copia (así reabrirla y volver a
+                // completarla no crea otra).
+                copy_rule = Some(rule);
+                recurrence = None;
+            }
+        }
         if let (true, false, Some(rule)) = (now_done, cur.is_done, recurrence) {
             let today = crate::today();
             due_date = Some(recurrence::advance(due_date.as_deref(), today, rule));
@@ -966,6 +979,11 @@ impl Db {
         let task = self.task_raw(id).await?;
         let recurred_flag = recurred.is_some();
         self.log_task_changes(a, &cur, &task, &changed_fields, recurred).await?;
+        if let Some(rule) = copy_rule {
+            let copy = self.recurrence_copy(a, &cur, rule).await?;
+            self.log_activity(a, task.space_id, Some(task.id), &task.title, "task_recurred_copy", json!({ "next_due": copy.due_date, "copy_id": copy.id }))
+                .await?;
+        }
 
         // Automatizaciones según lo que cambió.
         if recurred_flag || (task.is_done && !cur.is_done) {
@@ -981,6 +999,51 @@ impl Db {
             self.run_automations(a, AutomationEvent::AssigneeAdded, &task, Some(&cur)).await?;
         }
         self.task_raw(id).await
+    }
+
+    /// La siguiente de una tarea recurrente «con copia»: mismos datos, fechas desplazadas y sus
+    /// subtareas abiertas.
+    async fn recurrence_copy(&self, a: &Actor, done: &Task, rule: Recurrence) -> Result<Task> {
+        let today = crate::today();
+        let fields = (!done.fields.is_empty()).then(|| done.fields.clone());
+        let copy = Box::pin(self.create_task(
+            a,
+            NewTask {
+                list_id: if done.parent_id.is_some() { None } else { Some(done.list_id) },
+                parent_id: done.parent_id,
+                title: done.title.clone(),
+                description: (!done.description.is_empty()).then(|| done.description.clone()),
+                priority: Some(done.priority),
+                start_date: done.start_date.as_deref().map(|s| recurrence::advance(Some(s), today, rule)),
+                due_date: Some(recurrence::advance(done.due_date.as_deref(), today, rule)),
+                recurrence: Some(rule),
+                tags: (!done.tags.is_empty()).then(|| done.tags.clone()),
+                assignees: (!done.assignees.is_empty()).then(|| done.assignees.iter().map(|u| u.id).collect()),
+                fields,
+                points: done.points,
+                ..Default::default()
+            },
+        ))
+        .await?;
+        let subtasks = self
+            .list_tasks(a, TaskFilter { parent_id: Some(done.id), include_done: Some(true), ..Default::default() })
+            .await?;
+        for s in subtasks {
+            Box::pin(self.create_task(
+                a,
+                NewTask {
+                    parent_id: Some(copy.id),
+                    title: s.title,
+                    description: (!s.description.is_empty()).then_some(s.description),
+                    priority: Some(s.priority),
+                    tags: (!s.tags.is_empty()).then_some(s.tags),
+                    assignees: (!s.assignees.is_empty()).then(|| s.assignees.iter().map(|u| u.id).collect()),
+                    ..Default::default()
+                },
+            ))
+            .await?;
+        }
+        self.task_raw(copy.id).await
     }
 
     /// Registra en la actividad lo que cambió (nada si solo cambió la posición).
@@ -1557,6 +1620,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn campos_de_lista_y_de_carpeta() {
+        let (db, a) = setup().await;
+        let folder = db.create_folder(&a, NewFolder { space_id: 1, name: "Clientes".into() }).await.unwrap();
+        let acme = db.create_list(&a, NewList { space_id: 1, name: "Acme".into(), folder_id: Some(folder.id) }).await.unwrap().list.id;
+        let globex = db.create_list(&a, NewList { space_id: 1, name: "Globex".into(), folder_id: Some(folder.id) }).await.unwrap().list.id;
+        let de_lista = db.create_field(&a, 1, NewField { name: "Contrato".into(), list_id: Some(acme), ..Default::default() }).await.unwrap();
+        let de_carpeta = db.create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, folder_id: Some(folder.id), ..Default::default() }).await.unwrap();
+        assert_eq!((de_lista.list_id, de_carpeta.folder_id), (Some(acme), Some(folder.id)));
+        assert!(db.create_field(&a, 1, NewField { name: "X".into(), list_id: Some(acme), folder_id: Some(folder.id), ..Default::default() }).await.is_err());
+
+        let fields = |pairs: &[(&str, Value)]| Some(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
+        // En su lista sí; en otra de la carpeta solo el de carpeta; fuera de la carpeta, ninguno
+        let t = db.create_task(&a, NewTask { list_id: Some(acme), title: "A".into(), fields: fields(&[("Contrato", json!("C-1")), ("Horas", json!(3))]), ..Default::default() }).await.unwrap();
+        assert_eq!(t.fields.len(), 2);
+        let err = db.create_task(&a, NewTask { list_id: Some(globex), title: "B".into(), fields: fields(&[("Contrato", json!("C-2"))]), ..Default::default() }).await.unwrap_err();
+        assert!(err.to_string().contains("no se usa en esta lista"), "{err}");
+        assert!(db.create_task(&a, NewTask { list_id: Some(globex), title: "B".into(), fields: fields(&[("Horas", json!(1))]), ..Default::default() }).await.is_ok());
+        assert!(db.create_task(&a, NewTask { list_id: Some(1), title: "C".into(), fields: fields(&[("Horas", json!(1))]), ..Default::default() }).await.is_err());
+
+        // Pasar el campo a todo el espacio
+        let todo = db.update_field(&a, de_carpeta.id, FieldPatch { folder_id: Some(None), ..Default::default() }).await.unwrap();
+        assert_eq!((todo.list_id, todo.folder_id), (None, None));
+        assert!(db.create_task(&a, NewTask { list_id: Some(1), title: "D".into(), fields: fields(&[("Horas", json!(1))]), ..Default::default() }).await.is_ok());
+
+        // Exportar e importar conserva el ámbito
+        let export = db.export_json(&a, Some(1)).await.unwrap();
+        let report = db.import_json(&a, &export, false).await.unwrap();
+        let copy = db.tree(&a).await.unwrap().into_iter().find(|s| s.space.id == report.spaces[0].id).unwrap();
+        let contrato = copy.fields.iter().find(|f| f.name == "Contrato").unwrap();
+        let acme2 = copy.lists.iter().find(|l| l.list.name == "Acme").unwrap().list.id;
+        assert_eq!(contrato.list_id, Some(acme2));
+
+        // Mover la lista a otro espacio: su campo va con ella
+        let otro = db.create_space(&a, NewSpace { name: "Otro".into(), color: None }).await.unwrap();
+        db.update_list(&a, acme, ListPatch { space_id: Some(otro.id), ..Default::default() }).await.unwrap();
+        let moved = db.tree(&a).await.unwrap().into_iter().find(|s| s.space.id == otro.id).unwrap();
+        assert!(moved.fields.iter().any(|f| f.name == "Contrato" && f.list_id == Some(acme)));
+    }
+
+    #[tokio::test]
     async fn recurrencia_al_completar() {
         let (db, a) = setup().await;
         let t = db
@@ -1567,7 +1670,7 @@ mod tests {
                     title: "Pagar el alquiler".into(),
                     start_date: Some("2027-01-25".into()),
                     due_date: Some("2027-01-31".into()),
-                    recurrence: Some(Recurrence { freq: Freq::Monthly, interval: 1 }),
+                    recurrence: Some(Recurrence { freq: Freq::Monthly, interval: 1, mode: RecurMode::Reopen }),
                     ..Default::default()
                 },
             )
@@ -1579,6 +1682,40 @@ mod tests {
         assert_eq!(after.start_date.as_deref(), Some("2027-02-25"));
         let kinds: Vec<String> = db.task_activity(&a, t.id).await.unwrap().into_iter().map(|x| x.kind).collect();
         assert!(kinds.contains(&"task_recurred".to_string()));
+
+        // Con copia: se completa, y la siguiente es otra tarea (con sus subtareas abiertas)
+        let rutina = db
+            .create_task(&a, NewTask {
+                list_id: Some(1),
+                title: "Revisión semanal".into(),
+                due_date: Some("2027-01-04".into()),
+                tags: Some(vec!["rutina".into()]),
+                recurrence: Some(Recurrence { freq: Freq::Weekly, interval: 1, mode: RecurMode::Copy }),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        db.create_task(&a, NewTask { parent_id: Some(rutina.id), title: "Bandeja a cero".into(), ..Default::default() }).await.unwrap();
+        let sub = db.list_tasks(&a, TaskFilter { parent_id: Some(rutina.id), ..Default::default() }).await.unwrap()[0].id;
+        db.complete_task(&a, sub).await.unwrap();
+        let done = db.complete_task(&a, rutina.id).await.unwrap();
+        assert!(done.is_done, "la de esta semana queda terminada");
+        assert_eq!((done.due_date.as_deref(), done.recurrence), (Some("2027-01-04"), None));
+        let all = db.list_tasks(&a, TaskFilter { list_id: Some(1), q: Some("Revisión semanal".into()), ..Default::default() }).await.unwrap();
+        let next = all.iter().find(|x| x.id != rutina.id).expect("la copia");
+        assert_eq!(next.due_date.as_deref(), Some("2027-01-11"));
+        assert!(!next.is_done);
+        assert_eq!(next.tags, ["rutina"]);
+        assert_eq!(next.recurrence.map(|r| r.mode), Some(RecurMode::Copy));
+        let subs = db.list_tasks(&a, TaskFilter { parent_id: Some(next.id), ..Default::default() }).await.unwrap();
+        assert_eq!((subs.len(), subs[0].is_done), (1, false), "subtareas abiertas");
+        let kinds: Vec<String> = db.task_activity(&a, rutina.id).await.unwrap().into_iter().map(|x| x.kind).collect();
+        assert!(kinds.contains(&"task_recurred_copy".to_string()), "{kinds:?}");
+        // Reabrir y volver a completar la vieja no crea otra copia
+        let open = db.statuses(&a, 1).await.unwrap().into_iter().find(|s| !s.is_done).unwrap().id;
+        db.update_task(&a, rutina.id, TaskPatch { status_id: Some(open), ..Default::default() }).await.unwrap();
+        db.complete_task(&a, rutina.id).await.unwrap();
+        assert_eq!(db.list_tasks(&a, TaskFilter { list_id: Some(1), q: Some("Revisión semanal".into()), include_done: Some(true), ..Default::default() }).await.unwrap().len(), 2);
 
         // Sin recurrencia se completa normalmente
         let plain = db
@@ -1632,20 +1769,21 @@ mod tests {
                         FieldOption { id: String::new(), name: "Acme".into(), color: None },
                         FieldOption { id: String::new(), name: "Globex".into(), color: None },
                     ],
+                    ..Default::default()
                 },
             )
             .await
             .unwrap();
         assert!(cliente.options.iter().all(|o| o.id.starts_with("opt_")));
         let horas = db
-            .create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![] })
+            .create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![], ..Default::default() })
             .await
             .unwrap();
-        db.create_field(&a, 1, NewField { name: "Web".into(), kind: FieldKind::Url, options: vec![] })
+        db.create_field(&a, 1, NewField { name: "Web".into(), kind: FieldKind::Url, options: vec![], ..Default::default() })
             .await
             .unwrap();
         assert!(matches!(
-            db.create_field(&a, 1, NewField { name: "horas".into(), kind: FieldKind::Text, options: vec![] }).await,
+            db.create_field(&a, 1, NewField { name: "horas".into(), kind: FieldKind::Text, options: vec![], ..Default::default() }).await,
             Err(Error::Invalid(_))
         ));
 

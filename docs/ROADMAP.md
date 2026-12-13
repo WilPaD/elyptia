@@ -138,10 +138,10 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
 - [ ] Gestión de miembros y roles desde la interfaz
 
 **Tareas y vistas**
-- [ ] Campos personalizados por lista o carpeta (hoy son por espacio)
-- [ ] Recurrencia «crear copia» además de «reabrir»
-- [ ] Vista semanal del calendario
-- [ ] Mover listas entre carpetas arrastrando
+- [x] Campos personalizados por lista o carpeta (además de por espacio)
+- [x] Recurrencia «crear copia» (con sus subtareas) además de «reabrir»
+- [x] Vista semanal del calendario
+- [x] Mover listas entre carpetas (y espacios) arrastrando
 
 **Docs**
 - [ ] Docs anidados (páginas dentro de páginas) y docs dentro de listas

@@ -67,6 +67,8 @@ export function describeActivity(a: Pick<Activity, 'kind' | 'data'>): string {
       return 'eliminó la tarea'
     case 'task_recurred':
       return `completó la tarea; se repetirá el ${fmtDate(String(d.next_due))}`
+    case 'task_recurred_copy':
+      return `completó la tarea y creó la siguiente, que vence el ${fmtDate(String(d.next_due))}`
     case 'comment_added':
       return `comentó: «${String(d.body ?? '')}»`
     case 'dependency_added':

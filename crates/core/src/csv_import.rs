@@ -992,7 +992,7 @@ mod tests {
     #[tokio::test]
     async fn importa_con_listas_estados_subtareas_y_campos() {
         let (db, a) = setup().await;
-        db.create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![] }).await.unwrap();
+        db.create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![], ..Default::default() }).await.unwrap();
         let csv = "Task ID,Task Name,Status,Priority,Due Date,Tags,Assignees,List Name,Folder Name,Parent ID,Horas,Color\n\
                    a1,Diseño,in review,high,12/20/2026,ux;web,yo,Web,Clientes,,3,rojo\n\
                    a2,Maqueta,Complete,,2026-12-21,,Yo Mismo,Web,Clientes,a1,\"2,5\",\n\

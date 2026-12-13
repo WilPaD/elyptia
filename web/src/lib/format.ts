@@ -169,5 +169,6 @@ const FREQ_LABEL: Record<Recurrence['freq'], [string, string]> = {
 export function recurrenceLabel(r: Recurrence | null | undefined): string {
   if (!r) return 'No se repite'
   const [one, many] = FREQ_LABEL[r.freq]
-  return r.interval > 1 ? `Cada ${r.interval} ${many}` : one
+  const base = r.interval > 1 ? `Cada ${r.interval} ${many}` : one
+  return r.mode === 'copy' ? `${base} (crea una copia)` : base
 }

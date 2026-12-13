@@ -156,7 +156,7 @@ mod tests {
     #[tokio::test]
     async fn campos_personalizados_por_nombre_o_id() {
         let (db, a, t) = setup().await;
-        let f = db.create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![] }).await.unwrap();
+        let f = db.create_field(&a, 1, NewField { name: "Horas".into(), kind: FieldKind::Number, options: vec![], ..Default::default() }).await.unwrap();
         db.update_task(&a, t.id, TaskPatch { fields: Some(BTreeMap::from([(f.id.to_string(), serde_json::json!(5))])), ..Default::default() }).await.unwrap();
         let old = Utc::now() - Duration::minutes(5);
         let (task, ignored) = db

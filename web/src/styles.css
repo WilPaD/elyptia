@@ -636,6 +636,16 @@ kbd {
 .cal-chip.cont { border-left-color: transparent; border-radius: 0 4px 4px 0; margin-left: -5px; }
 .cal-chip.dragged { opacity: .35; }
 .cal-chip.loose { white-space: normal; margin-bottom: 4px; }
+/* Semana: una fila alta; los títulos se leen enteros */
+.cal-mode { margin-left: auto; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cal-mode button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.cal-mode button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.cal-grid.week { grid-template-rows: auto minmax(360px, 1fr); }
+.cal-grid.week .cal-weekday { text-transform: none; }
+.cal-grid.week .cal-day-head { justify-content: flex-end; }
+.cal-grid.week .cal-chip { white-space: normal; padding: 4px 6px; }
+.cal-grid.week .cal-chip.cont { margin-left: 0; border-left-color: color-mix(in srgb, var(--c) 45%, transparent); border-radius: 4px; }
+.cal-grid.week .cal-day.today { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .cal-side { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--panel); overflow-y: auto; }
 .cal-side-head { font-weight: 600; display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
 .cal-side .hint { margin-bottom: 10px; }
@@ -688,7 +698,8 @@ kbd {
 /* ---------- Modal: tiempo, repetición, dependencias ---------- */
 .status-row { flex-wrap: wrap; }
 .timer-btn.running { color: #16a34a; border-color: color-mix(in srgb, #22c55e 50%, var(--border)); font-variant-numeric: tabular-nums; }
-.recurrence { display: flex; align-items: center; gap: 6px; }
+.recurrence { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recurrence .recur-mode { flex-basis: 100%; }
 .recurrence select { flex: 1; }
 .interval { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .interval input { width: 56px !important; }
@@ -754,4 +765,12 @@ kbd {
   .palette-backdrop { padding-top: 0; place-items: start stretch; }
   .palette { width: 100vw; max-height: 100dvh; border-radius: 0; }
   .inbox-date { display: none; }
+}
+
+/* Arrastrar listas en la barra lateral */
+.list-row.dragged { opacity: .4; }
+.space-row.drop-here, .folder-row.drop-here { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 6px; }
+.list-ghost {
+  position: fixed; z-index: 100; pointer-events: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 6px; font-size: 13px; background: var(--panel); box-shadow: var(--shadow-modal);
 }

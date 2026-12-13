@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '@/lib/api'
 import { localToday } from '@/lib/format'
+import { fieldsForList } from '@/lib/types'
 import type { SavedView, Task, ViewConfig, ViewKind } from '@/lib/types'
 import { applyFilters, normalizeConfig, sameConfig, sortTasks, type Ctx } from '@/lib/viewEngine'
 import { useSession } from './session'
@@ -35,7 +36,7 @@ export const useView = defineStore('view', () => {
     meId: session.user?.id ?? null,
     today: localToday(),
     statuses: ws.current?.list.statuses ?? [],
-    fields: ws.current?.space.fields ?? [],
+    fields: fieldsForList(ws.current?.space.fields ?? [], ws.current?.list),
     members: ws.current?.space.members ?? [],
   }))
 

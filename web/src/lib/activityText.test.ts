@@ -28,6 +28,7 @@ describe('describeActivity', () => {
     expect(describeActivity({ kind: 'task_completed', data: {} })).toBe('completó la tarea')
     expect(describeActivity({ kind: 'comment_added', data: { body: 'Listo' } })).toBe('comentó: «Listo»')
     expect(describeActivity({ kind: 'task_recurred', data: { next_due: '2026-12-18' } })).toMatch(/se repetirá el 18 dic/)
+    expect(describeActivity({ kind: 'task_recurred_copy', data: { next_due: '2026-12-18', copy_id: 9 } })).toMatch(/creó la siguiente, que vence el 18 dic/)
     expect(describeActivity({ kind: 'dependency_added', data: { title: 'Diseño' } })).toBe('la hizo esperar a «Diseño»')
   })
 })

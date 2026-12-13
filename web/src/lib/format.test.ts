@@ -104,5 +104,6 @@ describe('duraciones y repetición', async () => {
     expect(recurrenceLabel(null)).toBe('No se repite')
     expect(recurrenceLabel({ freq: 'weekly', interval: 1 })).toBe('Cada semana')
     expect(recurrenceLabel({ freq: 'monthly', interval: 3 })).toBe('Cada 3 meses')
+    expect(recurrenceLabel({ freq: 'weekly', interval: 1, mode: 'copy' })).toBe('Cada semana (crea una copia)')
   })
 })

@@ -276,12 +276,31 @@ pub enum Freq {
     Yearly,
 }
 
-/// Al completar una tarea recurrente, vuelve a abrirse con las fechas desplazadas.
+/// Al completar una tarea recurrente, vuelve a abrirse con las fechas desplazadas (`reopen`) o se
+/// crea una copia con las fechas siguientes y la terminada queda como está (`copy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recurrence {
     pub freq: Freq,
     #[serde(default = "one")]
     pub interval: u32,
+    #[serde(default, skip_serializing_if = "RecurMode::is_reopen")]
+    pub mode: RecurMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecurMode {
+    /// Se reabre la misma tarea.
+    #[default]
+    Reopen,
+    /// Se crea una copia (con sus subtareas) y la terminada queda en el historial.
+    Copy,
+}
+
+impl RecurMode {
+    pub fn is_reopen(&self) -> bool {
+        *self == RecurMode::Reopen
+    }
 }
 
 fn one() -> u32 {
@@ -290,9 +309,10 @@ fn one() -> u32 {
 
 // ---------- Campos personalizados ----------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum FieldKind {
+    #[default]
     Text,
     Number,
     Date,
@@ -340,14 +360,34 @@ pub struct CustomField {
     pub kind: FieldKind,
     pub options: Vec<FieldOption>,
     pub position: f64,
+    /// Solo para las tareas de esta lista, o de las listas de esta carpeta; sin ninguna, para
+    /// todo el espacio.
+    pub list_id: Option<i64>,
+    pub folder_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl CustomField {
+    /// ¿Se usa en las tareas de esta lista (que está en esa carpeta)?
+    pub fn applies_to(&self, list_id: i64, folder_id: Option<i64>) -> bool {
+        match (self.list_id, self.folder_id) {
+            (Some(l), _) => l == list_id,
+            (None, Some(f)) => Some(f) == folder_id,
+            (None, None) => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct NewField {
     pub name: String,
     pub kind: FieldKind,
     #[serde(default)]
     pub options: Vec<FieldOption>,
+    /// Solo para esta lista (o esta carpeta); sin ellas, para todo el espacio.
+    #[serde(default)]
+    pub list_id: Option<i64>,
+    #[serde(default)]
+    pub folder_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -356,6 +396,11 @@ pub struct FieldPatch {
     /// Reemplaza las opciones (las que conservan su `id` mantienen los valores).
     pub options: Option<Vec<FieldOption>>,
     pub position: Option<f64>,
+    /// Cambiar el ámbito: `null` = todo el espacio.
+    #[serde(default, deserialize_with = "double_option")]
+    pub list_id: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub folder_id: Option<Option<i64>>,
 }
 
 // ---------- Tareas ----------

@@ -337,7 +337,10 @@ export function overlayTree(tree: SpaceTree[], ops: PendingOp[], me: UserRef | n
     } else if (op.method === 'POST' && p[0] === 'spaces' && p[2] === 'fields' && op.temp !== undefined) {
       const s = space(id)
       const options = ((b.options as { id?: string; name?: string; color?: string | null }[] | undefined) ?? []).map((o, i) => ({ id: o.id ?? `nueva-${i}`, name: String(o.name ?? ''), color: o.color ?? null }))
-      if (s) s.fields.push({ id: op.temp, space_id: s.id, name: String(b.name ?? ''), kind: b.kind as CustomField['kind'], options, position: maxPos(s.fields) + 1 })
+      if (s) {
+        const scope = { list_id: (b.list_id as number | null | undefined) ?? null, folder_id: (b.folder_id as number | null | undefined) ?? null }
+        s.fields.push({ id: op.temp, space_id: s.id, name: String(b.name ?? ''), kind: b.kind as CustomField['kind'], options, position: maxPos(s.fields) + 1, ...scope })
+      }
     } else if (p[0] === 'fields' && p.length === 2 && op.method !== 'POST') {
       for (const s of out) s.fields = op.method === 'PATCH' ? s.fields.map((f) => (f.id === id ? pick(f, b, ['name', 'options', 'position']) : f)) : s.fields.filter((f) => f.id !== id)
     }

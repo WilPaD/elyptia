@@ -17,6 +17,8 @@ struct FieldRow {
     kind: String,
     options: String,
     position: f64,
+    list_id: Option<i64>,
+    folder_id: Option<i64>,
 }
 
 impl From<FieldRow> for CustomField {
@@ -28,11 +30,13 @@ impl From<FieldRow> for CustomField {
             kind: FieldKind::parse(&r.kind).unwrap_or(FieldKind::Text),
             options: serde_json::from_str(&r.options).unwrap_or_default(),
             position: r.position,
+            list_id: r.list_id,
+            folder_id: r.folder_id,
         }
     }
 }
 
-const FIELD_SELECT: &str = "SELECT id, space_id, name, kind, options, position FROM custom_fields";
+const FIELD_SELECT: &str = "SELECT id, space_id, name, kind, options, position, list_id, folder_id FROM custom_fields";
 
 /// Da id a las opciones nuevas y comprueba que los nombres no estén vacíos ni repetidos.
 fn normalize_options(kind: FieldKind, options: Vec<FieldOption>) -> Result<Vec<FieldOption>> {
@@ -83,6 +87,22 @@ impl Db {
         Ok(row.into())
     }
 
+    /// La lista o carpeta de un campo deben ser del espacio (y solo una de las dos).
+    async fn check_field_scope(&self, space_id: i64, list_id: Option<i64>, folder_id: Option<i64>) -> Result<(Option<i64>, Option<i64>)> {
+        if list_id.is_some() && folder_id.is_some() {
+            return Err(Error::Invalid("un campo es de una lista o de una carpeta, no de las dos".into()));
+        }
+        if let Some(l) = list_id {
+            let ok: Option<i64> = sqlx::query_scalar("SELECT id FROM lists WHERE id = ? AND space_id = ?").bind(l).bind(space_id).fetch_optional(&self.pool).await?;
+            ok.ok_or_else(|| Error::Invalid("la lista no es de este espacio".into()))?;
+        }
+        if let Some(f) = folder_id {
+            let ok: Option<i64> = sqlx::query_scalar("SELECT id FROM folders WHERE id = ? AND space_id = ?").bind(f).bind(space_id).fetch_optional(&self.pool).await?;
+            ok.ok_or_else(|| Error::Invalid("la carpeta no es de este espacio".into()))?;
+        }
+        Ok((list_id, folder_id))
+    }
+
     pub async fn create_field(&self, a: &Actor, space_id: i64, new: NewField) -> Result<CustomField> {
         self.require_space(a, space_id).await?;
         let name = required_name(&new.name)?;
@@ -95,16 +115,19 @@ impl Db {
             return Err(Error::Invalid(format!("ya existe un campo '{name}' en este espacio")));
         }
         let options = normalize_options(new.kind, new.options)?;
+        let (list_id, folder_id) = self.check_field_scope(space_id, new.list_id, new.folder_id).await?;
         let row: FieldRow = sqlx::query_as(
-            "INSERT INTO custom_fields (space_id, name, kind, options, position)
-             VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM custom_fields WHERE space_id = ?))
-             RETURNING id, space_id, name, kind, options, position",
+            "INSERT INTO custom_fields (space_id, name, kind, options, position, list_id, folder_id)
+             VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM custom_fields WHERE space_id = ?), ?, ?)
+             RETURNING id, space_id, name, kind, options, position, list_id, folder_id",
         )
         .bind(space_id)
         .bind(name)
         .bind(new.kind.as_str())
         .bind(serde_json::to_string(&options).unwrap_or_else(|_| "[]".into()))
         .bind(space_id)
+        .bind(list_id)
+        .bind(folder_id)
         .fetch_one(&self.pool)
         .await?;
         Ok(row.into())
@@ -131,13 +154,20 @@ impl Db {
             Some(o) => normalize_options(cur.kind, o)?,
             None => cur.options.clone(),
         };
+        // Ámbito: indicar uno sustituye al otro (lista o carpeta).
+        let scope = match (patch.list_id, patch.folder_id) {
+            (None, None) => (cur.list_id, cur.folder_id),
+            (l, f) => self.check_field_scope(cur.space_id, l.flatten(), f.flatten()).await?,
+        };
         let row: FieldRow = sqlx::query_as(
-            "UPDATE custom_fields SET name = ?, options = ?, position = ? WHERE id = ?
-             RETURNING id, space_id, name, kind, options, position",
+            "UPDATE custom_fields SET name = ?, options = ?, position = ?, list_id = ?, folder_id = ? WHERE id = ?
+             RETURNING id, space_id, name, kind, options, position, list_id, folder_id",
         )
         .bind(name)
         .bind(serde_json::to_string(&options).unwrap_or_else(|_| "[]".into()))
         .bind(patch.position.unwrap_or(cur.position))
+        .bind(scope.0)
+        .bind(scope.1)
         .bind(id)
         .fetch_one(&self.pool)
         .await?;
@@ -283,18 +313,23 @@ impl Db {
     pub(crate) async fn resolve_field_values(
         &self,
         space_id: i64,
+        list_id: i64,
         values: &BTreeMap<String, Value>,
     ) -> Result<Vec<(CustomField, Option<Value>)>> {
         if values.is_empty() {
             return Ok(Vec::new());
         }
         let fields = self.fields_raw(space_id).await?;
+        let folder_id: Option<i64> = sqlx::query_scalar("SELECT folder_id FROM lists WHERE id = ?").bind(list_id).fetch_optional(&self.pool).await?.flatten();
         let mut out = Vec::new();
         for (key, value) in values {
             let field = fields
                 .iter()
                 .find(|f| f.id.to_string() == *key || f.name.eq_ignore_ascii_case(key.trim()))
                 .ok_or_else(|| Error::Invalid(format!("no existe el campo '{key}' en este espacio")))?;
+            if !field.applies_to(list_id, folder_id) {
+                return Err(Error::Invalid(format!("el campo '{}' no se usa en esta lista", field.name)));
+            }
             let v = self.normalize_field_value(field, value).await?;
             out.push((field.clone(), v));
         }

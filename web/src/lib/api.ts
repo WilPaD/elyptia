@@ -340,7 +340,7 @@ export const api = {
 
   // Miembros y campos
   members: (spaceId: number) => request<Member[]>('GET', `/spaces/${spaceId}/members`),
-  createField: (spaceId: number, body: { name: string; kind: FieldKind; options?: Partial<FieldOption>[] }) =>
+  createField: (spaceId: number, body: { name: string; kind: FieldKind; options?: Partial<FieldOption>[]; list_id?: number | null; folder_id?: number | null }) =>
     request<CustomField>('POST', `/spaces/${spaceId}/fields`, body),
   updateField: (id: number, patch: { name?: string; options?: Partial<FieldOption>[]; position?: number }) =>
     request<CustomField>('PATCH', `/fields/${id}`, patch),

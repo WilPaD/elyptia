@@ -44,7 +44,7 @@ mod tests {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
     fn rule(freq: Freq, interval: u32) -> Recurrence {
-        Recurrence { freq, interval }
+        Recurrence { freq, interval, mode: Default::default() }
     }
 
     #[test]

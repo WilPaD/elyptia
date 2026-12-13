@@ -120,6 +120,15 @@ export interface CustomField {
   kind: FieldKind
   options: FieldOption[]
   position: number
+  /** Solo para esta lista o para las listas de esta carpeta; sin ellas, todo el espacio. */
+  list_id?: number | null
+  folder_id?: number | null
+}
+
+/** Campos que se usan en una lista (los del espacio, los de su carpeta y los suyos). */
+export function fieldsForList(fields: CustomField[], list: { id: number; folder_id: number | null } | null | undefined): CustomField[] {
+  if (!list) return fields.filter((f) => !f.list_id && !f.folder_id)
+  return fields.filter((f) => (f.list_id ? f.list_id === list.id : f.folder_id ? f.folder_id === list.folder_id : true))
 }
 
 export interface SpaceTree extends Space {
@@ -135,6 +144,8 @@ export type Freq = 'daily' | 'weekly' | 'monthly' | 'yearly'
 export interface Recurrence {
   freq: Freq
   interval: number
+  /** Al completarla: se reabre la misma (`reopen`, por defecto) o se crea una copia (`copy`). */
+  mode?: 'reopen' | 'copy'
 }
 
 /** 0 = sin prioridad, 1 = urgente, 2 = alta, 3 = normal, 4 = baja */

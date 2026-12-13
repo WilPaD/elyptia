@@ -1,14 +1,14 @@
 <script setup lang="ts">
-// Crea un campo personalizado para todo el espacio.
+// Crea un campo personalizado: para todo el espacio, para la carpeta o solo para la lista.
 import { ref } from 'vue'
 import { Plus } from '@lucide/vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { PALETTE } from '@/lib/format'
-import type { CustomField, FieldKind } from '@/lib/types'
+import type { CustomField, FieldKind, Folder, List } from '@/lib/types'
 
-const props = defineProps<{ spaceId: number }>()
+const props = defineProps<{ spaceId: number; list?: List | null; folder?: Folder | null }>()
 const emit = defineEmits<{ created: [CustomField] }>()
 
 const KINDS: { kind: FieldKind; label: string }[] = [
@@ -26,6 +26,8 @@ const open = ref(false)
 const name = ref('')
 const kind = ref<FieldKind>('text')
 const options = ref('')
+/** Dónde se usa: `space`, `folder` o `list`. */
+const scope = ref<'space' | 'folder' | 'list'>('space')
 
 async function create() {
   const opts =
@@ -40,12 +42,21 @@ async function create() {
     toast('Escribe al menos una opción', 'error')
     return
   }
-  const field = await guard(() => api.createField(props.spaceId, { name: name.value, kind: kind.value, options: opts }))
+  const field = await guard(() =>
+    api.createField(props.spaceId, {
+      name: name.value,
+      kind: kind.value,
+      options: opts,
+      list_id: scope.value === 'list' ? props.list?.id : undefined,
+      folder_id: scope.value === 'folder' ? props.folder?.id : undefined,
+    }),
+  )
   if (!field) return
   emit('created', field)
   name.value = ''
   options.value = ''
   kind.value = 'text'
+  scope.value = 'space'
   open.value = false
 }
 </script>
@@ -70,7 +81,15 @@ async function create() {
         Opciones
         <input v-model="options" placeholder="Separadas por comas: Acme, Globex" />
       </label>
-      <p class="hint">El campo aparece en todas las tareas del espacio.</p>
+      <label v-if="list">
+        Dónde se usa
+        <select v-model="scope">
+          <option value="space">En todo el espacio</option>
+          <option v-if="folder" value="folder">En la carpeta «{{ folder.name }}»</option>
+          <option value="list">Solo en la lista «{{ list.name }}»</option>
+        </select>
+      </label>
+      <p v-else class="hint">El campo aparece en todas las tareas del espacio.</p>
       <div><button class="primary">Crear campo</button></div>
     </form>
   </PopoverMenu>

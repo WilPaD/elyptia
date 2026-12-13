@@ -11,7 +11,9 @@ const PRIORITY_DESC: &str =
     "Prioridad: 'urgent', 'high', 'normal', 'low' o 'none' (también 1-4, 0 = ninguna).";
 const ASSIGNEES_DESC: &str = "Responsables: nombres de usuario, ids, o \"me\" para el usuario del token.";
 const RECURRENCE_DESC: &str = "Repetición al completarla: 'daily', 'weekly', 'monthly', 'yearly', \
-o {\"freq\": \"weekly\", \"interval\": 2}. null la quita.";
+o {\"freq\": \"weekly\", \"interval\": 2, \"mode\": \"copy\"}. mode: 'reopen' (por defecto, se reabre \
+la misma tarea con las fechas siguientes) o 'copy' (queda terminada y se crea una copia con sus \
+subtareas). null la quita.";
 const FIELDS_DESC: &str = "Campos personalizados por nombre (ver list_spaces): {\"Cliente\": \"Acme\", \
 \"Horas\": 3}. Las opciones de selección van por nombre; null borra el valor.";
 
@@ -503,11 +505,17 @@ fn parse_recurrence(v: &Value) -> Result<Option<Recurrence>, String> {
     match v {
         Value::Null => Ok(None),
         Value::String(s) if s.trim().is_empty() || s.trim().eq_ignore_ascii_case("none") => Ok(None),
-        Value::String(s) => Ok(Some(Recurrence { freq: freq(s)?, interval: 1 })),
+        Value::String(s) => Ok(Some(Recurrence { freq: freq(s)?, interval: 1, mode: RecurMode::Reopen })),
         Value::Object(o) => {
             let f = o.get("freq").and_then(Value::as_str).ok_or("falta 'freq' en recurrence")?;
             let interval = o.get("interval").and_then(Value::as_u64).unwrap_or(1).clamp(1, 365) as u32;
-            Ok(Some(Recurrence { freq: freq(f)?, interval }))
+            let mode = match o.get("mode").and_then(Value::as_str).map(|m| m.trim().to_lowercase()) {
+                None => RecurMode::Reopen,
+                Some(m) if matches!(m.as_str(), "reopen" | "reabrir") => RecurMode::Reopen,
+                Some(m) if matches!(m.as_str(), "copy" | "copia" | "copiar") => RecurMode::Copy,
+                Some(m) => return Err(format!("modo de repetición desconocido '{m}' (reopen o copy)")),
+            };
+            Ok(Some(Recurrence { freq: freq(f)?, interval, mode }))
         }
         _ => Err(format!("recurrence no válida. {RECURRENCE_DESC}")),
     }

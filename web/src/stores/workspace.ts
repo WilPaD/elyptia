@@ -198,8 +198,9 @@ export const useWorkspace = defineStore('workspace', () => {
     await mutated()
   }
 
-  async function moveList(id: number, folderId: number | null) {
-    await api.updateList(id, { folder_id: folderId })
+  /** Mueve una lista a una carpeta (o fuera de ellas), en su espacio o en otro. */
+  async function moveList(id: number, folderId: number | null, spaceId?: number) {
+    await api.updateList(id, { folder_id: folderId, ...(spaceId !== undefined ? { space_id: spaceId } : {}) })
     await mutated()
   }
 

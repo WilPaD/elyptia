@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Calendario mensual. Arrastrar una tarea a otro día cambia su fecha límite
+// Calendario mensual o semanal. Arrastrar una tarea a otro día cambia su fecha límite
 // (y desplaza la de inicio lo mismo). El arrastre usa eventos de puntero, así que
 // funciona igual con ratón, en pantallas táctiles y en la app de escritorio.
 import { computed, onBeforeUnmount, ref } from 'vue'
@@ -20,26 +20,49 @@ const { openTask } = useTaskNav()
 
 const today = localToday()
 const month = ref(today.slice(0, 7) + '-01')
+/** Lunes de la semana de una fecha. */
+const mondayOf = (d: string) => {
+  const [y = 0, m = 1, day = 1] = d.split('-').map(Number)
+  return addDays(d, -((new Date(y, m - 1, day).getDay() + 6) % 7))
+}
+const MODE_KEY = 'orbita-calendario'
+const mode = ref<'month' | 'week'>(localStorage.getItem(MODE_KEY) === 'week' ? 'week' : 'month')
+const week = ref(mondayOf(today))
+function setMode(m: 'month' | 'week') {
+  mode.value = m
+  localStorage.setItem(MODE_KEY, m)
+  // Se pasa al mismo periodo: la semana de hoy si está en el mes que se veía, o su primera.
+  if (m === 'week') week.value = today.startsWith(month.value.slice(0, 7)) ? mondayOf(today) : mondayOf(month.value)
+  else month.value = addDays(week.value, 3).slice(0, 7) + '-01'
+}
 const WEEKDAYS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
 /** Duración máxima que se dibuja como franja (días). */
 const MAX_SPAN = 62
 
+const asDate = (d: string) => {
+  const [y = 0, m = 1, day = 1] = d.split('-').map(Number)
+  return new Date(y, m - 1, day)
+}
+
 const monthLabel = computed(() => {
-  const [y = 0, m = 1] = month.value.split('-').map(Number)
-  const s = new Date(y, m - 1, 1).toLocaleDateString('es', { month: 'long', year: 'numeric' })
+  if (mode.value === 'week') {
+    const [a, b] = [asDate(week.value), asDate(addDays(week.value, 6))]
+    const sameMonth = a.getMonth() === b.getMonth()
+    const left = a.toLocaleDateString('es', sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'short' })
+    return `${left} – ${b.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}`
+  }
+  const s = asDate(month.value).toLocaleDateString('es', { month: 'long', year: 'numeric' })
   return s.charAt(0).toUpperCase() + s.slice(1)
 })
 
-/** 6 semanas empezando en lunes. */
+/** Mes: 6 semanas empezando en lunes. Semana: sus 7 días. */
 const days = computed(() => {
-  const [y = 0, m = 1] = month.value.split('-').map(Number)
-  const first = new Date(y, m - 1, 1)
-  const offset = (first.getDay() + 6) % 7
-  const start = addDays(month.value, -offset)
+  if (mode.value === 'week') return Array.from({ length: 7 }, (_, i) => addDays(week.value, i))
+  const start = mondayOf(month.value)
   return Array.from({ length: 42 }, (_, i) => addDays(start, i))
 })
 
-const range = computed(() => ({ from: days.value[0]!, to: days.value[41]! }))
+const range = computed(() => ({ from: days.value[0]!, to: days.value[days.value.length - 1]! }))
 
 /** Tareas por día: el día límite, o todos los días entre inicio y límite. */
 const byDay = computed(() => {
@@ -62,7 +85,11 @@ const byDay = computed(() => {
 
 const unscheduled = computed(() => view.tasks.filter((t) => !t.due_date && !t.is_done))
 
-function shiftMonth(n: number) {
+function shift(n: number) {
+  if (mode.value === 'week') {
+    week.value = addDays(week.value, 7 * n)
+    return
+  }
   const [y = 0, m = 1] = month.value.split('-').map(Number)
   const d = new Date(y, m - 1 + n, 1)
   month.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
@@ -140,26 +167,32 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
   <div class="calendar">
     <div class="cal-main">
       <div class="cal-head">
-        <button class="icon-btn" title="Mes anterior" @click="shiftMonth(-1)"><ChevronLeft :size="16" /></button>
-        <button class="icon-btn" title="Mes siguiente" @click="shiftMonth(1)"><ChevronRight :size="16" /></button>
+        <button class="icon-btn" :title="mode === 'week' ? 'Semana anterior' : 'Mes anterior'" @click="shift(-1)"><ChevronLeft :size="16" /></button>
+        <button class="icon-btn" :title="mode === 'week' ? 'Semana siguiente' : 'Mes siguiente'" @click="shift(1)"><ChevronRight :size="16" /></button>
         <h2>{{ monthLabel }}</h2>
-        <button class="ghost small-btn" @click="month = today.slice(0, 7) + '-01'">Hoy</button>
+        <button class="ghost small-btn" @click="month = today.slice(0, 7) + '-01'; week = mondayOf(today)">Hoy</button>
+        <div class="cal-mode" role="group" aria-label="Periodo">
+          <button class="small-btn" :class="{ on: mode === 'month' }" :aria-pressed="mode === 'month'" @click="setMode('month')">Mes</button>
+          <button class="small-btn" :class="{ on: mode === 'week' }" :aria-pressed="mode === 'week'" @click="setMode('week')">Semana</button>
+        </div>
       </div>
-      <div class="cal-grid">
-        <div v-for="w in WEEKDAYS" :key="w" class="cal-weekday">{{ w }}</div>
+      <div class="cal-grid" :class="{ week: mode === 'week' }">
+        <div v-for="(w, i) in WEEKDAYS" :key="w" class="cal-weekday">
+          {{ mode === 'week' ? `${w} ${Number(days[i]!.slice(8))}` : w }}
+        </div>
         <div
           v-for="day in days"
           :key="day"
           class="cal-day"
           :class="{
-            other: day.slice(0, 7) !== month.slice(0, 7),
+            other: mode === 'month' && day.slice(0, 7) !== month.slice(0, 7),
             today: day === today,
             hover: hoverDay === day,
           }"
           :data-day="day"
         >
           <div class="cal-day-head">
-            <span class="cal-num">{{ Number(day.slice(8)) }}</span>
+            <span class="cal-num">{{ mode === 'week' ? '' : Number(day.slice(8)) }}</span>
             <button class="icon-btn cal-add" title="Nueva tarea este día" @click="createOn(day)"><Plus :size="12" /></button>
           </div>
           <div class="cal-items">
@@ -172,7 +205,7 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
               :title="item.task.title"
               @pointerdown.prevent="onPointerDown($event, item.task, day)"
             >
-              {{ item.first ? item.task.title : '' }}
+              {{ item.first || mode === 'week' ? item.task.title : '' }}
             </div>
           </div>
         </div>

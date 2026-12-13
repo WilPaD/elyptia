@@ -31,9 +31,10 @@ const TASKS_OF_SPACE: &str = "(SELECT t.id FROM tasks t JOIN lists l ON l.id = t
 fn space_tables() -> Vec<(&'static str, String)> {
     let t = TASKS_OF_SPACE;
     vec![
-        ("custom_fields", "space_id = ?1".into()),
         ("folders", "space_id = ?1".into()),
         ("lists", "space_id = ?1".into()),
+        // Después de listas y carpetas: un campo puede ser de una de ellas.
+        ("custom_fields", "space_id = ?1".into()),
         ("statuses", "list_id IN (SELECT id FROM lists WHERE space_id = ?1)".into()),
         ("sprints", "space_id = ?1".into()),
         ("tasks", "list_id IN (SELECT id FROM lists WHERE space_id = ?1)".into()),
@@ -57,6 +58,8 @@ fn space_tables() -> Vec<(&'static str, String)> {
 /// Destinos especiales: "space" (el espacio importado) y "users".
 const REFS: &[(&str, &str, &str, bool)] = &[
     ("custom_fields", "space_id", "space", false),
+    ("custom_fields", "list_id", "lists", true),
+    ("custom_fields", "folder_id", "folders", true),
     ("folders", "space_id", "space", false),
     ("lists", "space_id", "space", false),
     ("lists", "folder_id", "folders", true),
@@ -896,10 +899,10 @@ mod tests {
         let (db, a) = setup().await;
         // Datos variados en el espacio 1
         let field = db
-            .create_field(&a, 1, NewField { name: "Relacionada".into(), kind: FieldKind::Relation, options: vec![] })
+            .create_field(&a, 1, NewField { name: "Relacionada".into(), kind: FieldKind::Relation, options: vec![], ..Default::default() })
             .await
             .unwrap();
-        let persona = db.create_field(&a, 1, NewField { name: "Revisor".into(), kind: FieldKind::Person, options: vec![] }).await.unwrap();
+        let persona = db.create_field(&a, 1, NewField { name: "Revisor".into(), kind: FieldKind::Person, options: vec![], ..Default::default() }).await.unwrap();
         let folder = db.create_folder(&a, NewFolder { space_id: 1, name: "Clientes".into() }).await.unwrap();
         let list2 = db.create_list(&a, NewList { space_id: 1, name: "Acme".into(), folder_id: Some(folder.id) }).await.unwrap();
         let sprint = db

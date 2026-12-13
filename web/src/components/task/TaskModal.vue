@@ -40,6 +40,7 @@ import { guard, toast } from '@/composables/toast'
 import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
 import { colorFor, fmtClock, fmtDateTime, fmtDuration, parseTags, PRIORITIES } from '@/lib/format'
+import { fieldsForList } from '@/lib/types'
 import type { Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
 import { reminderPresets, toIsoWithZone } from '@/lib/reminders'
 import { useSession } from '@/stores/session'
@@ -60,6 +61,9 @@ const subInput = ref<HTMLInputElement | null>(null)
 
 const location = computed(() => (task.value ? ws.findList(task.value.list_id) : null))
 const space = computed(() => (task.value ? ws.findSpace(task.value.space_id) : null))
+const taskList = computed(() => space.value?.lists.find((l) => l.id === task.value?.list_id) ?? null)
+/** Campos de la lista de la tarea (los del espacio, los de su carpeta y los suyos). */
+const taskFields = computed(() => (space.value ? fieldsForList(space.value.fields, taskList.value) : []))
 const status = computed(() => task.value?.statuses.find((s) => s.id === task.value!.status_id))
 const timing = computed(() => ws.timer?.task_id === task.value?.id)
 
@@ -170,7 +174,11 @@ function onDescription(e: Event) {
 
 function onRecurrence(freq: string) {
   if (!freq) void save({ recurrence: null })
-  else void save({ recurrence: { freq: freq as Freq, interval: task.value?.recurrence?.interval ?? 1 } })
+  else void save({ recurrence: { ...task.value?.recurrence, freq: freq as Freq, interval: task.value?.recurrence?.interval ?? 1 } })
+}
+
+function onRecurMode(mode: string) {
+  if (task.value?.recurrence) void save({ recurrence: { ...task.value.recurrence, mode: mode === 'copy' ? 'copy' : 'reopen' } })
 }
 
 function onInterval(e: Event) {
@@ -410,6 +418,17 @@ onBeforeUnmount(() => {
                 <label v-if="task.recurrence" class="interval" title="Cada cuántos">
                   cada <input type="number" min="1" max="365" :value="task.recurrence.interval" @change="onInterval" />
                 </label>
+                <select
+                  v-if="task.recurrence"
+                  class="recur-mode"
+                  :value="task.recurrence.mode ?? 'reopen'"
+                  aria-label="Al completarla"
+                  title="Reabrir: la misma tarea vuelve a quedar pendiente con las fechas siguientes. Copiar: esta queda terminada en el historial y aparece una nueva (con sus subtareas)."
+                  @change="onRecurMode(($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="reopen">Al completarla: reabrir</option>
+                  <option value="copy">Al completarla: copiar</option>
+                </select>
               </span>
             </div>
             <div class="field">
@@ -449,7 +468,7 @@ onBeforeUnmount(() => {
                 <button class="link" @click="logTime">Registrar</button>
               </span>
             </div>
-            <div v-for="f in space?.fields ?? []" :key="f.id" class="field">
+            <div v-for="f in taskFields" :key="f.id" class="field">
               <span class="flabel"><Hash :size="15" />{{ f.name }}</span>
               <FieldInput
                 :field="f"
@@ -459,7 +478,13 @@ onBeforeUnmount(() => {
               />
             </div>
           </div>
-          <FieldCreator v-if="space" :space-id="space.id" @created="onFieldCreated" />
+          <FieldCreator
+            v-if="space"
+            :space-id="space.id"
+            :list="taskList"
+            :folder="space.folders.find((f) => f.id === taskList?.folder_id) ?? null"
+            @created="onFieldCreated"
+          />
 
           <div class="section-title"><AlignLeft :size="16" />Descripción</div>
           <textarea
