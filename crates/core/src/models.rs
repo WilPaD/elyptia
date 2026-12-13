@@ -814,12 +814,22 @@ pub struct Reminder {
     pub remind_at: String,
     pub note: String,
     pub sent_at: Option<String>,
+    /// Relativo al vencimiento: días antes (0 = el mismo día) y hora (HH:MM).
+    pub before_days: Option<i64>,
+    pub at_time: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct NewReminder {
-    /// ISO 8601 (con zona horaria).
+    /// ISO 8601 (con zona horaria), o bien
+    #[serde(default)]
     pub remind_at: String,
+    /// relativo a la fecha límite: días antes (0 = el mismo día) …
+    #[serde(default)]
+    pub before_days: Option<i64>,
+    /// … a esta hora (HH:MM, por defecto 09:00).
+    #[serde(default)]
+    pub at_time: Option<String>,
     #[serde(default)]
     pub note: String,
 }

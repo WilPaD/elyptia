@@ -228,13 +228,15 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "set_reminder",
-            "Programa un recordatorio para el usuario sobre una tarea (llega a su bandeja y, si los tiene configurados, a ntfy/Telegram/escritorio).",
+            "Programa un recordatorio para el usuario sobre una tarea (llega a su bandeja y, si los tiene configurados, a ntfy/Telegram/escritorio). A una hora concreta (remind_at) o relativo a la fecha límite (before_days y at_time: sigue a la fecha si cambia y se repite con la tarea).",
             json!({
                 "task_id": { "type": "integer" },
                 "remind_at": { "type": "string", "description": "ISO 8601 con zona horaria, p. ej. 2026-12-20T09:00:00+01:00" },
+                "before_days": { "type": "integer", "description": "Días antes de la fecha límite (0 = el mismo día), en lugar de remind_at" },
+                "at_time": { "type": "string", "description": "Hora del recordatorio relativo, HH:MM (por defecto 09:00)" },
                 "note": { "type": "string" }
             }),
-            &["task_id", "remind_at"],
+            &["task_id"],
         ),
         tool(
             "list_templates",
@@ -261,7 +263,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crea una automatización. trigger: {event: task_created|status_changed|task_completed|priority_changed|assignee_added|comment_added, to?}. conditions: [{field: priority|status|tag|assignee|due|cf:<campo>, op: is|is_not|empty|not_empty, value}]. actions: [{type: set_status|set_priority|add_assignee|add_tag|set_due_in_days|move_to_list|add_comment|create_subtask|set_field, …}].",
+            "Crea una automatización. trigger: {event: task_created|status_changed|task_completed|priority_changed|assignee_added|comment_added, to?}, o por fecha y hora: {event: due_date_arrives, days_before?: N (negativo = después), at?: \"HH:MM\"} o {event: schedule, every: day|week|month|once, weekdays?: [1-7], day_of_month?, date?, at?: \"HH:MM\"} (una programada que cambia tareas necesita condiciones; create_task {title, list_id?, due_in_days?, priority?, assignee?} crea una tarea nueva). conditions: [{field: priority|status|tag|assignee|due|cf:<campo>, op: is|is_not|empty|not_empty, value}]. actions: [{type: set_status|set_priority|add_assignee|add_tag|set_due_in_days|move_to_list|add_comment|create_subtask|set_field|create_task, …}].",
             json!({
                 "space_id": { "type": "integer" },
                 "name": { "type": "string" },
@@ -924,7 +926,9 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
 
         "set_reminder" => to_value(
             db.add_reminder(who, req_i64(a, "task_id")?, NewReminder {
-                remind_at: req_str(a, "remind_at")?,
+                remind_at: opt_str(a, "remind_at")?.unwrap_or_default(),
+                before_days: opt_i64(a, "before_days")?,
+                at_time: opt_str(a, "at_time")?,
                 note: opt_str(a, "note")?.unwrap_or_default(),
             })
             .await,

@@ -161,6 +161,10 @@ pub fn spawn_scheduler(state: AppState) {
             if let Err(e) = deliver_reminders(&state).await {
                 tracing::warn!("recordatorios: {e}");
             }
+            // Automatizaciones por fecha y hora («cuando llega la fecha límite», «cada lunes»).
+            if let Err(e) = state.db.run_time_automations().await {
+                tracing::warn!("automatizaciones: {e}");
+            }
         }
     });
 }

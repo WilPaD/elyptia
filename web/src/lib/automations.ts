@@ -7,14 +7,27 @@ export type Trigger = Automation['trigger']
 export type Condition = Automation['conditions'][number]
 export type Action = Automation['actions'][number]
 
-export const EVENTS: { value: string; label: string; to?: 'status' | 'priority' }[] = [
+export const EVENTS: { value: string; label: string; to?: 'status' | 'priority'; time?: boolean }[] = [
   { value: 'task_created', label: 'Se crea una tarea' },
   { value: 'status_changed', label: 'Cambia el estado', to: 'status' },
   { value: 'task_completed', label: 'Se completa una tarea' },
   { value: 'priority_changed', label: 'Cambia la prioridad', to: 'priority' },
   { value: 'assignee_added', label: 'Se asigna a alguien' },
   { value: 'comment_added', label: 'Se añade un comentario' },
+  { value: 'due_date_arrives', label: 'Se acerca o llega la fecha límite', time: true },
+  { value: 'schedule', label: 'En una fecha u hora (programada)', time: true },
 ]
+
+export const WEEKDAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+
+/** Disparador por defecto al elegir un evento. */
+export function blankTrigger(event: string): Trigger {
+  if (event === 'due_date_arrives') return { event, days_before: 0, at: '09:00' }
+  if (event === 'schedule') return { event, every: 'week', weekdays: [1], at: '09:00' }
+  return { event }
+}
+
+export const isTimeEvent = (event: string) => event === 'due_date_arrives' || event === 'schedule'
 
 export const CONDITION_FIELDS: { value: string; label: string }[] = [
   { value: 'priority', label: 'Prioridad' },
@@ -69,6 +82,7 @@ export const ACTIONS: { value: string; label: string; blank: () => Action }[] = 
   { value: 'add_comment', label: 'Comentar', blank: () => ({ type: 'add_comment', body: '' }) },
   { value: 'create_subtask', label: 'Crear la subtarea', blank: () => ({ type: 'create_subtask', title: '' }) },
   { value: 'set_field', label: 'Rellenar el campo', blank: () => ({ type: 'set_field', field: '', value: '' }) },
+  { value: 'create_task', label: 'Crear la tarea', blank: () => ({ type: 'create_task', title: '', due_in_days: 0 }) },
 ]
 
 const q = (v: unknown) => `«${String(v ?? '')}»`
@@ -79,7 +93,34 @@ function userName(space: SpaceTree | null, who: unknown): string {
   return m?.name ?? String(who)
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function listJoin(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} y ${items.at(-1)}`
+}
+
 export function describeTrigger(t: Trigger): string {
+  const at = `a las ${t.at ?? '09:00'}`
+  if (t.event === 'due_date_arrives') {
+    const d = Number(t.days_before ?? 0)
+    if (d === 0) return `Llega la fecha límite (${at})`
+    if (d > 0) return `${d === 1 ? 'Falta' : 'Faltan'} ${plural(d, 'día', 'días')} para la fecha límite (${at})`
+    return `${d === -1 ? 'Pasó' : 'Pasaron'} ${plural(-d, 'día', 'días')} de la fecha límite (${at})`
+  }
+  if (t.event === 'schedule') {
+    switch (t.every) {
+      case 'day':
+        return `Cada día ${at}`
+      case 'week': {
+        const days = [...(t.weekdays ?? [])].sort().map((d) => WEEKDAYS[d - 1]!)
+        return days.length === 7 ? `Cada día ${at}` : `Cada ${listJoin(days)} ${at}`
+      }
+      case 'month':
+        return `El día ${t.day_of_month ?? 1} de cada mes ${at}`
+      case 'once':
+        return `El ${t.date ? new Date(`${t.date}T12:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' }) : '…'} ${at}`
+    }
+  }
   const ev = EVENTS.find((e) => e.value === t.event)
   let s = ev?.label ?? t.event
   if (t.to !== undefined && t.to !== null && t.to !== '') {
@@ -121,6 +162,11 @@ export function describeAction(a: Action, space: SpaceTree | null = null): strin
       return `crear la subtarea ${q(a.title)}`
     case 'set_field':
       return `poner ${q(a.field)} = ${q(a.value)}`
+    case 'create_task': {
+      const d = a.due_in_days
+      const due = d === undefined || d === null || d === '' ? '' : Number(d) === 0 ? ' que vence ese día' : ` que vence en ${plural(Number(d), 'día', 'días')}`
+      return `crear la tarea ${q(a.title)}${due}`
+    }
     default:
       return a.type
   }
@@ -131,6 +177,14 @@ export function describeAutomation(a: Pick<Automation, 'trigger' | 'conditions' 
   const when = describeTrigger(a.trigger)
   const conds = a.conditions.map((c) => describeCondition(c, space))
   const acts = a.actions.map((x) => describeAction(x, space))
+  if (a.trigger.event === 'schedule') {
+    // Programada: crea tareas y/o cambia las abiertas que cumplan las condiciones.
+    const create = a.actions.filter((x) => x.type === 'create_task').map((x) => describeAction(x, space))
+    const onTasks = a.actions.filter((x) => x.type !== 'create_task').map((x) => describeAction(x, space))
+    const parts = [...create]
+    if (onTasks.length) parts.push(`a las tareas abiertas${conds.length ? ` en las que ${conds.join(' y ')}` : ''}: ${onTasks.join(', ')}`)
+    return `${when}: ${parts.join('; ')}.`
+  }
   return `Cuando ${when.charAt(0).toLowerCase()}${when.slice(1)}${conds.length ? `, si ${conds.join(' y ')}` : ''}: ${acts.join(', ')}.`
 }
 
@@ -138,6 +192,15 @@ export function describeAutomation(a: Pick<Automation, 'trigger' | 'conditions' 
 export function validateRule(r: { name: string; trigger: Trigger; conditions: Condition[]; actions: Action[] }): string | null {
   if (!r.name.trim()) return 'Ponle un nombre.'
   if (!r.actions.length) return 'Añade al menos una acción.'
+  const t = r.trigger
+  if (isTimeEvent(t.event) && !/^\d{1,2}:\d{2}$/.test(t.at ?? '')) return 'Indica la hora.'
+  if (t.event === 'schedule') {
+    if (t.every === 'week' && !t.weekdays?.length) return 'Elige al menos un día de la semana.'
+    if (t.every === 'once' && !t.date) return 'Elige la fecha.'
+    if (r.actions.some((a) => a.type !== 'create_task') && !r.conditions.length) {
+      return 'Una programada que cambia tareas necesita al menos una condición (si no, cambiaría todas).'
+    }
+  }
   for (const c of r.conditions) {
     if (needsValue(c.op) && (c.value === undefined || c.value === null || c.value === '')) return 'Completa el valor de las condiciones.'
   }
@@ -149,6 +212,7 @@ export function validateRule(r: { name: string; trigger: Trigger; conditions: Co
       add_comment: 'body',
       create_subtask: 'title',
       set_field: 'field',
+      create_task: 'title',
     }
     const key = required[a.type]
     if (key && (a[key] === undefined || a[key] === null || a[key] === '')) return `Completa la acción «${describeAction(a)}».`

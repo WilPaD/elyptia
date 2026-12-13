@@ -139,6 +139,25 @@ async function addReminder(at?: Date) {
   await load()
 }
 
+/** Relativo a la fecha límite: sigue a la fecha si cambia y se repite con la tarea. */
+const relDays = ref(1)
+const relTime = ref('09:00')
+async function addRelativeReminder(days = relDays.value) {
+  if (!task.value) return
+  const r = await guard(() => api.addReminder(task.value!.id, { before_days: days, at_time: relTime.value || '09:00', note: reminderNote.value.trim() }))
+  if (!r) return
+  reminderNote.value = ''
+  void ws.settle()
+  await load()
+}
+
+/** «1 día antes de la fecha límite, a las 09:00». */
+function relativeLabel(r: { before_days?: number | null; at_time?: string | null }) {
+  const d = r.before_days ?? 0
+  const when = d === 0 ? 'El día que vence' : d === 7 ? '1 semana antes' : `${d} ${d === 1 ? 'día' : 'días'} antes`
+  return `${when}, a las ${r.at_time ?? '09:00'}`
+}
+
 async function deleteReminder(id: number) {
   await guard(() => api.deleteReminder(id))
   await load()
@@ -546,7 +565,9 @@ onBeforeUnmount(() => {
           <div class="reminders">
             <div v-for="r in task.reminders" :key="r.id" class="reminder">
               <Bell :size="13" class="muted" />
-              <strong>{{ fmtDateTime(r.remind_at) }}</strong>
+              <strong v-if="r.before_days !== null && r.before_days !== undefined">{{ relativeLabel(r) }}</strong>
+              <strong v-else>{{ fmtDateTime(r.remind_at) }}</strong>
+              <span v-if="r.before_days !== null && r.before_days !== undefined" class="muted small">({{ fmtDateTime(r.remind_at) }})</span>
               <span v-if="r.note" class="muted">— {{ r.note }}</span>
               <button class="icon-btn danger" title="Quitar recordatorio" @click="deleteReminder(r.id)"><X :size="13" /></button>
             </div>
@@ -556,8 +577,19 @@ onBeforeUnmount(() => {
               <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
               <button class="ghost" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
             </div>
+            <div v-if="task.due_date" class="reminder-add">
+              <span class="muted small">Antes de la fecha límite:</span>
+              <button class="chip" @click="addRelativeReminder(0)">El día que vence</button>
+              <button class="chip" @click="addRelativeReminder(1)">1 día antes</button>
+              <button class="chip" @click="addRelativeReminder(7)">1 semana antes</button>
+              <input v-model.number="relDays" type="number" min="0" max="365" style="width: 64px" aria-label="Días antes" />
+              <span class="muted small">días antes, a las</span>
+              <input v-model="relTime" type="time" aria-label="Hora" />
+              <button class="ghost" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
+            </div>
             <p class="muted small" style="margin: 0">
-              Llegan a tu bandeja y, si los configuras en Ajustes → Notificaciones, a ntfy, Telegram o el escritorio.
+              Llegan a tu bandeja y, si los configuras en Ajustes → Notificaciones, a ntfy, Telegram o el escritorio. Los
+              relativos a la fecha límite la siguen si cambia y vuelven cuando la tarea se repite.
             </p>
           </div>
 

@@ -147,8 +147,10 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
 - [ ] Docs anidados (páginas dentro de páginas) y docs dentro de listas
 
 **Automatizaciones y recordatorios**
-- [ ] Más disparadores: llega la fecha de vencimiento, a una hora concreta, cada día/semana
-- [ ] Recordatorios relativos al vencimiento («1 día antes»)
+- [x] Más disparadores: se acerca o llega la fecha límite, y programadas (cada día, ciertos días de la
+  semana, un día del mes o una vez, a una hora), con la acción «crear tarea»
+- [x] Recordatorios relativos al vencimiento («1 día antes, a las 9:00»): siguen a la fecha si cambia
+  y vuelven cuando la tarea se repite
 
 **Paneles**
 - [ ] Widgets configurables: filtros, rangos de fechas y tamaño

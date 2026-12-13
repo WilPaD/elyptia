@@ -977,6 +977,9 @@ impl Db {
         let changed_fields = self.write_field_values(id, &fields).await?;
 
         let task = self.task_raw(id).await?;
+        if task.due_date != cur.due_date {
+            self.rearm_relative_reminders(id, task.due_date.as_deref()).await?;
+        }
         let recurred_flag = recurred.is_some();
         self.log_task_changes(a, &cur, &task, &changed_fields, recurred).await?;
         if let Some(rule) = copy_rule {
@@ -1025,6 +1028,7 @@ impl Db {
             },
         ))
         .await?;
+        self.copy_relative_reminders(done.id, copy.id, copy.due_date.as_deref()).await?;
         let subtasks = self
             .list_tasks(a, TaskFilter { parent_id: Some(done.id), include_done: Some(true), ..Default::default() })
             .await?;

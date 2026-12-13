@@ -392,7 +392,7 @@ impl Db {
 
     pub(crate) async fn task_reminders_raw(&self, task_id: i64, user_id: i64) -> Result<Vec<Reminder>> {
         Ok(sqlx::query_as(
-            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at
+            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at, r.before_days, r.at_time
              FROM reminders r JOIN tasks t ON t.id = r.task_id
              WHERE r.task_id = ? AND r.user_id = ? AND r.sent_at IS NULL ORDER BY r.remind_at",
         )
@@ -403,19 +403,35 @@ impl Db {
     }
 
     pub async fn add_reminder(&self, a: &Actor, task_id: i64, new: NewReminder) -> Result<Reminder> {
-        self.get_task(a, task_id).await?;
-        let at = DateTime::parse_from_rfc3339(new.remind_at.trim())
-            .map_err(|_| Error::Invalid(format!("fecha inválida '{}' (ISO 8601 con zona horaria)", new.remind_at)))?
-            .with_timezone(&Utc);
-        let id: i64 = sqlx::query_scalar("INSERT INTO reminders (task_id, user_id, remind_at, note) VALUES (?, ?, ?, ?) RETURNING id")
-            .bind(task_id)
-            .bind(a.user_id)
-            .bind(ts(at))
-            .bind(new.note.trim())
-            .fetch_one(&self.pool)
-            .await?;
+        let task = self.get_task(a, task_id).await?;
+        let (at, before_days, at_time) = match new.before_days {
+            Some(days) => {
+                let days = days.clamp(0, 365);
+                let time = parse_hhmm(new.at_time.as_deref().unwrap_or("09:00"))?;
+                let due = task.due_date.as_deref().ok_or_else(|| Error::Invalid("la tarea no tiene fecha límite".into()))?;
+                let at = relative_moment(due, days, &time).ok_or_else(|| Error::Invalid("fecha límite no válida".into()))?;
+                (at, Some(days), Some(time))
+            }
+            None => {
+                let at = DateTime::parse_from_rfc3339(new.remind_at.trim())
+                    .map_err(|_| Error::Invalid(format!("fecha inválida '{}' (ISO 8601 con zona horaria)", new.remind_at)))?
+                    .with_timezone(&Utc);
+                (at, None, None)
+            }
+        };
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO reminders (task_id, user_id, remind_at, note, before_days, at_time) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(task_id)
+        .bind(a.user_id)
+        .bind(ts(at))
+        .bind(new.note.trim())
+        .bind(before_days)
+        .bind(&at_time)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(sqlx::query_as(
-            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at
+            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at, r.before_days, r.at_time
              FROM reminders r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?",
         )
         .bind(id)
@@ -439,10 +455,62 @@ impl Db {
 
     /// Recordatorios vencidos sin enviar. Los marca como enviados, crea la notificación en la
     /// bandeja de su usuario y los devuelve para que el servidor los mande por otros canales.
+    /// Recalcula los recordatorios relativos de una tarea tras cambiar su fecha límite: sin fecha
+    /// se borran; los ya enviados se rearman si su nueva hora es futura (tareas que se repiten).
+    pub(crate) async fn rearm_relative_reminders(&self, task_id: i64, due: Option<&str>) -> Result<()> {
+        let rows: Vec<(i64, i64, Option<String>)> =
+            sqlx::query_as("SELECT id, before_days, at_time FROM reminders WHERE task_id = ? AND before_days IS NOT NULL")
+                .bind(task_id)
+                .fetch_all(&self.pool)
+                .await?;
+        for (id, days, time) in rows {
+            let at = due.and_then(|d| relative_moment(d, days, time.as_deref().unwrap_or("09:00")));
+            match at {
+                None => {
+                    sqlx::query("DELETE FROM reminders WHERE id = ?").bind(id).execute(&self.pool).await?;
+                }
+                Some(at) => {
+                    sqlx::query("UPDATE reminders SET remind_at = ?, sent_at = CASE WHEN ? > ? THEN NULL ELSE sent_at END WHERE id = ?")
+                        .bind(ts(at))
+                        .bind(ts(at))
+                        .bind(ts(Utc::now()))
+                        .bind(id)
+                        .execute(&self.pool)
+                        .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Copia los recordatorios relativos de una tarea a otra (la siguiente de una que se repite).
+    pub(crate) async fn copy_relative_reminders(&self, from: i64, to: i64, due: Option<&str>) -> Result<()> {
+        let Some(due) = due else { return Ok(()) };
+        let rows: Vec<(i64, String, i64, Option<String>)> =
+            sqlx::query_as("SELECT user_id, note, before_days, at_time FROM reminders WHERE task_id = ? AND before_days IS NOT NULL")
+                .bind(from)
+                .fetch_all(&self.pool)
+                .await?;
+        for (user, note, days, time) in rows {
+            let time = time.unwrap_or_else(|| "09:00".into());
+            let Some(at) = relative_moment(due, days, &time) else { continue };
+            sqlx::query("INSERT INTO reminders (task_id, user_id, remind_at, note, before_days, at_time) VALUES (?, ?, ?, ?, ?, ?)")
+                .bind(to)
+                .bind(user)
+                .bind(ts(at))
+                .bind(note)
+                .bind(days)
+                .bind(time)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
+
     pub async fn fire_due_reminders(&self) -> Result<Vec<Reminder>> {
         let now = ts(Utc::now());
         let due: Vec<Reminder> = sqlx::query_as(
-            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at
+            "SELECT r.id, r.task_id, t.title AS task_title, r.user_id, r.remind_at, r.note, r.sent_at, r.before_days, r.at_time
              FROM reminders r JOIN tasks t ON t.id = r.task_id
              WHERE r.sent_at IS NULL AND r.remind_at <= ? ORDER BY r.remind_at LIMIT 200",
         )
@@ -924,6 +992,23 @@ impl Db {
     }
 }
 
+
+/// «HH:MM» válida (00:00–23:59), normalizada.
+pub(crate) fn parse_hhmm(s: &str) -> Result<String> {
+    chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M")
+        .map(|t| t.format("%H:%M").to_string())
+        .map_err(|_| Error::Invalid(format!("hora no válida '{s}' (HH:MM)")))
+}
+
+/// Momento de un recordatorio relativo: `days` antes de la fecha límite, a la hora `time`, en la
+/// zona horaria del servidor.
+pub(crate) fn relative_moment(due: &str, days: i64, time: &str) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    let day = chrono::NaiveDate::parse_from_str(due, "%Y-%m-%d").ok()? - chrono::Duration::days(days);
+    let t = chrono::NaiveTime::parse_from_str(time, "%H:%M").ok()?;
+    chrono::Local.from_local_datetime(&day.and_time(t)).earliest().map(|d| d.with_timezone(&Utc))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1013,8 +1098,8 @@ mod tests {
         let t = db.create_task(&a, NewTask { list_id: Some(1), title: "Llamar".into(), ..Default::default() }).await.unwrap();
         let past = ts(Utc::now() - Duration::minutes(1));
         let future = ts(Utc::now() + Duration::hours(1));
-        db.add_reminder(&a, t.id, NewReminder { remind_at: past, note: "¡Ya!".into() }).await.unwrap();
-        db.add_reminder(&a, t.id, NewReminder { remind_at: future, note: String::new() }).await.unwrap();
+        db.add_reminder(&a, t.id, NewReminder { remind_at: past, note: "¡Ya!".into(), ..Default::default() }).await.unwrap();
+        db.add_reminder(&a, t.id, NewReminder { remind_at: future, note: String::new(), ..Default::default() }).await.unwrap();
         assert_eq!(db.task_detail(&a, t.id).await.unwrap().reminders.len(), 2);
 
         let fired = db.fire_due_reminders().await.unwrap();
@@ -1024,7 +1109,7 @@ mod tests {
         let inbox = db.inbox(&a, true, 10).await.unwrap();
         assert_eq!(inbox[0].activity.kind, "reminder");
         assert_eq!(db.task_detail(&a, t.id).await.unwrap().reminders.len(), 1);
-        assert!(matches!(db.add_reminder(&a, t.id, NewReminder { remind_at: "mañana".into(), note: String::new() }).await, Err(Error::Invalid(_))));
+        assert!(matches!(db.add_reminder(&a, t.id, NewReminder { remind_at: "mañana".into(), note: String::new(), ..Default::default() }).await, Err(Error::Invalid(_))));
     }
 
     #[tokio::test]

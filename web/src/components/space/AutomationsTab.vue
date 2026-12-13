@@ -10,6 +10,8 @@ import {
   ACTIONS,
   CONDITION_FIELDS,
   EVENTS,
+  WEEKDAYS,
+  blankTrigger,
   describeAutomation,
   needsValue,
   opsFor,
@@ -65,12 +67,43 @@ function edit(a: Automation) {
 }
 
 const toFor = computed(() => EVENTS.find((e) => e.value === draft.value?.trigger.event)?.to)
-watch(
-  () => draft.value?.trigger.event,
-  () => {
-    if (draft.value && !toFor.value) delete draft.value.trigger.to
+function changeEvent(event: string) {
+  if (draft.value) draft.value.trigger = blankTrigger(event)
+}
+
+/** «Se acerca la fecha límite»: N días antes o después. */
+const dueDays = computed({
+  get: () => Math.abs(Number(draft.value?.trigger.days_before ?? 0)),
+  set: (n: number) => {
+    if (!draft.value) return
+    const after = Number(draft.value.trigger.days_before ?? 0) < 0
+    draft.value.trigger.days_before = after ? -Math.abs(n) : Math.abs(n)
   },
-)
+})
+const dueDir = computed({
+  get: () => (Number(draft.value?.trigger.days_before ?? 0) < 0 ? 'after' : 'before'),
+  set: (dir: string) => {
+    if (draft.value) draft.value.trigger.days_before = dir === 'after' ? -dueDays.value : dueDays.value
+  },
+})
+function toggleWeekday(d: number) {
+  const t = draft.value?.trigger
+  if (!t) return
+  const days = new Set(t.weekdays ?? [])
+  if (days.has(d)) days.delete(d)
+  else days.add(d)
+  t.weekdays = [...days].sort()
+}
+function changeEvery(every: string) {
+  const t = draft.value?.trigger
+  if (!t) return
+  t.every = every as typeof t.every
+  delete t.weekdays
+  delete t.day_of_month
+  delete t.date
+  if (every === 'week') t.weekdays = [1]
+  if (every === 'month') t.day_of_month = 1
+}
 
 function addCondition() {
   draft.value?.conditions.push({ field: 'priority', op: 'is', value: 1 })
@@ -115,7 +148,8 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
   <div class="page">
     <div class="page-head">
       <p class="muted" style="margin: 0; max-width: 640px">
-        Reglas que actúan solas cuando pasa algo en una tarea del espacio. Los cambios aparecen en la actividad como
+        Reglas que actúan solas cuando pasa algo en una tarea del espacio, cuando se acerca una fecha límite o a la hora
+        que digas (p. ej. «cada lunes a las 8:00, crear la revisión semanal»). Los cambios aparecen en la actividad como
         «vía Automatización». Una automatización no dispara otras.
       </p>
       <div class="spacer" />
@@ -159,9 +193,48 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
 
     <div class="section-title">Cuando…</div>
     <div class="rule">
-      <select v-model="draft.trigger.event" aria-label="Disparador">
+      <select :value="draft.trigger.event" aria-label="Disparador" @change="changeEvent(($event.target as HTMLSelectElement).value)">
         <option v-for="e in EVENTS" :key="e.value" :value="e.value">{{ e.label }}</option>
       </select>
+      <template v-if="draft.trigger.event === 'due_date_arrives'">
+        <input v-model.number="dueDays" type="number" min="0" max="365" style="width: 70px" aria-label="Días" />
+        <span class="muted">días</span>
+        <select v-model="dueDir" aria-label="Antes o después">
+          <option value="before">antes</option>
+          <option value="after">después</option>
+        </select>
+        <span class="muted">(0 = ese día), a las</span>
+        <input v-model="draft.trigger.at" type="time" aria-label="Hora" />
+      </template>
+      <template v-if="draft.trigger.event === 'schedule'">
+        <select :value="draft.trigger.every" aria-label="Frecuencia" @change="changeEvery(($event.target as HTMLSelectElement).value)">
+          <option value="day">cada día</option>
+          <option value="week">cada semana</option>
+          <option value="month">cada mes</option>
+          <option value="once">una vez</option>
+        </select>
+        <span v-if="draft.trigger.every === 'week'" class="weekday-picker" role="group" aria-label="Días de la semana">
+          <button
+            v-for="(w, i) in WEEKDAYS"
+            :key="w"
+            type="button"
+            class="chip"
+            :class="{ on: draft.trigger.weekdays?.includes(i + 1) }"
+            :title="w"
+            :aria-pressed="draft.trigger.weekdays?.includes(i + 1)"
+            @click="toggleWeekday(i + 1)"
+          >
+            {{ w.slice(0, 2) }}
+          </button>
+        </span>
+        <template v-if="draft.trigger.every === 'month'">
+          <span class="muted">el día</span>
+          <input v-model.number="draft.trigger.day_of_month" type="number" min="1" max="31" style="width: 64px" aria-label="Día del mes" />
+        </template>
+        <input v-if="draft.trigger.every === 'once'" v-model="draft.trigger.date" type="date" aria-label="Fecha" />
+        <span class="muted">a las</span>
+        <input v-model="draft.trigger.at" type="time" aria-label="Hora" />
+      </template>
       <template v-if="toFor === 'status'">
         <span class="muted">a</span>
         <select v-model="draft.trigger.to" aria-label="Estado nuevo">
@@ -178,7 +251,14 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
       </template>
     </div>
 
-    <div class="section-title">Si… <span class="muted small">(opcional; deben cumplirse todas)</span></div>
+    <div class="section-title">
+      Si…
+      <span class="muted small">{{
+        draft.trigger.event === 'schedule'
+          ? '(las tareas abiertas que cumplan todas; obligatorio si se cambian tareas)'
+          : '(opcional; deben cumplirse todas)'
+      }}</span>
+    </div>
     <div v-for="(c, i) in draft.conditions" :key="i" class="rule">
       <select v-model="c.field" aria-label="Campo" @change="changeConditionField(c)">
         <option v-for="f in CONDITION_FIELDS" :key="f.value" :value="f.value">{{ f.label }}</option>
@@ -228,6 +308,12 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
       </select>
       <input v-else-if="a.type === 'add_comment'" v-model="a.body" placeholder="Texto ({title} = título de la tarea)" style="flex: 1" aria-label="Comentario" />
       <input v-else-if="a.type === 'create_subtask'" v-model="a.title" placeholder="Título" style="flex: 1" aria-label="Título" />
+      <template v-else-if="a.type === 'create_task'">
+        <input v-model="a.title" placeholder="Título ({fecha} = fecha de hoy)" style="flex: 1" aria-label="Título" />
+        <span class="muted">vence en</span>
+        <input v-model.number="a.due_in_days" type="number" min="0" max="3650" style="width: 70px" aria-label="Días hasta el vencimiento" />
+        <span class="muted">días</span>
+      </template>
       <template v-else-if="a.type === 'set_field'">
         <select v-model="a.field" aria-label="Campo">
           <option v-for="f in space?.fields ?? []" :key="f.id" :value="f.name">{{ f.name }}</option>

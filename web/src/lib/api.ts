@@ -400,7 +400,7 @@ export const api = {
   deleteAutomation: (id: number) => request<void>('DELETE', `/automations/${id}`),
 
   // Recordatorios y ajustes
-  addReminder: (taskId: number, body: { remind_at: string; note?: string }) =>
+  addReminder: (taskId: number, body: { remind_at?: string; before_days?: number; at_time?: string; note?: string }) =>
     request<Reminder>('POST', `/tasks/${taskId}/reminders`, body),
   deleteReminder: (id: number) => request<void>('DELETE', `/reminders/${id}`),
   settings: () => request<UserSettings>('GET', '/settings'),

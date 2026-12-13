@@ -774,3 +774,8 @@ kbd {
   position: fixed; z-index: 100; pointer-events: none; display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px; border-radius: 6px; font-size: 13px; background: var(--panel); box-shadow: var(--shadow-modal);
 }
+
+/* Automatizaciones programadas: días de la semana */
+.weekday-picker { display: inline-flex; gap: 3px; }
+.weekday-picker .chip { min-width: 30px; text-transform: capitalize; }
+.weekday-picker .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }

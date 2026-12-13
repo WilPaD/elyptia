@@ -393,7 +393,20 @@ export interface Automation {
   list_id: number | null
   name: string
   enabled: boolean
-  trigger: { event: string; to?: unknown; from?: string }
+  trigger: {
+    event: string
+    to?: unknown
+    from?: string
+    /** Por fecha y hora: hora (HH:MM). */
+    at?: string
+    /** due_date_arrives: días antes de la fecha límite (negativo = después). */
+    days_before?: number
+    /** schedule: cada día, semana (con `weekdays` 1-7), mes (con `day_of_month`) o una vez (`date`). */
+    every?: 'day' | 'week' | 'month' | 'once'
+    weekdays?: number[]
+    day_of_month?: number
+    date?: string
+  }
   conditions: { field: string; op: string; value?: unknown }[]
   actions: ({ type: string } & Record<string, unknown>)[]
   run_count: number
@@ -409,6 +422,9 @@ export interface Reminder {
   remind_at: string
   note: string
   sent_at: string | null
+  /** Relativo a la fecha límite: días antes (0 = ese día) y hora (HH:MM). */
+  before_days?: number | null
+  at_time?: string | null
 }
 
 export interface Template {
