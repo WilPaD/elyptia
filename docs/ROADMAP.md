@@ -146,3 +146,20 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
 **Escritorio**
 - [ ] Cerrar a la bandeja (hoy GNOME no muestra la bandeja sin una extensión)
 - [ ] Icono de la bandeja oscuro en paneles claros (detectar el tema del panel)
+
+## Instaladores para Linux
+
+Hoy `cargo tauri build` ya genera `.deb`, `.rpm` y AppImage de la app de escritorio, pero no se han
+probado en otras distribuciones ni se publican. Objetivo: instalar Orbita en cualquier Linux sin
+compilar.
+
+- [ ] Probar los paquetes `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE) y AppImage en
+  máquinas limpias: dependencias (WebKitGTK, libappindicator), icono, entrada del menú y desinstalación
+- [ ] Flatpak (Flathub): funciona en casi todas las distribuciones y se actualiza solo
+- [ ] Paquete para Arch Linux (AUR: `orbita-bin`)
+- [ ] Paquetes del servidor: `orbita-server`, `orbita` (CLI) y `orbita-mcp` como `.deb`/`.rpm` con
+  un servicio de systemd y usuario propio, además de la imagen Docker
+- [ ] Compilación automática de los instaladores al publicar una versión (x86_64 y aarch64), con
+  sumas SHA-256 y firma
+- [ ] Aviso de versión nueva en la app de escritorio (y actualización automática en AppImage)
+- [ ] Guía de instalación por distribución en el README
