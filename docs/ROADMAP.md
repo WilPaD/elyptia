@@ -1,7 +1,7 @@
 # Roadmap de Orbita
 
-**Visión**: un gestor de proyectos y tareas al estilo de ClickUp, open source (AGPL-3.0) y
-autoalojado. Funciona en tu equipo sin servidor y crece a tu propio servidor cuando lo necesites.
+**Visión**: un gestor de proyectos y tareas libre (AGPL-3.0) y autoalojado, con todo lo que un
+equipo pequeño necesita: espacios, listas, vistas, docs, paneles y automatizaciones. Funciona en tu equipo sin servidor y crece a tu propio servidor cuando lo necesites.
 Los agentes de código (Claude Code, Codex…) son usuarios de primera clase mediante MCP.
 
 Referencia de arquitectura: [Vasta](https://github.com/ariedotme/vasta), que hace lo mismo para
@@ -38,7 +38,7 @@ notas (al estilo de Notion o Capacities). Solo tomamos ideas: Vasta es AGPL y no
 
 Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 
-## Fase 2: núcleo de ClickUp ✅
+## Fase 2: gestión de proyectos completa ✅
 
 - [x] Carpetas (espacio → carpeta → lista)
 - [x] Campos personalizados (texto, número, fecha, selección, casilla, URL, persona, relación), por espacio
@@ -178,3 +178,7 @@ compilar.
   sumas SHA-256 y firma
 - [ ] Aviso de versión nueva en la app de escritorio (y actualización automática en AppImage)
 - [ ] Guía de instalación por distribución en el README
+- [ ] Incluir en los instaladores los textos completos de las licencias de las dependencias
+  (MIT/Apache lo exigen al distribuir binarios), generados con `cargo about` y para la web
+- [ ] Identificador propio de la app antes de publicar en Flathub (p. ej. `io.github.wilpad.Orbita`,
+  migrando los ajustes de `~/.config/app.orbita.desktop`)

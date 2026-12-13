@@ -494,7 +494,7 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
             }
         }
         out_spaces.push(json!({
-            "space": { "id": 1, "name": space_name, "color": sp["color"].as_str().filter(|c| c.starts_with('#')).unwrap_or("#7b68ee") },
+            "space": { "id": 1, "name": space_name, "color": sp["color"].as_str().filter(|c| c.starts_with('#')).unwrap_or("#14b8a6") },
             "members": std::iter::once(json!({ "user_id": b.me, "role": "owner" }))
                 .chain(b.space_people.iter().map(|id| json!({ "user_id": id, "role": "editor" })))
                 .collect::<Vec<_>>(),

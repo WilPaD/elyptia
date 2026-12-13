@@ -1,6 +1,7 @@
 # Orbita
 
-Gestor de proyectos y tareas al estilo de ClickUp, open source y autoalojado.
+Gestor de proyectos y tareas libre (AGPL-3.0) y autoalojado: espacios, listas, tareas, docs,
+paneles y automatizaciones, en tu equipo o en tu propio servidor.
 
 - **Organización**: espacios → carpetas → listas → tareas → subtareas.
 - **Vistas**: lista, tablero Kanban, tabla editable, calendario y **Gantt**, con filtros, orden,
@@ -276,6 +277,13 @@ pnpm -C web test       # utilidades y componentes (Vitest)
 pnpm -C web typecheck  # tipos (vue-tsc)
 web/e2e/run.sh         # de extremo a extremo en Chrome (ver web/e2e/README.md)
 ```
+
+## Marcas
+
+Orbita es un proyecto independiente. No está afiliado, patrocinado ni respaldado por ClickUp ni por
+ninguna otra empresa o producto que se mencione aquí. ClickUp, Trello, Asana, Jira, Notion, GitHub,
+Claude Code, OpenCode y Codex son marcas de sus respectivos titulares; se nombran solo para indicar
+compatibilidad (importar datos o conectar agentes). Orbita no usa sus logotipos, diseños ni código.
 
 ## Licencia
 
