@@ -10,10 +10,9 @@ agentes de código. En tu equipo o en tu propio servidor.
 - [App de escritorio](#app-de-escritorio)
 - [Agentes de código (MCP)](#agentes-de-código-mcp)
 - [CLI](#cli)
-- [Importar y exportar](#importar-y-exportar)
 - [Compilar](#compilar)
 - [Documentación](#documentación)
-- [Marcas y licencia](#marcas-y-licencia)
+- [Licencia](#licencia)
 
 ## Qué hace
 
@@ -26,7 +25,7 @@ agentes de código. En tu equipo o en tu propio servidor.
 - **Sin conexión**: se puede crear y cambiar de todo sin red, y se sincroniza al volver.
 - **Equipo**: invitaciones por enlace a cada espacio, con roles.
 - **Agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas por MCP.
-- **Importa** desde ClickUp, CSV (Trello, Asana, hojas de cálculo) o una copia de Elyptia.
+- **Importar**: por el momento solo puedes importar desde ClickUp.
 
 Funciona como **app de escritorio**, como **web instalable** (PWA) en el ordenador y en el móvil,
 y como **servidor** (un contenedor Docker con un archivo SQLite).
@@ -80,13 +79,6 @@ elyptia done 12
 
 Más en [docs/cli.md](docs/cli.md).
 
-## Importar y exportar
-
-En **Ajustes › Importar y exportar**: copia completa en JSON, tareas en CSV y docs en Markdown;
-importación desde ClickUp, CSV o una copia de Elyptia. Más en
-[docs/importar-exportar.md](docs/importar-exportar.md) y, para ClickUp,
-[docs/migrar-desde-clickup.md](docs/migrar-desde-clickup.md).
-
 ## Compilar
 
 Requiere Rust, Node.js 24+ y pnpm (en Linux, además, las bibliotecas de WebKitGTK).
@@ -108,18 +100,12 @@ Requisitos completos, estructura del código y pruebas: [docs/desarrollo.md](doc
 | [agentes.md](docs/agentes.md) | MCP por HTTP y local, tokens y herramientas |
 | [cli.md](docs/cli.md) | Todas las órdenes de la CLI |
 | [importar-exportar.md](docs/importar-exportar.md) | Formatos y qué se importa |
-| [migrar-desde-clickup.md](docs/migrar-desde-clickup.md) | Traer tus datos de ClickUp paso a paso |
 | [seguridad.md](docs/seguridad.md) | Contraseñas, sesiones, tokens y permisos |
 | [api.md](docs/api.md) | API REST v1 |
 | [desarrollo.md](docs/desarrollo.md) | Compilar, estructura y pruebas |
 | [ROADMAP.md](docs/ROADMAP.md) | Lo hecho y lo que viene |
 
-## Marcas y licencia
-
-Elyptia es un proyecto independiente, sin relación con ClickUp ni con ninguna otra empresa o
-producto que se mencione aquí. ClickUp, Trello, Asana, Jira, Notion, GitHub, Claude Code, OpenCode
-y Codex son marcas de sus respectivos titulares; se nombran solo para indicar compatibilidad.
-Elyptia no usa sus logotipos, diseños ni código.
+## Licencia
 
 Licencia [AGPL-3.0-or-later](LICENSE): puedes usar, modificar y compartir Elyptia; si ofreces una
 versión modificada a otras personas a través de una red, debes darles su código fuente.
