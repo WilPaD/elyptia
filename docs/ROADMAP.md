@@ -168,6 +168,8 @@ Hoy `cargo tauri build` ya genera `.deb`, `.rpm` y AppImage de la app de escrito
 probado en otras distribuciones ni se publican. Objetivo: instalar Elyptia en cualquier Linux sin
 compilar.
 
+- [x] Imagen Docker publicada en `ghcr.io/wilpad/elyptia` (amd64 y arm64) y `compose.yml` para
+  probar la web en Windows, Mac o Linux con `docker compose up`
 - [ ] Probar los paquetes `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE) y AppImage en
   máquinas limpias: dependencias (WebKitGTK, libappindicator), icono, entrada del menú y desinstalación
 - [ ] Flatpak (Flathub): funciona en casi todas las distribuciones y se actualiza solo

@@ -44,6 +44,27 @@ web/            Interfaz: Vue 3 + TypeScript + Vite (se incrusta en elyptia-serv
 assets/         Logos (SVG y PNG)
 ```
 
+## Probarlo con Docker (Windows, Mac o Linux)
+
+La forma más rápida, sin compilar nada: la web completa (la misma que usa la app de escritorio)
+en tu equipo. Hace falta [Docker Desktop](https://www.docker.com/products/docker-desktop/) en
+Windows o Mac, o Docker en Linux. La imagen sirve para Intel/AMD y para ARM (Mac con Apple Silicon).
+
+1. Descarga [`compose.yml`](compose.yml) en una carpeta (o clona el repositorio) y, si quieres,
+   cambia `TZ` por tu zona horaria.
+2. En esa carpeta, en una terminal (PowerShell en Windows):
+   ```sh
+   docker compose up -d
+   docker compose logs elyptia
+   ```
+   El registro muestra un **código de configuración**.
+3. Abre http://localhost:3000 y crea tu cuenta con ese código.
+
+Los datos se guardan en un volumen de Docker y se conservan al reiniciar. Para actualizar:
+`docker compose pull` y `docker compose up -d`. Desde el móvil, en la misma red, abre
+`http://IP-de-tu-equipo:3000` (las notificaciones push y la instalación como app piden HTTPS:
+ver [docs/deploy.md](docs/deploy.md)).
+
 ## Requisitos (Fedora)
 
 ```sh

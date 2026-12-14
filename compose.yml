@@ -1,0 +1,22 @@
+# Elyptia en tu equipo (Windows, Mac o Linux) con Docker Desktop o Docker Engine.
+#
+# 1. docker compose up -d
+# 2. docker compose logs elyptia   → código de configuración para crear tu cuenta
+# 3. Abre http://localhost:3000
+#
+# Para actualizar: docker compose pull && docker compose up -d (tus datos se conservan).
+# Para un servidor con dominio y HTTPS, mira compose.example.yml.
+
+services:
+  elyptia:
+    image: ghcr.io/wilpad/elyptia:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      TZ: America/Mexico_City   # tu zona horaria: de ella depende qué es «hoy» (vencidas, repeticiones)
+    volumes:
+      - elyptia-data:/data
+
+volumes:
+  elyptia-data:
