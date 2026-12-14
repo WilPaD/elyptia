@@ -1,0 +1,131 @@
+# Versión de la app de escritorio: al subir una etiqueta (v0.2.0, v0.2.0-prueba.1…) compila en
+# Linux, Windows y Mac, crea la versión en GitHub (pre-release si la etiqueta lleva «-») y sube los
+# instaladores, las versiones portables y SHA256SUMS.txt. Sin firma de código, por ahora.
+#
+#   git tag v0.1.0-prueba.1 && git push origin v0.1.0-prueba.1
+#
+# También se puede relanzar a mano (Actions › Versión › Run workflow) con una etiqueta que ya exista.
+
+name: Versión
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Etiqueta existente (p. ej. v0.1.0-prueba.1)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  create:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Crear la versión (si no existe)
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 && exit 0
+          prerelease=""
+          [[ "$TAG" == *-* ]] && prerelease="--prerelease"
+          gh release create "$TAG" --verify-tag $prerelease \
+            --title "Elyptia ${TAG#v}" --notes-file .github/release-notes.md
+
+  build:
+    needs: create
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: linux-arm64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: windows-x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macos-aarch64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+          - name: macos-x64
+            runner: macos-latest
+            target: x86_64-apple-darwin
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf file
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: pnpm -C web install --frozen-lockfile
+      - name: Compilar
+        working-directory: apps/desktop
+        run: npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }}
+      - name: Reunir los archivos
+        run: |
+          ver=$(jq -r .version apps/desktop/tauri.conf.json)
+          dir=target/${{ matrix.target }}/release
+          mkdir -p out
+          case "${{ runner.os }}" in
+            Linux)
+              cp "$dir"/bundle/deb/*.deb "$dir"/bundle/rpm/*.rpm "$dir"/bundle/appimage/*.AppImage out/ ;;
+            Windows)
+              cp "$dir"/bundle/msi/*.msi "$dir"/bundle/nsis/*.exe out/
+              cp "$dir"/elyptia-desktop.exe "out/Elyptia_${ver}_windows_x64_portable.exe" ;;
+            macOS)
+              arch=${{ matrix.target }}; arch=${arch%%-*}; [ "$arch" = x86_64 ] && arch=x64
+              cp "$dir"/bundle/dmg/*.dmg out/
+              ditto -c -k --keepParent "$dir/bundle/macos/Elyptia.app" "out/Elyptia_${ver}_macos_${arch}.app.zip" ;;
+          esac
+          ls -la out
+      - name: Subir a la versión
+        run: gh release upload "$TAG" out/* --clobber
+
+  sums:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: SHA256SUMS.txt
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D files
+          cd files
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
