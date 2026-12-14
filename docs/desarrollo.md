@@ -59,3 +59,16 @@ pnpm -C web test       # utilidades y componentes (Vitest)
 pnpm -C web typecheck  # tipos (vue-tsc)
 web/e2e/run.sh         # de extremo a extremo en Chrome (ver web/e2e/README.md)
 ```
+
+## Iconos de la app
+
+Los de `apps/desktop/icons` salen de `assets/logo-dark.svg` con `cargo tauri icon`: `icon.ico`
+(Windows), `icon.icns` (Mac) y los PNG de Linux. En Mac el dibujo lleva un margen transparente
+(824 de 1024 px), como piden los iconos de macOS; si no, en el Dock se vería más grande que los demás.
+
+```sh
+magick -background none -density 192 assets/logo-dark.svg PNG32:/tmp/icono.png
+magick /tmp/icono.png -resize 824x824 -background none -gravity center -extent 1024x1024 PNG32:/tmp/icono-mac.png
+cargo tauri icon /tmp/icono.png -o /tmp/win && cargo tauri icon /tmp/icono-mac.png -o /tmp/mac
+cp /tmp/win/{icon.ico,32x32.png,128x128.png,128x128@2x.png} /tmp/mac/icon.icns apps/desktop/icons/
+```

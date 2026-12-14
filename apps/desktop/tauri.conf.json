@@ -5,7 +5,7 @@
   "identifier": "io.github.wilpad.Elyptia",
   "build": {
     "frontendDist": "connect",
-    "beforeBuildCommand": "pnpm -C ../../web build"
+    "beforeBuildCommand": "pnpm -C ../web build"
   },
   "app": {
     "windows": [],
@@ -24,7 +24,12 @@
     "category": "Productivity",
     "shortDescription": "Gestor de tareas personal",
     "icon": [
-      "icons/icon.png"
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ]
   }
 }
