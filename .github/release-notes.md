@@ -3,7 +3,7 @@ App de escritorio de Elyptia. Elige el archivo de tu sistema: el **instalador**,
 
 | Sistema | Instalador | Portable (sin instalar) |
 |---|---|---|
-| **Windows** (64 bits) | `…_x64-setup.exe` o `…_x64_en-US.msi` | `…_windows_x64_portable.exe` |
+| **Windows** (64 bits) | `…_x64-setup.exe` o `…_x64_es-ES.msi` | `…_windows_x64_portable.exe` |
 | **Mac** con Apple Silicon (M1 o posterior) | `…_aarch64.dmg` | `…_macos_aarch64.app.zip` |
 | **Mac** con Intel | `…_x64.dmg` | `…_macos_x64.app.zip` |
 | **Linux** (Debian, Ubuntu) | `…_amd64.deb` / `…_arm64.deb` | `…_amd64.AppImage` / `…_aarch64.AppImage` |

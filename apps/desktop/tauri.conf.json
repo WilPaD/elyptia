@@ -21,6 +21,14 @@
     "macOS": {
       "signingIdentity": "-"
     },
+    "windows": {
+      "wix": {
+        "language": "es-ES"
+      },
+      "nsis": {
+        "languages": ["Spanish"]
+      }
+    },
     "shortDescription": "Gestor de tareas personal",
     "icon": [
       "icons/32x32.png",

@@ -176,8 +176,11 @@ compilar.
 - [ ] Paquete para Arch Linux (AUR: `elyptia-bin`)
 - [ ] Paquetes del servidor: `elyptia-server`, `elyptia` (CLI) y `elyptia-mcp` como `.deb`/`.rpm` con
   un servicio de systemd y usuario propio, además de la imagen Docker
-- [ ] Compilación automática de los instaladores al publicar una versión (x86_64 y aarch64), con
-  sumas SHA-256 y firma
+- [x] Compilación automática de los instaladores al publicar una versión (etiqueta `v…`): Linux
+  x86_64 y aarch64, Windows y Mac (Apple Silicon e Intel), con instalador y versión portable, y sumas
+  SHA-256 (`.github/workflows/release.yml`)
+- [ ] Probar a fondo las versiones de Windows y Mac (hoy compilan, pero son experimentales)
+- [ ] Firma de código en Windows y Mac (sin ella, SmartScreen y Gatekeeper avisan al abrir la app)
 - [ ] Aviso de versión nueva en la app de escritorio (y actualización automática en AppImage)
 - [ ] Guía de instalación por distribución en el README
 - [ ] Incluir en los instaladores los textos completos de las licencias de las dependencias
