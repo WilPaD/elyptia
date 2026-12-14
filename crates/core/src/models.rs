@@ -25,7 +25,7 @@ pub const IMPORT_VIA: &str = "Importación";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
     pub user_id: i64,
-    /// Nombre del agente o token (p. ej. "Claude Code"); `None` = la interfaz.
+    /// Nombre del agente o token (p. ej. "mi agente"); `None` = la interfaz.
     pub via: Option<String>,
     /// Límites del token con el que actúa (sin límites en la interfaz).
     pub scope: Scope,

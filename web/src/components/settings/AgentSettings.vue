@@ -122,14 +122,14 @@ async function saveInstructions(spaceId: number) {
     <h2>Conectar agentes (MCP)</h2>
     <p class="muted">
       Claude Code, OpenCode, Codex y otros agentes leen y gestionan tus tareas mediante MCP. Crea un
-      <strong>token por agente</strong>: así cada cambio queda firmado («vía Claude Code») y puedes revocar uno sin
+      <strong>token por agente</strong>: así cada cambio queda firmado («vía mi agente») y puedes revocar uno sin
       afectar a los demás.
     </p>
 
     <form class="token-form" @submit.prevent="create">
       <label>
         Nombre del agente
-        <input v-model="newName" placeholder="p. ej. Claude Code" required maxlength="60" />
+        <input v-model="newName" placeholder="p. ej. mi agente" required maxlength="60" />
       </label>
       <label>
         Permisos

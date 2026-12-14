@@ -2,7 +2,7 @@
 //!
 //! Cada cambio relevante de una tarea queda en `activity`. Se notifica a sus responsables y a
 //! quien la creó, salvo a quien hizo el cambio desde la interfaz; si el cambio lo hizo un agente
-//! en nombre del usuario, el propio usuario también lo recibe ("Claude Code completó…").
+//! en nombre del usuario, el propio usuario también lo recibe ("mi agente completó…").
 
 use std::collections::BTreeSet;
 

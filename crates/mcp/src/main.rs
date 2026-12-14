@@ -20,7 +20,7 @@ struct Args {
     /// Archivo SQLite (por defecto ~/.local/share/orbita/orbita.db).
     #[arg(long, env = "ORBITA_DB")]
     db: Option<PathBuf>,
-    /// Nombre con el que se firman los cambios (p. ej. "Claude Code").
+    /// Nombre con el que se firman los cambios (p. ej. "mi agente").
     #[arg(long, env = "ORBITA_AGENT", default_value = "MCP local")]
     agent: String,
 }

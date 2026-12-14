@@ -5,7 +5,7 @@
 //!   hechos con cookie deben llevar `X-Requested-With: orbita` (protección CSRF: otro sitio no
 //!   puede añadir esa cabecera sin una petición CORS previa, que el servidor nunca concede).
 //! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
-//!   token queda firmado con su nombre ("vía Claude Code").
+//!   token queda firmado con su nombre ("vía mi agente").
 
 use orbita_clickup as clickup;
 mod collab_ws;

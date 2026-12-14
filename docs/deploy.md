@@ -61,8 +61,8 @@ location / {
 
 ## Conectar agentes
 
-En la app: **Ajustes › Agentes › Crear token**. Te muestra el comando listo para Claude Code,
-OpenCode o Codex, con la dirección de tu servidor. Por ejemplo:
+En la app: **Ajustes › Agentes › Crear token**. Te muestra el comando listo para tu agente
+(Claude Code, OpenCode, Codex…), con la dirección de tu servidor. Por ejemplo:
 
 ```sh
 claude mcp add --transport http orbita https://tu-dominio/mcp \

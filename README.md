@@ -22,7 +22,7 @@ paneles y automatizaciones, en tu equipo o en tu propio servidor.
 - **Paleta Ctrl/⌘ K**: busca, salta y crea tareas con una línea
   (`Revisar PR vence:viernes !alta #backend @yo lista:Sprint repite:semanal`).
 - Tus **agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas mediante
-  **MCP**, y cada cambio queda firmado («vía Claude Code»).
+  **MCP**, y cada cambio queda firmado («vía mi agente»).
 
 - **App de escritorio**: en este equipo (sin servidor ni cuentas) o conectada a tu servidor.
 - **En el móvil**: la web se instala como app (PWA), recibe **notificaciones push** y funciona

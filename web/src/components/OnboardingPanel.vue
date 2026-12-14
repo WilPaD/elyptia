@@ -136,14 +136,14 @@ const EXTRAS = [
       <!-- 4. Agentes -->
       <template v-else-if="STEPS[step] === 'agentes'">
         <div class="ob-art ob-agent" aria-hidden="true">
-          <div class="ob-event" style="--d: 0"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía Claude Code</span> creó la tarea «Corregir login»</span></div>
-          <div class="ob-event" style="--d: 1"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía Claude Code</span> comentó: «Listo, PR #42»</span></div>
-          <div class="ob-event" style="--d: 2"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía Claude Code</span> completó la tarea</span></div>
+          <div class="ob-event" style="--d: 0"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía mi agente</span> creó la tarea «Corregir login»</span></div>
+          <div class="ob-event" style="--d: 1"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía mi agente</span> comentó: «Listo, PR #42»</span></div>
+          <div class="ob-event" style="--d: 2"><Bot :size="16" /><span><strong>{{ firstName || 'Tú' }}</strong> <span class="via">vía mi agente</span> completó la tarea</span></div>
         </div>
         <h1 id="ob-title">Trabaja junto a tus agentes</h1>
         <p>
           Conecta Claude Code, OpenCode o Codex mediante <strong>MCP</strong>: pueden leer y crear tareas, comentar, registrar
-          tiempo y escribir docs. Todo lo que hacen queda firmado («vía Claude Code») y te llega a la bandeja.
+          tiempo y escribir docs. Todo lo que hacen queda firmado («vía mi agente») y te llega a la bandeja.
         </p>
         <p class="muted">Crea un token para cada agente en Ajustes › Agentes; te da el comando listo para copiar.</p>
       </template>
