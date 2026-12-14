@@ -1,6 +1,6 @@
 //! La herramienta `import_tasks`: lo que usa un agente para migrar tareas de otra herramienta.
 
-use orbita_core::*;
+use elyptia_core::*;
 use serde_json::{json, Value};
 
 async fn setup() -> (Db, Actor) {
@@ -27,14 +27,14 @@ fn lote() -> Value {
 async fn migracion_por_lotes() {
     let (db, who) = setup().await;
     // Vista previa: no crea nada
-    let preview = orbita_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": lote(), "dry_run": true })).await.unwrap();
+    let preview = elyptia_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": lote(), "dry_run": true })).await.unwrap();
     assert_eq!(preview["people_created"], json!(["Marta Gómez"]), "{preview}");
     assert_eq!((preview["time_entries"].clone(), preview["comments"].clone()), (json!(2), json!(2)));
     assert_eq!(preview["lists_created"], json!(["Web", "Importadas"]));
     assert!(preview.get("columns").is_none());
     assert_eq!(db.list_users().await.unwrap().len(), 1);
 
-    let r = orbita_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": lote() })).await.unwrap();
+    let r = elyptia_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": lote() })).await.unwrap();
     assert_eq!(r["created"], 4, "{r}");
     assert!(r["errors"].to_string().contains("sin título"), "{r}");
     let warnings = r["warnings"].to_string();
@@ -61,7 +61,7 @@ async fn migracion_por_lotes() {
     assert!(db.inbox(&who, true, 50).await.unwrap().is_empty());
 
     // Segundo lote: una subtarea de una tarea ya importada, con parent_id
-    let r2 = orbita_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": [
+    let r2 = elyptia_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": [
         { "key": "cu-9", "parent_id": uno, "title": "Revisar contraste", "assignees": ["marta gómez"] }
     ] }))
     .await
@@ -73,9 +73,9 @@ async fn migracion_por_lotes() {
     assert_eq!(db.list_users().await.unwrap().len(), 2);
 
     // Campos desconocidos en una tarea: error claro
-    let bad = orbita_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": [{ "title": "x", "nope": 1 }] })).await;
+    let bad = elyptia_mcp::call_tool(&db, &who, "import_tasks", json!({ "space_id": 1, "tasks": [{ "title": "x", "nope": 1 }] })).await;
     assert!(bad.unwrap_err().contains("nope"));
     // Un token de solo lectura no puede importar
     let ro = who.clone().with_scope(Scope { read_only: true, ..Default::default() });
-    assert!(orbita_mcp::call_tool(&db, &ro, "import_tasks", json!({ "space_id": 1, "tasks": lote() })).await.is_err());
+    assert!(elyptia_mcp::call_tool(&db, &ro, "import_tasks", json!({ "space_id": 1, "tasks": lote() })).await.is_err());
 }

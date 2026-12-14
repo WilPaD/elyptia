@@ -1177,7 +1177,7 @@ mod tests {
             .create_doc(&a, NewDoc {
                 space_id: 1,
                 title: "Plan".into(),
-                markdown: Some(format!("# Plan\n\nEmpezar por [@Diseñar API](orbita://task/{}) y **probar**.", t.id)),
+                markdown: Some(format!("# Plan\n\nEmpezar por [@Diseñar API](elyptia://task/{}) y **probar**.", t.id)),
                 ..Default::default()
             })
             .await

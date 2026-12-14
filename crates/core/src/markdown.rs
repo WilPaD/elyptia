@@ -1,7 +1,7 @@
 //! Conversión entre el documento del editor (JSON de ProseMirror/TipTap) y Markdown.
 //!
 //! Los agentes leen y escriben docs en Markdown; la interfaz usa el editor visual.
-//! Las menciones a tareas se escriben `[@Título](orbita://task/12)`.
+//! Las menciones a tareas se escriben `[@Título](elyptia://task/12)`.
 //!
 //! Admite: párrafos, títulos, listas (con viñetas, numeradas y de tareas, anidadas), citas,
 //! bloques de código, separadores y, dentro del texto, negrita, cursiva, tachado, código,
@@ -9,7 +9,9 @@
 
 use serde_json::{json, Value};
 
-pub const MENTION_SCHEME: &str = "orbita://task/";
+pub const MENTION_SCHEME: &str = "elyptia://task/";
+/// El de cuando el proyecto se llamaba «Orbita»: se sigue leyendo.
+const LEGACY_MENTION_SCHEME: &str = "orbita://task/";
 
 // =====================================================================
 // JSON → Markdown
@@ -477,7 +479,11 @@ fn inline_into(s: &str, marks: &[Value], out: &mut Vec<Value>) {
                     if let Some(end) = after.find(')') {
                         let href = &after[..end];
                         push_text(out, &std::mem::take(&mut plain), marks);
-                        if let Some(id) = href.strip_prefix(MENTION_SCHEME).and_then(|x| x.parse::<i64>().ok()) {
+                        if let Some(id) = href
+                            .strip_prefix(MENTION_SCHEME)
+                            .or_else(|| href.strip_prefix(LEGACY_MENTION_SCHEME))
+                            .and_then(|x| x.parse::<i64>().ok())
+                        {
                             let label = label.strip_prefix('@').unwrap_or(label);
                             out.push(json!({ "type": "mention", "attrs": { "id": id.to_string(), "label": label } }));
                         } else {
@@ -547,7 +553,7 @@ mod tests {
 
     const SAMPLE: &str = "# Plan del lanzamiento
 
-Objetivo: **publicar** la *beta* el `viernes`. Ver [la guía](https://example.com) y [@Preparar propuesta](orbita://task/12).
+Objetivo: **publicar** la *beta* el `viernes`. Ver [la guía](https://example.com) y [@Preparar propuesta](elyptia://task/12).
 
 ## Pendiente
 
@@ -614,7 +620,7 @@ Fin ~~borrado~~.";
             ] },
             { "type": "bulletList", "content": [{ "type": "listItem", "content": [{ "type": "paragraph" }] }] }
         ] });
-        assert_eq!(to_markdown(&doc), "Hola ***mundo***\n[@Revisar](orbita://task/7)\n\n-");
+        assert_eq!(to_markdown(&doc), "Hola ***mundo***\n[@Revisar](elyptia://task/7)\n\n-");
         // Espacios en el borde de una marca: fuera de los delimitadores
         let spaced = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
             { "type": "text", "text": "Y B añade" },
@@ -626,6 +632,8 @@ Fin ~~borrado~~.";
         assert_eq!(md, "Y B añade **est**o y ~~*fin*~~");
         assert_eq!(to_markdown(&from_markdown(&md)), md);
         assert_eq!(mentions(&doc), vec![7]);
+        // Las menciones con el esquema del nombre anterior (orbita://) siguen siendo menciones.
+        assert_eq!(to_markdown(&from_markdown("[@Revisar](orbita://task/7)")), "[@Revisar](elyptia://task/7)");
     }
 
     #[test]

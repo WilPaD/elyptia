@@ -1,16 +1,16 @@
-# Desplegar Orbita en un servidor
+# Desplegar Elyptia en un servidor
 
-Orbita es **un contenedor y un archivo SQLite**. Necesitas Docker y, para usarlo fuera de tu red,
+Elyptia es **un contenedor y un archivo SQLite**. Necesitas Docker y, para usarlo fuera de tu red,
 un dominio que apunte al servidor (para HTTPS).
 
 ## Con dominio y HTTPS (recomendado)
 
 ```sh
-git clone <este repositorio> orbita && cd orbita
+git clone <este repositorio> elyptia && cd elyptia
 cp compose.example.yml compose.yml
-# edita compose.yml: cambia orbita.example.org por tu dominio
+# edita compose.yml: cambia elyptia.example.org por tu dominio
 docker compose up -d --build
-docker compose logs orbita
+docker compose logs elyptia
 ```
 
 En el registro aparece:
@@ -28,9 +28,9 @@ Caddy obtiene y renueva el certificado de Let's Encrypt automáticamente (abre l
 ## Sin dominio (solo en tu red)
 
 ```sh
-docker build -t orbita .
-docker run -d --name orbita --restart unless-stopped -p 3000:3000 -v orbita-data:/data orbita
-docker logs orbita
+docker build -t elyptia .
+docker run -d --name elyptia --restart unless-stopped -p 3000:3000 -v elyptia-data:/data elyptia
+docker logs elyptia
 ```
 
 Abre `http://IP-del-servidor:3000`. Sin HTTPS, las contraseñas y tokens viajan sin cifrar: úsalo
@@ -65,22 +65,22 @@ En la app: **Ajustes › Agentes › Crear token**. Te muestra el comando listo 
 (Claude Code, OpenCode, Codex…), con la dirección de tu servidor. Por ejemplo:
 
 ```sh
-claude mcp add --transport http orbita https://tu-dominio/mcp \
-  --header "Authorization: Bearer orb_…"
+claude mcp add --transport http elyptia https://tu-dominio/mcp \
+  --header "Authorization: Bearer ely_…"
 ```
 
 ## Administración (`docker exec`)
 
 ```sh
-docker exec -it orbita orbita-server user list
-docker exec -it orbita orbita-server user add ana --name "Ana"   # pide la contraseña
-docker exec -it orbita orbita-server user passwd wilbert           # y cierra sus sesiones
-docker exec orbita orbita-server token add wilbert "Script de copias"
-docker exec orbita orbita-server token list
-docker exec orbita orbita-server token revoke 3
+docker exec -it elyptia elyptia-server user list
+docker exec -it elyptia elyptia-server user add ana --name "Ana"   # pide la contraseña
+docker exec -it elyptia elyptia-server user passwd wilbert           # y cierra sus sesiones
+docker exec elyptia elyptia-server token add wilbert "Script de copias"
+docker exec elyptia elyptia-server token list
+docker exec elyptia elyptia-server token revoke 3
 ```
 
-Con Docker Compose, cambia `docker exec orbita` por `docker compose exec orbita`.
+Con Docker Compose, cambia `docker exec elyptia` por `docker compose exec elyptia`.
 
 ## Copias de seguridad
 
@@ -88,15 +88,15 @@ Con Docker Compose, cambia `docker exec orbita` por `docker compose exec orbita`
 - **Programadas** (cron en el servidor):
 
   ```sh
-  docker exec orbita orbita-server backup /data/backup-$(date +%F).db
-  docker cp orbita:/data/backup-$(date +%F).db /ruta/de/copias/
-  docker exec orbita rm /data/backup-$(date +%F).db
+  docker exec elyptia elyptia-server backup /data/backup-$(date +%F).db
+  docker cp elyptia:/data/backup-$(date +%F).db /ruta/de/copias/
+  docker exec elyptia rm /data/backup-$(date +%F).db
   ```
 
 Las copias se hacen con `VACUUM INTO`: son consistentes aunque el servidor esté en uso.
 
-**Restaurar**: detén el contenedor, copia la copia de seguridad al volumen como `orbita.db`
-(borrando `orbita.db-wal` y `orbita.db-shm`) y vuelve a arrancarlo.
+**Restaurar**: detén el contenedor, copia la copia de seguridad al volumen como `elyptia.db`
+(borrando `elyptia.db-wal` y `elyptia.db-shm`) y vuelve a arrancarlo.
 
 ## Actualizar
 
@@ -112,12 +112,12 @@ actualizar.
 
 | Variable | Por defecto (Docker) | |
 |---|---|---|
-| `ORBITA_HOST` | `0.0.0.0` | Dirección de escucha |
-| `ORBITA_PORT` | `3000` | Puerto |
-| `ORBITA_DB` | `/data/orbita.db` | Archivo de la base de datos |
+| `ELYPTIA_HOST` | `0.0.0.0` | Dirección de escucha |
+| `ELYPTIA_PORT` | `3000` | Puerto |
+| `ELYPTIA_DB` | `/data/elyptia.db` | Archivo de la base de datos |
 | `RUST_LOG` | `info` | Nivel del registro (`debug`, `warn`…) |
 | `TZ` | UTC | Zona horaria (p. ej. `America/Mexico_City`): decide qué es «hoy» para vencidas, recurrencias y sprints |
-| `ORBITA_PUBLIC_URL` | — | Dirección pública, para los enlaces de los recordatorios en ntfy y Telegram |
+| `ELYPTIA_PUBLIC_URL` | — | Dirección pública, para los enlaces de los recordatorios en ntfy y Telegram |
 
 ## Recordatorios
 

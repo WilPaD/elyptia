@@ -1,9 +1,9 @@
-// Service worker de Orbita (lo genera la compilación a partir de web/sw.template.js).
+// Service worker de Elyptia (lo genera la compilación a partir de web/sw.template.js).
 // - La aplicación (HTML, JS, CSS, iconos) se guarda al instalar: abre sin conexión.
 // - La API no pasa por aquí: los datos sin conexión los gestiona la propia app (IndexedDB).
 const VERSION = '__VERSION__'
 const PRECACHE = __PRECACHE__
-const CACHE = `orbita-${VERSION}`
+const CACHE = `elyptia-${VERSION}`
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -15,7 +15,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith('orbita-') && key !== CACHE) await caches.delete(key)
+        // También las del nombre anterior del proyecto («orbita-…»).
+        if ((key.startsWith('elyptia-') || key.startsWith('orbita-')) && key !== CACHE) await caches.delete(key)
       }
       await self.clients.claim()
     })(),
@@ -74,7 +75,7 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' }
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Orbita', {
+    self.registration.showNotification(data.title || 'Elyptia', {
       body: data.body || '',
       icon: '/icons/icon-192.png',
       badge: '/icons/maskable-192.png',
@@ -84,7 +85,7 @@ self.addEventListener('push', (event) => {
   )
 })
 
-// Al pulsar el aviso: a una ventana abierta de Orbita (si hay) o a una nueva.
+// Al pulsar el aviso: a una ventana abierta de Elyptia (si hay) o a una nueva.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const url = new URL(event.notification.data?.url || '/', self.location.origin).href

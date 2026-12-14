@@ -1,15 +1,15 @@
 //! Dónde se ejecutan las órdenes: un servidor (MCP por HTTP con un token) o la base de datos
-//! de este equipo (como `orbita-mcp`). Ambos usan las mismas herramientas MCP, así que se
+//! de este equipo (como `elyptia-mcp`). Ambos usan las mismas herramientas MCP, así que se
 //! comportan igual: estados por nombre, "me", sprints, campos personalizados…
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
-use orbita_core::{Actor, Db};
+use elyptia_core::{Actor, Db};
 use serde_json::{json, Value};
 
-const USER_AGENT: &str = concat!("orbita-cli/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("elyptia-cli/", env!("CARGO_PKG_VERSION"));
 
 pub enum Backend {
     Remote { url: String, token: String },
@@ -38,7 +38,7 @@ impl Backend {
     /// Llama a una herramienta MCP y devuelve su resultado.
     pub async fn call(&self, tool: &str, args: Value) -> anyhow::Result<Value> {
         match self {
-            Backend::Local { db, who, .. } => orbita_mcp::call_tool(db, who, tool, args).await.map_err(|e| anyhow!(e)),
+            Backend::Local { db, who, .. } => elyptia_mcp::call_tool(db, who, tool, args).await.map_err(|e| anyhow!(e)),
             Backend::Remote { url, token } => {
                 let (url, token, tool) = (format!("{url}/mcp"), token.clone(), tool.to_string());
                 tokio::task::spawn_blocking(move || remote_call(&url, &token, &tool, args)).await?
@@ -85,7 +85,7 @@ fn http_error(status: u16, body: &str) -> anyhow::Error {
         .and_then(|v| v["error"].as_str().map(str::to_string))
         .unwrap_or_else(|| body.chars().take(200).collect());
     match status {
-        401 => anyhow!("{msg}. Comprueba el token (orbita login)."),
+        401 => anyhow!("{msg}. Comprueba el token (elyptia login)."),
         _ => anyhow!("el servidor respondió {status}: {msg}"),
     }
 }
@@ -106,7 +106,7 @@ fn remote_call(url: &str, token: &str, tool: &str, args: Value) -> anyhow::Resul
     if let Some(e) = reply.get("error") {
         bail!("{}", e["message"].as_str().unwrap_or("error del servidor"));
     }
-    orbita_mcp::tool_result(&reply["result"]).map_err(|e| anyhow!(e))
+    elyptia_mcp::tool_result(&reply["result"]).map_err(|e| anyhow!(e))
 }
 
 fn get_json(url: &str, token: &str) -> anyhow::Result<Value> {

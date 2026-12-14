@@ -1,5 +1,5 @@
 [package]
-name = "orbita-mcp"
+name = "elyptia-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "orbita-mcp"
+name = "elyptia-mcp"
 path = "src/main.rs"
 
 [dependencies]
-orbita-core.workspace = true
+elyptia-core.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

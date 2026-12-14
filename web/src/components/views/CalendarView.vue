@@ -25,7 +25,7 @@ const mondayOf = (d: string) => {
   const [y = 0, m = 1, day = 1] = d.split('-').map(Number)
   return addDays(d, -((new Date(y, m - 1, day).getDay() + 6) % 7))
 }
-const MODE_KEY = 'orbita-calendario'
+const MODE_KEY = 'elyptia-calendario'
 const mode = ref<'month' | 'week'>(localStorage.getItem(MODE_KEY) === 'week' ? 'week' : 'month')
 const week = ref(mondayOf(today))
 function setMode(m: 'month' | 'week') {

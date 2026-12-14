@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Captura rápida: una línea → una tarea. La abre el atajo global de la app de escritorio
-// (o `orbita-desktop --capture`). Al terminar va a /capture/done, y la app oculta la ventana.
+// (o `elyptia-desktop --capture`). Al terminar va a /capture/done, y la app oculta la ventana.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CircleCheck, CirclePlus } from '@lucide/vue'

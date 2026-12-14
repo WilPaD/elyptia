@@ -1,5 +1,5 @@
 [package]
-name = "orbita-server"
+name = "elyptia-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,13 +8,13 @@ license.workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "orbita-server"
+name = "elyptia-server"
 path = "src/main.rs"
 
 [dependencies]
-orbita-core.workspace = true
-orbita-clickup.workspace = true
-orbita-mcp.workspace = true
+elyptia-core.workspace = true
+elyptia-clickup.workspace = true
+elyptia-mcp.workspace = true
 anyhow.workspace = true
 axum = { workspace = true, features = ["ws"] }
 chrono.workspace = true

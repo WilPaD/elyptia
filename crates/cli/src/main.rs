@@ -1,6 +1,6 @@
-//! `orbita`: tus tareas desde la terminal, para ti, tus scripts y tus agentes.
+//! `elyptia`: tus tareas desde la terminal, para ti, tus scripts y tus agentes.
 //!
-//! Trabaja con un servidor (MCP por HTTP con un token: `orbita login`) o con la base de datos de
+//! Trabaja con un servidor (MCP por HTTP con un token: `elyptia login`) o con la base de datos de
 //! este equipo (`--local`, la misma que usa la app de escritorio en modo «en este equipo»).
 //! Todas las órdenes aceptan `--json` para obtener la salida tal cual.
 
@@ -18,7 +18,7 @@ use clap::{Parser, Subcommand};
 use serde_json::{json, Map, Value};
 
 #[derive(Parser)]
-#[command(name = "orbita", version, about = "Tus tareas de Orbita desde la terminal", after_help = EXAMPLES)]
+#[command(name = "elyptia", version, about = "Tus tareas de Elyptia desde la terminal", after_help = EXAMPLES)]
 struct Cli {
     /// Salida en JSON (para scripts y agentes).
     #[arg(long, global = true)]
@@ -27,39 +27,39 @@ struct Cli {
     #[arg(long, global = true)]
     local: bool,
     /// Archivo de la base local (implica --local).
-    #[arg(long, global = true, env = "ORBITA_DB", value_name = "ARCHIVO")]
+    #[arg(long, global = true, env = "ELYPTIA_DB", value_name = "ARCHIVO")]
     db: Option<PathBuf>,
-    /// Servidor (en lugar del guardado con `orbita login`).
-    #[arg(long, global = true, env = "ORBITA_URL", value_name = "URL")]
+    /// Servidor (en lugar del guardado con `elyptia login`).
+    #[arg(long, global = true, env = "ELYPTIA_URL", value_name = "URL")]
     server: Option<String>,
     /// Token de API (en lugar del guardado).
-    #[arg(long, global = true, env = "ORBITA_TOKEN", value_name = "TOKEN", hide_env_values = true)]
+    #[arg(long, global = true, env = "ELYPTIA_TOKEN", value_name = "TOKEN", hide_env_values = true)]
     token: Option<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
 
 const EXAMPLES: &str = "Ejemplos:
-  orbita login https://orbita.example.org      Conectar (pide el token)
-  orbita add \"Revisar PR vence:viernes !alta #backend @yo\"
-  orbita tasks --mine                          Lo tuyo pendiente
-  orbita tasks --list Sprint --status \"En progreso\"
-  orbita done 12 13                            Completar tareas
-  orbita comment 12 \"Hecho, ver PR #42\"
-  orbita doc show 3 > plan.md                  Un doc en Markdown
-  echo \"- [ ] Nueva idea\" | orbita doc append 3 -
-  orbita export --space Trabajo                Copia de un espacio (JSON)
-  orbita export --format csv -o tareas.csv     Todas las tareas en CSV
-  orbita import copia.json --dry-run           Ver qué se importaría
-  orbita import tareas.csv --list Pendientes   Tareas de una hoja de cálculo
-  orbita clickup                               Qué hay en ClickUp (pide el token)
-  orbita call get_stats '{\"space_id\": 1}'     Cualquier herramienta MCP";
+  elyptia login https://elyptia.example.org      Conectar (pide el token)
+  elyptia add \"Revisar PR vence:viernes !alta #backend @yo\"
+  elyptia tasks --mine                          Lo tuyo pendiente
+  elyptia tasks --list Sprint --status \"En progreso\"
+  elyptia done 12 13                            Completar tareas
+  elyptia comment 12 \"Hecho, ver PR #42\"
+  elyptia doc show 3 > plan.md                  Un doc en Markdown
+  echo \"- [ ] Nueva idea\" | elyptia doc append 3 -
+  elyptia export --space Trabajo                Copia de un espacio (JSON)
+  elyptia export --format csv -o tareas.csv     Todas las tareas en CSV
+  elyptia import copia.json --dry-run           Ver qué se importaría
+  elyptia import tareas.csv --list Pendientes   Tareas de una hoja de cálculo
+  elyptia clickup                               Qué hay en ClickUp (pide el token)
+  elyptia call get_stats '{\"space_id\": 1}'     Cualquier herramienta MCP";
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Conecta con un servidor de Orbita y guarda el token (o elige la base de este equipo).
+    /// Conecta con un servidor de Elyptia y guarda el token (o elige la base de este equipo).
     Login {
-        /// Dirección del servidor, p. ej. https://orbita.example.org
+        /// Dirección del servidor, p. ej. https://elyptia.example.org
         #[arg(required_unless_present = "local_mode")]
         server: Option<String>,
         /// Usar siempre la base de datos de este equipo (la de la app en modo «en este equipo»)
@@ -71,7 +71,7 @@ enum Cmd {
     /// Con quién y dónde estás conectado.
     #[command(visible_alias = "estado")]
     Status,
-    /// Elige la lista donde `orbita add` crea las tareas.
+    /// Elige la lista donde `elyptia add` crea las tareas.
     #[command(visible_alias = "usar")]
     Use {
         /// Lista (nombre o id)
@@ -116,7 +116,7 @@ enum Cmd {
         /// Texto de la tarea
         #[arg(required = true, num_args = 1..)]
         text: Vec<String>,
-        /// Lista (nombre o id); si no, la de `lista:`, la elegida con `orbita use` o la primera
+        /// Lista (nombre o id); si no, la de `lista:`, la elegida con `elyptia use` o la primera
         #[arg(long, short)]
         list: Option<String>,
         /// Descripción (Markdown; «-» la lee de la entrada estándar)
@@ -193,10 +193,10 @@ enum Cmd {
     /// Docs: listar, ver, crear y ampliar (en Markdown).
     #[command(subcommand)]
     Doc(DocCmd),
-    /// Temporizador: `orbita timer start 12`, `orbita timer stop`.
+    /// Temporizador: `elyptia timer start 12`, `elyptia timer stop`.
     #[command(subcommand)]
     Timer(TimerCmd),
-    /// Registra tiempo: `orbita log 12 1h30m`, `orbita log 12 45`.
+    /// Registra tiempo: `elyptia log 12 1h30m`, `elyptia log 12 45`.
     Log {
         id: i64,
         /// Minutos («45»), «1h30m» o «1:30»
@@ -217,7 +217,7 @@ enum Cmd {
         #[arg(long, short)]
         output: Option<PathBuf>,
     },
-    /// Importa una copia de Orbita (.json) o tareas en CSV (.csv). Nunca sobrescribe: crea
+    /// Importa una copia de Elyptia (.json) o tareas en CSV (.csv). Nunca sobrescribe: crea
     /// espacios nuevos (JSON) o tareas nuevas (CSV).
     Import {
         /// Archivo («-» para la entrada estándar, con --format)
@@ -306,7 +306,7 @@ async fn main() {
     }
     let cli = Cli::parse();
     if let Err(e) = run(cli).await {
-        eprintln!("orbita: {e:#}");
+        eprintln!("elyptia: {e:#}");
         std::process::exit(1);
     }
 }
@@ -345,7 +345,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             }
             println!("{name} (@{username}) · {}", backend.describe());
             if let Some(id) = config::load().default_list {
-                println!("Lista por defecto para «orbita add»: {id}");
+                println!("Lista por defecto para «elyptia add»: {id}");
             }
         }
         Cmd::Use { list } => {
@@ -402,7 +402,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 .flat_map(|s| s["members"].as_array().cloned().unwrap_or_default())
                 .map(|m| (m["username"].as_str().unwrap_or_default().to_string(), m["name"].as_str().unwrap_or_default().to_string()))
                 .collect();
-            let p = quick::parse(&text.join(" "), orbita_core::today(), &members);
+            let p = quick::parse(&text.join(" "), elyptia_core::today(), &members);
             if p.title.is_empty() {
                 bail!("falta el título de la tarea");
             }
@@ -477,7 +477,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             }
             put(&mut args, "description", description.map(|d| read_arg(&d)).transpose()?.map(|d| json!(d)));
             if args.len() == 1 {
-                bail!("indica qué cambiar (orbita edit --help)");
+                bail!("indica qué cambiar (elyptia edit --help)");
             }
             let v = backend.call("update_task", Value::Object(args)).await?;
             if json_out {
@@ -665,7 +665,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 return Ok(());
             };
             let (team_id, space_ids) = pick_clickup_spaces(&preview, &wanted)?;
-            let req = orbita_clickup::ImportRequest { token, team_id, space_ids, include_comments: !no_comments, include_docs: !no_docs };
+            let req = elyptia_clickup::ImportRequest { token, team_id, space_ids, include_comments: !no_comments, include_docs: !no_docs };
             let tty = std::io::stderr().is_terminal() && !json_out;
             let report = transfer::clickup_import(&backend, req, |step, calls| {
                 if tty {
@@ -863,7 +863,7 @@ fn print_clickup_preview(p: &Value) {
             println!("  {}  (espacio {}): {} listas, {} tareas", s(&sp["name"]), s(&sp["id"]), sp["lists"], sp["tasks"]);
         }
     }
-    println!("\nPara importar: orbita clickup --spaces \"Nombre, Otro\" (o --spaces todos)");
+    println!("\nPara importar: elyptia clickup --spaces \"Nombre, Otro\" (o --spaces todos)");
 }
 
 /// Espacios elegidos de ClickUp → (workspace, ids). Todos deben ser del mismo workspace.
@@ -917,11 +917,11 @@ async fn pick_backend(cli: &Cli) -> anyhow::Result<Backend> {
                 .token
                 .clone()
                 .or_else(|| cfg.token.clone().filter(|_| cfg.server.as_deref().map(norm) == Some(norm(&url))))
-                .ok_or_else(|| anyhow!("falta el token para {url}: usa «orbita login {url}» o ORBITA_TOKEN"))?;
+                .ok_or_else(|| anyhow!("falta el token para {url}: usa «elyptia login {url}» o ELYPTIA_TOKEN"))?;
             Ok(Backend::remote(&url, &token).await)
         }
         None => bail!(
-            "no hay servidor configurado: usa «orbita login <servidor>», o «orbita login --local» para la base de este equipo"
+            "no hay servidor configurado: usa «elyptia login <servidor>», o «elyptia login --local» para la base de este equipo"
         ),
     }
 }
@@ -939,7 +939,7 @@ async fn login(server: &str, token: Option<&str>) -> anyhow::Result<()> {
         Some(t) => t.trim().to_string(),
         None => {
             if std::io::stdin().is_terminal() {
-                eprintln!("Crea un token en Orbita (Ajustes › Agentes) y pégalo aquí.");
+                eprintln!("Crea un token en Elyptia (Ajustes › Agentes) y pégalo aquí.");
                 eprint!("Token: ");
                 std::io::stderr().flush()?;
             }
@@ -948,8 +948,8 @@ async fn login(server: &str, token: Option<&str>) -> anyhow::Result<()> {
             line.trim().to_string()
         }
     };
-    if !token.starts_with("orb_") {
-        bail!("eso no parece un token de Orbita (empiezan por «orb_»)");
+    if !elyptia_core::auth::looks_like_token(&token) {
+        bail!("eso no parece un token de Elyptia (empiezan por «ely_»)");
     }
     let backend = Backend::remote(&url, &token).await;
     let (name, username) = backend.whoami().await?;
@@ -969,7 +969,7 @@ async fn login(server: &str, token: Option<&str>) -> anyhow::Result<()> {
 async fn backend_tools(backend: &Backend) -> anyhow::Result<Value> {
     // Pedir la lista de herramientas por MCP refleja los límites del token.
     match backend {
-        Backend::Local { who, .. } => Ok(json!(orbita_mcp::tools::definitions_for(who))),
+        Backend::Local { who, .. } => Ok(json!(elyptia_mcp::tools::definitions_for(who))),
         Backend::Remote { .. } => {
             // No hay herramienta que liste herramientas: se usa tools/list.
             backend_tools_remote(backend).await
@@ -1117,7 +1117,7 @@ fn print_tasks(tasks: &[Value]) {
         println!("No hay tareas.");
         return;
     }
-    let today = orbita_core::today().format("%Y-%m-%d").to_string();
+    let today = elyptia_core::today().format("%Y-%m-%d").to_string();
     for t in tasks {
         let done = t["done"].as_bool().unwrap_or(false);
         let due = t["due_date"].as_str().unwrap_or("");
@@ -1264,7 +1264,7 @@ fn split_list(s: &str) -> Vec<String> {
 }
 
 fn date_arg(s: &str) -> anyhow::Result<String> {
-    quick::parse_date(s, orbita_core::today()).ok_or_else(|| anyhow!("fecha no válida «{s}» (hoy, mañana, viernes, +3d, 20/12, 2026-12-20)"))
+    quick::parse_date(s, elyptia_core::today()).ok_or_else(|| anyhow!("fecha no válida «{s}» (hoy, mañana, viernes, +3d, 20/12, 2026-12-20)"))
 }
 
 /// Acepta las palabras en español además de las del MCP.

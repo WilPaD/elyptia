@@ -65,7 +65,7 @@ export function clickupMinutes(spaces: ClickUpPreview['teams'][number]['spaces']
   return Math.max(1, Math.ceil(calls / 100))
 }
 
-/** ¿Es un export de Orbita? (si no, se trata como CSV) */
-export function looksLikeOrbitaExport(text: string): boolean {
-  return /^\s*\{[\s\S]*"format"\s*:\s*"orbita-export"/.test(text.slice(0, 2000))
+/** ¿Es un export de Elyptia? (si no, se trata como CSV) */
+export function looksLikeElyptiaExport(text: string): boolean {
+  return /^\s*\{[\s\S]*"format"\s*:\s*"(elyptia|orbita)-export"/.test(text.slice(0, 2000))
 }

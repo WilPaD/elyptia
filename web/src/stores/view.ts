@@ -14,7 +14,7 @@ function clone<T>(v: T): T {
 }
 
 function storageKey(listId: number, kind: ViewKind) {
-  return `orbita.viewcfg.${listId}.${kind}`
+  return `elyptia.viewcfg.${listId}.${kind}`
 }
 
 /** Vista activa de la lista abierta: tipo, vista guardada y configuración (filtros, orden…). */

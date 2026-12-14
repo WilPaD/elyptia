@@ -1,5 +1,5 @@
 [package]
-name = "orbita-desktop"
+name = "elyptia-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,9 @@ license.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-orbita-core.workspace = true
-orbita-server.workspace = true
+elyptia-core.workspace = true
+elyptia-server.workspace = true
+dirs.workspace = true
 anyhow.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tokio = { workspace = true, features = ["net"] }

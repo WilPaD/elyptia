@@ -1,4 +1,4 @@
-// Notificaciones push en este dispositivo (llegan aunque Orbita esté cerrada).
+// Notificaciones push en este dispositivo (llegan aunque Elyptia esté cerrada).
 import { ref } from 'vue'
 import { api } from '@/lib/api'
 

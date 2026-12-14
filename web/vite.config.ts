@@ -11,7 +11,7 @@ import vue from '@vitejs/plugin-vue'
  */
 function serviceWorker(): Plugin {
   return {
-    name: 'orbita-service-worker',
+    name: 'elyptia-service-worker',
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'))
@@ -26,8 +26,8 @@ function serviceWorker(): Plugin {
   }
 }
 
-// En desarrollo, la API la sirve `cargo run -p orbita-server` en el puerto 3000.
-const api = process.env.ORBITA_API ?? 'http://127.0.0.1:3000'
+// En desarrollo, la API la sirve `cargo run -p elyptia-server` en el puerto 3000.
+const api = process.env.ELYPTIA_API ?? 'http://127.0.0.1:3000'
 
 export default defineConfig({
   plugins: [vue(), serviceWorker()],

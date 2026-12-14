@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use orbita_core::*;
+use elyptia_core::*;
 use serde_json::{json, Map, Value};
 
 type ToolResult = Result<Value, String>;
@@ -181,13 +181,13 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "get_doc",
-            "Devuelve un doc en Markdown. Las menciones a tareas aparecen como [@Título](orbita://task/ID).",
+            "Devuelve un doc en Markdown. Las menciones a tareas aparecen como [@Título](elyptia://task/ID).",
             json!({ "id": { "type": "integer" } }),
             &["id"],
         ),
         tool(
             "create_doc",
-            "Crea un doc en un espacio a partir de Markdown (títulos, listas, tareas - [ ], código, citas, enlaces). Para mencionar una tarea: [@Título](orbita://task/ID). Puede ser una subpágina de otro doc (parent_id) o ir en una lista (list_id).",
+            "Crea un doc en un espacio a partir de Markdown (títulos, listas, tareas - [ ], código, citas, enlaces). Para mencionar una tarea: [@Título](elyptia://task/ID). Puede ser una subpágina de otro doc (parent_id) o ir en una lista (list_id).",
             json!({
                 "space_id": { "type": "integer" },
                 "title": { "type": "string" },
@@ -312,7 +312,7 @@ responsables (quien no es miembro del espacio queda como persona sin acceso, con
 registrado y comentarios con su autor y fecha originales. No envía notificaciones ni dispara \
 automatizaciones. Llama primero con dry_run: true para ver qué hará. Hasta 2000 tareas por llamada; \
 las subtareas van en la misma llamada que su padre (parent = key del padre) o, en una llamada \
-posterior, con parent_id (el informe devuelve `ids`: key → id en Orbita). Para no duplicar, no \
+posterior, con parent_id (el informe devuelve `ids`: key → id en Elyptia). Para no duplicar, no \
 repitas una llamada que ya se completó.",
             json!({
                 "space_id": { "type": "integer", "description": "Espacio de destino (créalo antes con create_space si quieres uno nuevo)" },
@@ -330,7 +330,7 @@ fn import_task_schema() -> Value {
     let mut props = json!({
         "key": { "type": "string", "description": "Id en el origen (p. ej. el de ClickUp)" },
         "parent": { "type": "string", "description": "key (o título) de la tarea padre en esta misma llamada" },
-        "parent_id": { "type": "integer", "description": "Tarea padre que ya existe en Orbita" },
+        "parent_id": { "type": "integer", "description": "Tarea padre que ya existe en Elyptia" },
         "title": { "type": "string" },
         "description": { "type": "string", "description": "Markdown permitido" },
         "list": { "type": "string", "description": "Nombre de la lista" },
@@ -1036,7 +1036,7 @@ fn err(e: Error) -> String {
     e.to_string()
 }
 
-fn to_value<T: serde::Serialize>(r: orbita_core::Result<T>) -> ToolResult {
+fn to_value<T: serde::Serialize>(r: elyptia_core::Result<T>) -> ToolResult {
     r.map_err(err)
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
 }

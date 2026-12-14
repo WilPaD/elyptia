@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
-use orbita_clickup as clickup;
+use elyptia_clickup as clickup;
 use serde_json::{json, Value};
 
 use crate::backend::Backend;
@@ -22,7 +22,7 @@ fn agent() -> ureq::Agent {
         // Exportar o importar mucho puede tardar.
         .timeout_global(Some(Duration::from_secs(600)))
         .http_status_as_error(false)
-        .user_agent(concat!("orbita-cli/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("elyptia-cli/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
@@ -35,7 +35,7 @@ fn api_error(status: u16, body: &[u8]) -> anyhow::Error {
         .and_then(|v| v["error"].as_str().map(str::to_string))
         .unwrap_or_else(|| text.chars().take(200).collect());
     match status {
-        401 => anyhow!("{msg}. Comprueba el token (orbita login)."),
+        401 => anyhow!("{msg}. Comprueba el token (elyptia login)."),
         403 => anyhow!("{msg}"),
         _ => anyhow!("el servidor respondió {status}: {msg}"),
     }
@@ -89,7 +89,7 @@ pub async fn export(b: &Backend, format: &str, space: Option<(i64, String)>) -> 
         other => anyhow::bail!("formato desconocido «{other}» (json, csv o markdown)"),
     };
     let fallback = format!(
-        "orbita-{}-{}.{ext}",
+        "elyptia-{}-{}.{ext}",
         space.as_ref().map(|(_, n)| slug(n)).unwrap_or_else(|| "todo".into()),
         chrono::Local::now().format("%Y-%m-%d")
     );
@@ -107,14 +107,14 @@ pub async fn export(b: &Backend, format: &str, space: Option<(i64, String)>) -> 
             let bytes = match format {
                 "json" => serde_json::to_vec_pretty(&db.export_json(who, space_id).await?)?,
                 "csv" => db.export_tasks_csv(who, space_id).await?.into_bytes(),
-                _ => orbita_core::transfer::zip_files(&db.export_docs_markdown(who, space_id).await?)?,
+                _ => elyptia_core::transfer::zip_files(&db.export_docs_markdown(who, space_id).await?)?,
             };
             Ok((bytes, fallback))
         }
     }
 }
 
-/// Importa un export JSON de Orbita (crea espacios nuevos).
+/// Importa un export JSON de Elyptia (crea espacios nuevos).
 pub async fn import_json(b: &Backend, data: Value, dry_run: bool) -> anyhow::Result<Value> {
     match b {
         Backend::Remote { url, token } => {
@@ -136,7 +136,7 @@ pub async fn import_csv(b: &Backend, text: String, space_id: i64, list_id: Optio
             http_json(url, token, "POST", &q, Some(("text/csv; charset=utf-8", text.into_bytes()))).await
         }
         Backend::Local { db, who, .. } => {
-            let opts = orbita_core::csv_import::CsvOptions { space_id, list_id };
+            let opts = elyptia_core::csv_import::CsvOptions { space_id, list_id };
             Ok(serde_json::to_value(db.import_csv(who, &text, opts, dry_run).await?)?)
         }
     }
@@ -144,7 +144,7 @@ pub async fn import_csv(b: &Backend, text: String, space_id: i64, list_id: Optio
 
 /// Dirección de la API de ClickUp (se puede cambiar para pruebas).
 fn clickup_base() -> String {
-    std::env::var("ORBITA_CLICKUP_API").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| clickup::DEFAULT_BASE.into())
+    std::env::var("ELYPTIA_CLICKUP_API").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| clickup::DEFAULT_BASE.into())
 }
 
 /// Lo que hay en ClickUp (workspaces y espacios con sus tareas).

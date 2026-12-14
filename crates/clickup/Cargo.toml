@@ -1,12 +1,12 @@
 [package]
-name = "orbita-clickup"
-description = "Importar desde ClickUp a Orbita (lo usan el servidor y la CLI)"
+name = "elyptia-clickup"
+description = "Importar desde ClickUp a Elyptia (lo usan el servidor y la CLI)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-orbita-core.workspace = true
+elyptia-core.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true

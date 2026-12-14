@@ -3,27 +3,27 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context};
 use clap::{Parser, Subcommand};
-use orbita_core::{Db, NewToken, NewUser};
-use orbita_server::{AppState, Options};
+use elyptia_core::{Db, NewToken, NewUser};
+use elyptia_server::{AppState, Options};
 use tracing_subscriber::EnvFilter;
 
-/// Servidor de Orbita (API, MCP por HTTP e interfaz) y comandos de administración.
+/// Servidor de Elyptia (API, MCP por HTTP e interfaz) y comandos de administración.
 #[derive(Parser)]
-#[command(name = "orbita-server", version)]
+#[command(name = "elyptia-server", version)]
 struct Args {
-    /// Archivo SQLite (por defecto ~/.local/share/orbita/orbita.db).
-    #[arg(long, env = "ORBITA_DB", global = true)]
+    /// Archivo SQLite (por defecto ~/.local/share/elyptia/elyptia.db).
+    #[arg(long, env = "ELYPTIA_DB", global = true)]
     db: Option<PathBuf>,
     /// Dirección de escucha. Usa 0.0.0.0 en Docker o detrás de un proxy con HTTPS.
-    #[arg(long, env = "ORBITA_HOST", default_value = "127.0.0.1")]
+    #[arg(long, env = "ELYPTIA_HOST", default_value = "127.0.0.1")]
     host: String,
-    #[arg(long, env = "ORBITA_PORT", default_value_t = 3000)]
+    #[arg(long, env = "ELYPTIA_PORT", default_value_t = 3000)]
     port: u16,
-    /// Dirección pública (p. ej. https://orbita.example.org), para los enlaces de las notificaciones.
-    #[arg(long, env = "ORBITA_PUBLIC_URL")]
+    /// Dirección pública (p. ej. https://elyptia.example.org), para los enlaces de las notificaciones.
+    #[arg(long, env = "ELYPTIA_PUBLIC_URL")]
     public_url: Option<String>,
     /// API de ClickUp (solo para pruebas).
-    #[arg(long, env = "ORBITA_CLICKUP_API", hide = true)]
+    #[arg(long, env = "ELYPTIA_CLICKUP_API", hide = true)]
     clickup_api: Option<String>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -91,7 +91,7 @@ fn read_password(prompt: &str) -> anyhow::Result<String> {
     Ok(pw)
 }
 
-async fn find_user(db: &Db, username: &str) -> anyhow::Result<orbita_core::User> {
+async fn find_user(db: &Db, username: &str) -> anyhow::Result<elyptia_core::User> {
     db.find_user(username)
         .await?
         .with_context(|| format!("no existe el usuario '{username}'"))
@@ -113,12 +113,12 @@ async fn main() -> anyhow::Result<()> {
             let state = AppState::new(db, Options { public_url: args.public_url.clone(), clickup_base: args.clickup_api.clone(), ..Default::default() }).await?;
             let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port)).await?;
             tracing::info!("Base de datos: {}", path.display());
-            tracing::info!("Orbita en http://{}", listener.local_addr()?);
+            tracing::info!("Elyptia en http://{}", listener.local_addr()?);
             if let Some(code) = state.setup_code() {
                 tracing::info!("Sin cuentas todavía. Código de configuración: {code}");
                 tracing::info!("Ábrelo en el navegador y crea la primera cuenta con ese código.");
             }
-            orbita_server::serve(state, listener).await?;
+            elyptia_server::serve(state, listener).await?;
         }
         Cmd::User(UserCmd::Add { username, name }) => {
             let password = read_password("Contraseña")?;

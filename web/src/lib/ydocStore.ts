@@ -52,7 +52,7 @@ async function pushLocalDoc(name: string, docId: number): Promise<boolean> {
 /** Época actual del doc en el servidor (null si no existe o no hay acceso). */
 async function serverEpoch(docId: number): Promise<string | null | undefined> {
   try {
-    const res = await fetch(`/api/v1/docs/${docId}`, { headers: { 'X-Requested-With': 'orbita' } })
+    const res = await fetch(`/api/v1/docs/${docId}`, { headers: { 'X-Requested-With': 'elyptia' } })
     if (res.status === 404) return null
     if (!res.ok) return undefined
     return ((await res.json()) as { yepoch?: string }).yepoch ?? undefined

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Orbita</title>
+  <title>Elyptia</title>
   <style>
     :root {
       --bg: #ffffff; --panel: #ffffff; --border: #e7e9ed; --text: #2a2e34; --muted: #6b7280;
@@ -61,21 +61,21 @@
       <img class="logo-light" src="logo-light.svg" alt="">
       <img class="logo-dark" src="logo-dark.svg" alt="">
       <h1>¿Dónde viven tus tareas?</h1>
-      <p>Puedes cambiarlo cuando quieras desde el menú <strong>Orbita › Cambiar de servidor…</strong></p>
+      <p>Puedes cambiarlo cuando quieras desde el menú <strong>Elyptia › Cambiar de servidor…</strong></p>
     </header>
 
     <section class="option" id="opt-local">
       <h2>En este equipo <span class="tag" id="cur-local" hidden>Actual</span></h2>
-      <p>Sin servidor ni cuentas. Orbita funciona dentro de la app y tus datos se guardan solo aquí:</p>
+      <p>Sin servidor ni cuentas. Elyptia funciona dentro de la app y tus datos se guardan solo aquí:</p>
       <p class="small"><code id="data-path"></code></p>
       <button id="btn-local">Usar este equipo</button>
     </section>
 
     <section class="option" id="opt-server">
       <h2>Mi servidor <span class="tag" id="cur-server" hidden>Actual</span></h2>
-      <p>Tu Orbita en Docker o en otro equipo: los mismos datos desde el navegador, el móvil y tus agentes.</p>
+      <p>Tu Elyptia en Docker o en otro equipo: los mismos datos desde el navegador, el móvil y tus agentes.</p>
       <form class="row" id="form-server">
-        <input id="url" placeholder="https://orbita.ejemplo.com" autocomplete="url" required>
+        <input id="url" placeholder="https://elyptia.ejemplo.com" autocomplete="url" required>
         <button id="btn-server">Conectar</button>
       </form>
       <p class="error" id="error" hidden></p>
@@ -88,8 +88,8 @@
         cuenta. Aquí no se borra nada. Crea antes en el servidor un token sin límites en <strong>Ajustes › Agentes</strong>.
       </p>
       <form id="form-move" style="display: flex; flex-direction: column; gap: 10px">
-        <input id="move-url" placeholder="https://orbita.ejemplo.com" autocomplete="url" required>
-        <input id="move-token" type="password" placeholder="Token (orb_…)" autocomplete="off" required>
+        <input id="move-url" placeholder="https://elyptia.ejemplo.com" autocomplete="url" required>
+        <input id="move-token" type="password" placeholder="Token (ely_…)" autocomplete="off" required>
         <button id="btn-move">Copiar mis datos</button>
       </form>
       <p class="error" id="move-error" hidden></p>
@@ -103,7 +103,7 @@
     </section>
 
     <footer>
-      <span class="small" style="color: var(--muted)">Orbita <span id="version"></span></span>
+      <span class="small" style="color: var(--muted)">Elyptia <span id="version"></span></span>
       <button class="ghost" id="btn-cancel" hidden>Volver sin cambiar</button>
     </footer>
   </main>

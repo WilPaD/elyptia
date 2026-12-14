@@ -1,13 +1,13 @@
-//! Servidor de Orbita: API HTTP (`/api/v1`), endpoint MCP (`/mcp`) e interfaz web incrustada.
+//! Servidor de Elyptia: API HTTP (`/api/v1`), endpoint MCP (`/mcp`) e interfaz web incrustada.
 //!
 //! Autenticación:
-//! - **Cookie de sesión** (`orbita_session`, HttpOnly, SameSite=Lax) para la interfaz. Los cambios
-//!   hechos con cookie deben llevar `X-Requested-With: orbita` (protección CSRF: otro sitio no
+//! - **Cookie de sesión** (`elyptia_session`, HttpOnly, SameSite=Lax) para la interfaz. Los cambios
+//!   hechos con cookie deben llevar `X-Requested-With: elyptia` (protección CSRF: otro sitio no
 //!   puede añadir esa cabecera sin una petición CORS previa, que el servidor nunca concede).
-//! - **Token Bearer** (`Authorization: Bearer orb_…`) para agentes y scripts. Lo que se hace con un
+//! - **Token Bearer** (`Authorization: Bearer ely_…`) para agentes y scripts. Lo que se hace con un
 //!   token queda firmado con su nombre ("vía mi agente").
 
-use orbita_clickup as clickup;
+use elyptia_clickup as clickup;
 mod collab_ws;
 mod notify;
 pub mod push;
@@ -23,16 +23,20 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
-use orbita_core::*;
+use elyptia_core::*;
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Prefijo de la API. Los cambios incompatibles irán a `/api/v2`.
 pub const API_PREFIX: &str = "/api/v1";
-pub const SESSION_COOKIE: &str = "orbita_session";
+pub const SESSION_COOKIE: &str = "elyptia_session";
 pub const CSRF_HEADER: &str = "x-requested-with";
-pub const CSRF_VALUE: &str = "orbita";
+pub const CSRF_VALUE: &str = "elyptia";
+/// Nombres de cuando el proyecto se llamaba «Orbita»: los acepta una interfaz antigua aún en caché
+/// (p. ej. al vaciar la cola sin conexión justo después de actualizar).
+const LEGACY_SESSION_COOKIE: &str = "orbita_session";
+const LEGACY_CSRF_VALUE: &str = "orbita";
 const SESSION_MAX_AGE: i64 = 30 * 24 * 3600;
 
 /// Interfaz compilada (`web/dist`), copiada a OUT_DIR por `build.rs`.
@@ -51,7 +55,7 @@ pub struct Options {
     /// mediante `/api/v1/auth/local?key=…`.
     pub local_key: Option<String>,
     pub on_reminder: Option<ReminderHook>,
-    /// Dirección pública (p. ej. `https://orbita.example.org`) para los enlaces de las notificaciones.
+    /// Dirección pública (p. ej. `https://elyptia.example.org`) para los enlaces de las notificaciones.
     pub public_url: Option<String>,
     /// API de ClickUp (por defecto la real; las pruebas usan una falsa).
     pub clickup_base: Option<String>,
@@ -178,7 +182,7 @@ pub async fn deliver_reminders(state: &AppState) -> Result<usize> {
         }
         let settings = state.db.user_settings(r.user_id).await?;
         let link = state.inner.public_url.as_ref().map(|u| format!("{u}/?task={}", r.task_id));
-        let body = if r.note.is_empty() { "Recordatorio de Orbita".to_string() } else { r.note.clone() };
+        let body = if r.note.is_empty() { "Recordatorio de Elyptia".to_string() } else { r.note.clone() };
         let payload = json!({ "title": r.task_title, "body": body, "url": format!("/?task={}", r.task_id), "tag": format!("reminder-{}", r.id) });
         push_to_user(state, r.user_id, payload).await;
         for e in notify::send(settings, r.task_title.clone(), body, link).await {
@@ -188,7 +192,7 @@ pub async fn deliver_reminders(state: &AppState) -> Result<usize> {
     Ok(due.len())
 }
 
-/// Creaciones hechas sin conexión: un POST con `X-Orbita-Idempotency-Key` guarda su respuesta y
+/// Creaciones hechas sin conexión: un POST con `X-Elyptia-Idempotency-Key` guarda su respuesta y
 /// un reintento con la misma clave (p. ej. si se cortó la conexión antes de recibirla) la recibe
 /// tal cual, sin repetir la operación.
 async fn idempotency(State(st): State<AppState>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -371,6 +375,19 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, v)| v)
 }
 
+/// Secreto de la sesión de la cookie (también la del nombre anterior).
+fn session_secret(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, SESSION_COOKIE).or_else(|| cookie_value(headers, LEGACY_SESSION_COOKIE))
+}
+
+/// Cabecera propia `x-elyptia-…`, o la `x-orbita-…` del nombre anterior.
+fn own_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(format!("x-elyptia-{name}"))
+        .or_else(|| headers.get(format!("x-orbita-{name}")))
+        .and_then(|v| v.to_str().ok())
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
@@ -394,13 +411,15 @@ impl FromRequestParts<AppState> for Auth {
             token_policy(&actor.scope, &parts.method, parts.uri.path())?;
             return Ok(Auth { actor, user, session_id: None });
         }
-        if let Some(secret) = cookie_value(&parts.headers, SESSION_COOKIE) {
+        if let Some(secret) = session_secret(&parts.headers) {
             if let Some((user, session_id)) = state.db.session_user(secret).await? {
                 let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
                 let csrf_ok = parts
                     .headers
                     .get(CSRF_HEADER)
-                    .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(CSRF_VALUE.as_bytes()));
+                    .is_some_and(|v| {
+                        [CSRF_VALUE, LEGACY_CSRF_VALUE].iter().any(|ok| v.as_bytes().eq_ignore_ascii_case(ok.as_bytes()))
+                    });
                 if !safe && !csrf_ok {
                     return Err(Error::Forbidden(format!(
                         "falta la cabecera {CSRF_HEADER}: {CSRF_VALUE}"
@@ -487,6 +506,10 @@ fn session_cookie(secret: &str, headers: &HeaderMap) -> HeaderValue {
 }
 
 fn clear_cookie() -> HeaderValue {
+    HeaderValue::from_static("elyptia_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+}
+
+fn clear_legacy_cookie() -> HeaderValue {
     HeaderValue::from_static("orbita_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
 }
 
@@ -511,7 +534,7 @@ async fn health() -> Json<Value> {
 
 async fn auth_status(State(st): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
     let needs_setup = st.db.user_count().await? == 0;
-    let user = match cookie_value(&headers, SESSION_COOKIE) {
+    let user = match session_secret(&headers) {
         Some(secret) => st.db.session_user(secret).await?.map(|(u, _)| u),
         None => None,
     };
@@ -561,10 +584,11 @@ async fn auth_login(State(st): State<AppState>, headers: HeaderMap, Json(b): Jso
 }
 
 async fn auth_logout(State(st): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if let Some(secret) = cookie_value(&headers, SESSION_COOKIE) {
+    if let Some(secret) = session_secret(&headers) {
         st.db.delete_session_by_secret(secret).await?;
     }
-    Ok(([(header::SET_COOKIE, clear_cookie())], StatusCode::NO_CONTENT).into_response())
+    let clear = axum::response::AppendHeaders([(header::SET_COOKIE, clear_cookie()), (header::SET_COOKIE, clear_legacy_cookie())]);
+    Ok((StatusCode::NO_CONTENT, clear).into_response())
 }
 
 #[derive(Deserialize)]
@@ -592,7 +616,7 @@ async fn auth_local(State(st): State<AppState>, headers: HeaderMap, Query(q): Qu
         .filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.contains('\\'))
         .unwrap_or_else(|| "/".into());
     // Si ya hay una sesión válida, se reutiliza.
-    if let Some(secret) = cookie_value(&headers, SESSION_COOKIE) {
+    if let Some(secret) = session_secret(&headers) {
         if st.db.session_user(secret).await?.is_some_and(|(u, _)| u.id == user.id) {
             return Ok(Redirect::to(&next).into_response());
         }
@@ -671,9 +695,9 @@ async fn backup(State(st): State<AppState>, auth: Auth) -> Result<Response, ApiE
     if !auth.user.is_admin {
         return Err(Error::Forbidden("solo el administrador del servidor puede descargar copias".into()).into());
     }
-    let dir = std::env::temp_dir().join(format!("orbita-backup-{}", auth::random_secret(8)));
+    let dir = std::env::temp_dir().join(format!("elyptia-backup-{}", auth::random_secret(8)));
     std::fs::create_dir_all(&dir).map_err(Error::from)?;
-    let file = dir.join("orbita.db");
+    let file = dir.join("elyptia.db");
     let result = async {
         st.db.backup_to(&file).await?;
         Ok::<_, Error>(tokio::fs::read(&file).await?)
@@ -681,7 +705,7 @@ async fn backup(State(st): State<AppState>, auth: Auth) -> Result<Response, ApiE
     .await;
     let _ = std::fs::remove_dir_all(&dir);
     let bytes = result?;
-    let name = format!("orbita-{}.db", chrono_stamp());
+    let name = format!("elyptia-{}.db", chrono_stamp());
     Ok((
         [
             (header::CONTENT_TYPE, "application/vnd.sqlite3".to_string()),
@@ -738,7 +762,7 @@ async fn export(State(st): State<AppState>, auth: Auth, Query(q): Query<ExportQu
         }
         other => return Err(Error::Invalid(format!("formato desconocido '{other}' (json, csv o markdown)")).into()),
     };
-    let name = format!("orbita-{scope}-{stamp}.{ext}");
+    let name = format!("elyptia-{scope}-{stamp}.{ext}");
     Ok((
         [
             (header::CONTENT_TYPE, mime.to_string()),
@@ -887,8 +911,8 @@ async fn mcp(State(st): State<AppState>, parts: Parts, body: String) -> Result<R
         .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
 
     let reply = match serde_json::from_str::<Value>(&body) {
-        Ok(payload) => orbita_mcp::handle_payload(&st.db, &who, payload).await,
-        Err(e) => Some(orbita_mcp::parse_error(e)),
+        Ok(payload) => elyptia_mcp::handle_payload(&st.db, &who, payload).await,
+        Err(e) => Some(elyptia_mcp::parse_error(e)),
     };
     Ok(match reply {
         Some(v) => Json(v).into_response(),
@@ -1036,9 +1060,7 @@ async fn list_tasks(State(st): State<AppState>, auth: Auth, Query(f): Query<Task
 
 /// Clave que manda el cliente al reintentar creaciones hechas sin conexión.
 fn idempotency_key(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get("x-orbita-idempotency-key")
-        .and_then(|v| v.to_str().ok())
+    own_header(headers, "idempotency-key")
         .map(str::trim)
         .filter(|k| !k.is_empty() && k.len() <= 100)
         .map(str::to_string)
@@ -1046,7 +1068,7 @@ fn idempotency_key(headers: &HeaderMap) -> Option<String> {
 
 /// Cuándo se hizo el cambio en el dispositivo (milisegundos), si viene de la cola sin conexión.
 fn client_time(headers: &HeaderMap) -> Option<chrono::DateTime<chrono::Utc>> {
-    let ms: i64 = headers.get("x-orbita-client-time")?.to_str().ok()?.parse().ok()?;
+    let ms: i64 = own_header(headers, "client-time")?.parse().ok()?;
     chrono::DateTime::from_timestamp_millis(ms)
 }
 
@@ -1068,8 +1090,8 @@ async fn task_detail(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>
     Ok(Json(st.db.task_detail(&auth.actor, id).await?))
 }
 
-/// Con `X-Orbita-Client-Time` (cambio hecho sin conexión), los campos que alguien cambió
-/// después no se tocan; van en la cabecera `X-Orbita-Ignored`.
+/// Con `X-Elyptia-Client-Time` (cambio hecho sin conexión), los campos que alguien cambió
+/// después no se tocan; van en la cabecera `X-Elyptia-Ignored`.
 async fn update_task(
     State(st): State<AppState>,
     auth: Auth,
@@ -1081,7 +1103,7 @@ async fn update_task(
     let mut res = Json(task).into_response();
     if !ignored.is_empty() {
         if let Ok(v) = HeaderValue::from_str(&ignored.join(",")) {
-            res.headers_mut().insert("x-orbita-ignored", v);
+            res.headers_mut().insert("x-elyptia-ignored", v);
         }
     }
     Ok(res)
@@ -1243,7 +1265,7 @@ async fn add_time_entry(
     Ok(Json(st.db.add_time_entry_at(&auth.actor, id, b, client_time(&headers)).await?))
 }
 
-/// Con `X-Orbita-Client-Time` (hecho sin conexión), el temporizador empieza o se para a esa hora.
+/// Con `X-Elyptia-Client-Time` (hecho sin conexión), el temporizador empieza o se para a esa hora.
 async fn start_timer(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<TimeEntry> {
     Ok(Json(st.db.start_timer_at(&auth.actor, id, client_time(&headers)).await?))
 }
@@ -1314,11 +1336,11 @@ async fn remove_member(State(st): State<AppState>, auth: Auth, Path((id, user)):
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_invites(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<orbita_core::team::Invite>> {
+async fn list_invites(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<elyptia_core::team::Invite>> {
     Ok(Json(st.db.list_invites(&auth.actor, id).await?))
 }
 
-async fn create_invite(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<orbita_core::team::NewInvite>) -> ApiResult<orbita_core::team::CreatedInvite> {
+async fn create_invite(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<elyptia_core::team::NewInvite>) -> ApiResult<elyptia_core::team::CreatedInvite> {
     Ok(Json(st.db.create_invite(&auth.actor, id, b).await?))
 }
 
@@ -1328,7 +1350,7 @@ async fn revoke_invite(State(st): State<AppState>, auth: Auth, Path(key): Path<S
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn invite_info(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<orbita_core::team::InviteInfo> {
+async fn invite_info(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<elyptia_core::team::InviteInfo> {
     Ok(Json(st.db.invite_info(&key).await?))
 }
 
@@ -1337,7 +1359,7 @@ async fn invite_info(State(st): State<AppState>, Path(key): Path<String>) -> Api
 async fn accept_invite(State(st): State<AppState>, request: axum::extract::Request) -> Result<Response, ApiError> {
     let (mut parts, body) = request.into_parts();
     let key = parts.uri.path().rsplit('/').nth(1).unwrap_or_default().to_string();
-    let has_credentials = bearer(&parts.headers).is_some() || cookie_value(&parts.headers, SESSION_COOKIE).is_some();
+    let has_credentials = bearer(&parts.headers).is_some() || session_secret(&parts.headers).is_some();
     if has_credentials {
         if let Ok(auth) = Auth::from_request_parts(&mut parts, &st).await {
             let space = st.db.accept_invite(auth.user.id, &key).await?;
@@ -1345,7 +1367,7 @@ async fn accept_invite(State(st): State<AppState>, request: axum::extract::Reque
         }
     }
     let bytes = axum::body::to_bytes(body, 64 * 1024).await.map_err(|_| Error::Invalid("cuerpo no válido".into()))?;
-    let signup: orbita_core::team::InviteSignup = serde_json::from_slice(&bytes)
+    let signup: elyptia_core::team::InviteSignup = serde_json::from_slice(&bytes)
         .map_err(|_| Error::Invalid("indica usuario, nombre y contraseña para crear tu cuenta".into()))?;
     let (user, space) = st.db.accept_invite_signup(&key, signup).await?;
     let cookie = start_session(&st, &user, &parts.headers).await?;
@@ -1355,7 +1377,7 @@ async fn accept_invite(State(st): State<AppState>, request: axum::extract::Reque
 // ---------- Edición colaborativa ----------
 
 /// El navegador manda la cookie también en WebSockets abiertos desde otras webs: solo se aceptan
-/// los de la propia Orbita (mismo host) o sin `Origin` (clientes que no son navegadores).
+/// los de la propia Elyptia (mismo host) o sin `Origin` (clientes que no son navegadores).
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -1494,8 +1516,8 @@ async fn update_settings(State(st): State<AppState>, auth: Auth, Json(b): Json<V
 
 async fn test_notification(State(st): State<AppState>, auth: Auth) -> ApiResult<Value> {
     let settings = st.db.user_settings(auth.user.id).await?;
-    let mut errors = notify::send(settings, "Prueba de Orbita".into(), "Si lees esto, los recordatorios llegarán aquí.".into(), None).await;
-    let pushed = push_to_user(&st, auth.user.id, json!({ "title": "Prueba de Orbita", "body": "Si lees esto, los recordatorios llegarán a este dispositivo.", "url": "/settings/notifications", "tag": "test" })).await;
+    let mut errors = notify::send(settings, "Prueba de Elyptia".into(), "Si lees esto, los recordatorios llegarán aquí.".into(), None).await;
+    let pushed = push_to_user(&st, auth.user.id, json!({ "title": "Prueba de Elyptia", "body": "Si lees esto, los recordatorios llegarán a este dispositivo.", "url": "/settings/notifications", "tag": "test" })).await;
     errors.extend(pushed.errors);
     Ok(Json(json!({ "ok": errors.is_empty(), "errors": errors, "push_devices": pushed.sent })))
 }
@@ -1517,7 +1539,7 @@ async fn push_to_user(state: &AppState, user_id: i64, payload: Value) -> PushRes
             return out;
         }
     };
-    let subject = state.inner.public_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_else(|| "mailto:orbita@example.com".into());
+    let subject = state.inner.public_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_else(|| "mailto:elyptia@example.com".into());
     for sub in subs {
         let (vapid, subject, payload) = (state.inner.vapid.clone(), subject.clone(), payload.clone());
         let (endpoint, p256dh, auth) = (sub.endpoint.clone(), sub.p256dh.clone(), sub.auth.clone());

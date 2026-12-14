@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Orbita",
+  "productName": "Elyptia",
   "version": "0.1.0",
-  "identifier": "app.orbita.desktop",
+  "identifier": "io.github.wilpad.Elyptia",
   "build": {
     "frontendDist": "connect",
     "beforeBuildCommand": "pnpm -C ../../web build"

@@ -18,7 +18,14 @@ const MAX_FAILURES: i64 = 5;
 const BASE_LOCK_SECS: i64 = 30;
 const MAX_LOCK_SECS: i64 = 15 * 60;
 const MIN_PASSWORD: usize = 8;
-pub const TOKEN_PREFIX: &str = "orb_";
+pub const TOKEN_PREFIX: &str = "ely_";
+/// El de cuando el proyecto se llamaba «Orbita»: esos tokens siguen valiendo.
+pub const LEGACY_TOKEN_PREFIX: &str = "orb_";
+
+/// ¿Tiene forma de token de Elyptia (de ahora o de antes)?
+pub fn looks_like_token(secret: &str) -> bool {
+    secret.starts_with(TOKEN_PREFIX) || secret.starts_with(LEGACY_TOKEN_PREFIX)
+}
 
 const USER_COLUMNS: &str = "id, username, name, is_admin, created_at, can_login";
 
@@ -498,7 +505,7 @@ impl Db {
 
     // ---------- Tokens de API ----------
 
-    /// Crea un token (`orb_…`). El secreto solo se devuelve aquí.
+    /// Crea un token (`ely_…`). El secreto solo se devuelve aquí.
     /// Las personas sin acceso no tienen sesiones ni tokens.
     async fn require_login_allowed(&self, user_id: i64) -> Result<()> {
         if !self.get_user(user_id).await?.can_login {
@@ -583,7 +590,7 @@ impl Db {
     /// Usuario y alcance del token, si es válido. Anota el último uso (como mucho una vez por
     /// minuto, o antes si cambia la IP o el cliente). Un token caducado da un error explicativo.
     pub async fn token_user(&self, secret: &str, ip: Option<&str>, agent: &str) -> Result<Option<TokenAuth>> {
-        if !secret.starts_with(TOKEN_PREFIX) {
+        if !looks_like_token(secret) {
             return Ok(None);
         }
         let row: Option<(i64, i64, TokenRow)> = sqlx::query_as::<_, TokenRowWithUser>(&format!(
@@ -768,7 +775,7 @@ mod tests {
         let db = Db::open_in_memory().await.unwrap();
         let ana = db.create_user(new_user("ana")).await.unwrap();
         let s1 = db.create_session(ana.id, "Firefox").await.unwrap();
-        let s2 = db.create_session(ana.id, "Orbita Desktop").await.unwrap();
+        let s2 = db.create_session(ana.id, "Elyptia Desktop").await.unwrap();
         let (u, id1) = db.session_user(&s1).await.unwrap().unwrap();
         assert_eq!(u.id, ana.id);
         assert!(db.session_user("inventado").await.unwrap().is_none());
@@ -793,13 +800,27 @@ mod tests {
         let ana = db.create_user(new_user("ana")).await.unwrap();
         let luis = db.create_user(new_user("luis")).await.unwrap();
         let t = db.create_token(ana.id, NewToken { name: "Claude Code".into(), ..Default::default() }).await.unwrap();
-        assert!(t.secret.starts_with("orb_"));
+        assert!(t.secret.starts_with("ely_"));
         assert!(t.secret.starts_with(&t.info.prefix));
 
         let auth = db.token_user(&t.secret, Some("10.0.0.5"), "claude-code/2.1").await.unwrap().unwrap();
         assert_eq!((auth.user.id, auth.actor.via.as_deref()), (ana.id, Some("Claude Code")));
         assert!(!auth.actor.scope.is_limited());
         assert!(db.token_user("orb_falso", None, "").await.unwrap().is_none());
+        // Los tokens creados cuando el proyecto se llamaba «Orbita» (`orb_…`) siguen valiendo.
+        sqlx::query("UPDATE api_tokens SET token_hash = ? WHERE id = ?")
+            .bind(sha256_hex("orb_antiguo"))
+            .bind(t.info.id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert!(db.token_user("orb_antiguo", Some("10.0.0.5"), "claude-code/2.1").await.unwrap().is_some());
+        sqlx::query("UPDATE api_tokens SET token_hash = ? WHERE id = ?")
+            .bind(sha256_hex(&t.secret))
+            .bind(t.info.id)
+            .execute(&db.pool)
+            .await
+            .unwrap();
         let info = &db.list_tokens(ana.id).await.unwrap()[0];
         assert!(info.last_used_at.is_some());
         assert_eq!((info.last_used_ip.as_deref(), info.last_used_agent.as_deref()), (Some("10.0.0.5"), Some("claude-code/2.1")));

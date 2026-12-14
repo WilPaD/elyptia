@@ -74,7 +74,7 @@ await shot('off-1-sin-conexion')
 // 2. Recargar sin conexión
 const reqs = []; ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Network.requestWillBeSent' && d.params.request.url.includes('/api/')) reqs.push(d.params.request.url.split('/api/v1')[1]) })
 await send('Page.reload'); await sleep(2500)
-const keys = await ev(`new Promise(r => { const q = indexedDB.open('orbita-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').getAllKeys(); t.onsuccess = () => r(t.result) } })`)
+const keys = await ev(`new Promise(r => { const q = indexedDB.open('elyptia-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').getAllKeys(); t.onsuccess = () => r(t.result) } })`)
 check('sin avisos de error al recargar sin conexión', !(await ev(`document.querySelector('#toast')?.textContent ?? ''`)), await ev(`document.querySelector('#toast')?.textContent ?? ''`))
 const r2 = await rows()
 check('tras recargar sin conexión, sigue todo (caché + cola)', r2.includes('Propuesta (editada en el tren)') && r2.includes('Comprar café offline'), J(r2))
@@ -106,7 +106,7 @@ check('la interfaz se recarga con los datos del servidor', (await rows()).includ
 
 // 5. Cerrar sesión borra lo guardado
 await ev(`document.querySelector('.side-footer-row .narrow')?.click()`); await sleep(1200)
-const left = await ev(`new Promise(r => { const q = indexedDB.open('orbita-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').count(); t.onsuccess = () => r(t.result) } })`)
+const left = await ev(`new Promise(r => { const q = indexedDB.open('elyptia-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').count(); t.onsuccess = () => r(t.result) } })`)
 check('al cerrar sesión no queda nada guardado', left === 0, String(left))
 
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })

@@ -79,7 +79,7 @@ check('la negrita llega a B', await until(async () => (await B.html()).includes(
 await sleep(1600)
 let md = (await api('/docs/1')).markdown
 check('el servidor tiene lo escrito (Markdown)', md.includes('# Plan (borrador)') && md.includes('Lo escribe A.') && md.includes('Y B añade **est**o.') && /\*\*\S[^*]*\S\*\*/.test(md), J(md))
-check('mención conservada en Markdown', md.includes('[@Preparar propuesta](orbita://task/1)'), J(md))
+check('mención conservada en Markdown', md.includes('[@Preparar propuesta](elyptia://task/1)'), J(md))
 
 // Un agente escribe por la API mientras están abiertos
 await api('/docs/1', { method: 'PATCH', body: J({ append_markdown: '- [ ] Punto del agente' }) })

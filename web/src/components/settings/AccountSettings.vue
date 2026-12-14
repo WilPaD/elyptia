@@ -79,7 +79,7 @@ async function changePassword() {
 
   <section class="card-section">
     <h2>Introducción</h2>
-    <p class="muted">Un repaso rápido de lo que puedes hacer con Orbita.</p>
+    <p class="muted">Un repaso rápido de lo que puedes hacer con Elyptia.</p>
     <div><button class="ghost" @click="openOnboarding">Ver la introducción</button></div>
   </section>
 </template>

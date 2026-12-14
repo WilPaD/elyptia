@@ -2,11 +2,11 @@
 // capa sin conexión, que va en el paquete principal).
 //
 // Cada doc se guarda en su propia base de IndexedDB (y-indexeddb) llamada
-// `orbita-ydoc-{id}-{época}`; los docs creados sin conexión, `orbita-ydoc-{id provisional}-local`.
+// `elyptia-ydoc-{id}-{época}`; los docs creados sin conexión, `elyptia-ydoc-{id provisional}-local`.
 
 import { idbGet, idbSet } from './idb'
 
-const PREFIX = 'orbita-ydoc-'
+const PREFIX = 'elyptia-ydoc-'
 
 export const localDocName = (id: number, epoch: string | null) => `${PREFIX}${id}-${epoch ?? 'local'}`
 

@@ -1,6 +1,6 @@
 // Almacén clave-valor mínimo sobre IndexedDB (con memoria como alternativa, p. ej. en los tests).
 
-const DB_NAME = 'orbita-offline'
+const DB_NAME = 'elyptia-offline'
 const STORES = ['cache', 'meta'] as const
 type Store = (typeof STORES)[number]
 

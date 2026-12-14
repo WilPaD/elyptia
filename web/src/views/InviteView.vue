@@ -64,7 +64,7 @@ async function accept() {
       <template v-if="loadError">
         <h1>Invitación no válida</h1>
         <p class="form-error" role="alert">{{ loadError }}</p>
-        <RouterLink :to="{ name: 'home' }" class="center">Ir a Orbita</RouterLink>
+        <RouterLink :to="{ name: 'home' }" class="center">Ir a Elyptia</RouterLink>
       </template>
       <template v-else-if="info">
         <h1>Únete a «{{ info.space_name }}»</h1>

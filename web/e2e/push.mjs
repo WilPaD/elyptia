@@ -62,11 +62,11 @@ check('el aviso push se muestra con título, texto y enlace', notes.length === 1
 // De extremo a extremo: el servidor envía por el servicio de push real y el navegador lo muestra
 if (active) {
   await ev(`navigator.serviceWorker.getRegistration().then(r => r.getNotifications()).then(ns => ns.forEach(n => n.close()))`)
-  const sent = await ev(`fetch('/api/v1/settings/test-notification', { method: 'POST', headers: { 'X-Requested-With': 'orbita' } }).then(r => r.json())`)
+  const sent = await ev(`fetch('/api/v1/settings/test-notification', { method: 'POST', headers: { 'X-Requested-With': 'elyptia' } }).then(r => r.json())`)
   check('el servidor entrega el aviso al servicio de push', sent.push_devices === 1, JSON.stringify(sent))
   let got = []
   for (let i = 0; i < 90 && !got.length; i++) { await sleep(500); got = await ev(`navigator.serviceWorker.getRegistration().then(r => r.getNotifications()).then(ns => ns.map(n => n.title + ' | ' + n.body))`) }
-  check('el navegador recibe, descifra y muestra el aviso real', got.some((t) => t.startsWith('Prueba de Orbita')), JSON.stringify(got))
+  check('el navegador recibe, descifra y muestra el aviso real', got.some((t) => t.startsWith('Prueba de Elyptia')), JSON.stringify(got))
   const devices = await api('/push/subscriptions')
   check('Ajustes lista el dispositivo', devices.length === 1 && devices[0].endpoint.startsWith('https://'), devices[0]?.endpoint.slice(0, 40))
 }

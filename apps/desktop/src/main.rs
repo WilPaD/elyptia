@@ -1,19 +1,19 @@
-//! App de escritorio de Orbita. Dos modos, como se elige en la primera pantalla:
+//! App de escritorio de Elyptia. Dos modos, como se elige en la primera pantalla:
 //!
-//! - **En este equipo**: arranca el servidor de Orbita dentro de la app (127.0.0.1, puerto fijo
+//! - **En este equipo**: arranca el servidor de Elyptia dentro de la app (127.0.0.1, puerto fijo
 //!   guardado en los ajustes) y entra sin contraseña con una clave aleatoria de cada arranque.
 //! - **Mi servidor**: abre la dirección de tu servidor; entras con tu cuenta.
 //!
-//! La interfaz siempre la sirve un servidor de Orbita, así que la app y la web son idénticas.
+//! La interfaz siempre la sirve un servidor de Elyptia, así que la app y la web son idénticas.
 //!
 //! Extras del escritorio:
 //! - **Captura rápida**: Ctrl+Shift+Espacio (donde el sistema permite atajos globales: X11,
-//!   Windows, macOS) o `orbita-desktop --capture`, que se puede asignar a un atajo del
+//!   Windows, macOS) o `elyptia-desktop --capture`, que se puede asignar a un atajo del
 //!   escritorio (GNOME en Wayland). Si la app ya está abierta, la segunda instancia solo le pasa
 //!   la orden.
 //! - **Icono en la bandeja** con abrir, captura rápida y salir; claro u oscuro según el panel.
 //! - **Sigue en segundo plano al cerrar la ventana** (los recordatorios siguen llegando); se vuelve
-//!   a abrir desde la bandeja o abriendo Orbita otra vez (aunque el escritorio no tenga bandeja).
+//!   a abrir desde la bandeja o abriendo Elyptia otra vez (aunque el escritorio no tenga bandeja).
 //! - **Notificaciones del sistema** para los recordatorios (modo "en este equipo").
 //!
 //! Las páginas del servidor no tienen acceso a los comandos de la app (Tauri bloquea la IPC
@@ -24,7 +24,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use orbita_core::Db;
+use elyptia_core::Db;
 use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -106,7 +106,7 @@ async fn start_local(app: &AppHandle) -> Result<Url, String> {
     let (port, key) = match existing {
         Some(pk) => pk,
         None => {
-            let key = orbita_core::auth::random_secret(32);
+            let key = elyptia_core::auth::random_secret(32);
             let saved = state.settings.lock().unwrap().local_port;
             // El puerto guardado, o uno libre si está ocupado (la app volverá a iniciar sesión sola).
             let listener = match saved {
@@ -121,21 +121,21 @@ async fn start_local(app: &AppHandle) -> Result<Url, String> {
             let db = Db::open(&Db::default_path()).await.map_err(|e| e.to_string())?;
             // Recordatorios → notificación del sistema.
             let notifier = app.clone();
-            let on_reminder: orbita_server::ReminderHook = Arc::new(move |r: &orbita_core::Reminder| {
-                let body = if r.note.is_empty() { "Recordatorio de Orbita".to_string() } else { r.note.clone() };
+            let on_reminder: elyptia_server::ReminderHook = Arc::new(move |r: &elyptia_core::Reminder| {
+                let body = if r.note.is_empty() { "Recordatorio de Elyptia".to_string() } else { r.note.clone() };
                 if let Err(e) = notifier.notification().builder().title(&r.task_title).body(body).show() {
                     eprintln!("no se pudo mostrar la notificación: {e}");
                 }
             });
-            let server = orbita_server::AppState::new(
+            let server = elyptia_server::AppState::new(
                 db,
-                orbita_server::Options { local_key: Some(key.clone()), on_reminder: Some(on_reminder), ..Default::default() },
+                elyptia_server::Options { local_key: Some(key.clone()), on_reminder: Some(on_reminder), ..Default::default() },
             )
             .await
             .map_err(|e| e.to_string())?;
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = orbita_server::serve(server, listener).await {
-                    eprintln!("servidor de Orbita detenido: {e}");
+                if let Err(e) = elyptia_server::serve(server, listener).await {
+                    eprintln!("servidor de Elyptia detenido: {e}");
                 }
             });
 
@@ -185,7 +185,7 @@ fn candidate_urls(raw: &str) -> Result<Vec<String>, String> {
     Ok(candidates)
 }
 
-/// Comprueba que la dirección es un servidor de Orbita y devuelve la que respondió.
+/// Comprueba que la dirección es un servidor de Elyptia y devuelve la que respondió.
 fn check_server(raw: &str) -> Result<String, String> {
     let mut last_error = String::new();
     for url in candidate_urls(raw)? {
@@ -209,7 +209,7 @@ fn check_server(raw: &str) -> Result<String, String> {
         return if ok {
             Ok(url)
         } else {
-            Err(format!("{url} responde, pero no es un servidor de Orbita."))
+            Err(format!("{url} responde, pero no es un servidor de Elyptia."))
         };
     }
     Err(last_error)
@@ -271,15 +271,15 @@ async fn use_server(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn move_to_server(url: String, token: String) -> Result<serde_json::Value, String> {
     let token = token.trim().to_string();
-    if !token.starts_with("orb_") {
-        return Err("Pega un token de Orbita (empieza por «orb_»). Créalo en el servidor: Ajustes › Agentes.".into());
+    if !elyptia_core::auth::looks_like_token(&token) {
+        return Err("Pega un token de Elyptia (empieza por «ely_»). Créalo en el servidor: Ajustes › Agentes.".into());
     }
     let url = tauri::async_runtime::spawn_blocking(move || check_server(&url)).await.map_err(|e| e.to_string())??;
     // Exportación completa de la base de este equipo, como su usuario.
     let db = Db::open(&Db::default_path()).await.map_err(|e| e.to_string())?;
     let system = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "yo".into());
     let user = db.ensure_local_user(&system).await.map_err(|e| e.to_string())?;
-    let export = db.export_json(&orbita_core::Actor::user(user.id), None).await.map_err(|e| e.to_string())?;
+    let export = db.export_json(&elyptia_core::Actor::user(user.id), None).await.map_err(|e| e.to_string())?;
     let report = tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(600)))
@@ -372,7 +372,7 @@ fn open_capture(app: &AppHandle) {
         }
         let hider = app.clone();
         let built = WebviewWindowBuilder::new(&app, CAPTURE, WebviewUrl::External(url))
-            .title("Captura rápida · Orbita")
+            .title("Captura rápida · Elyptia")
             .inner_size(620.0, 118.0)
             .resizable(false)
             .always_on_top(true)
@@ -467,7 +467,7 @@ fn tray_icon(choice: Option<&str>) -> Option<tauri::image::Image<'static>> {
 /// Vuelve a poner el icono de la bandeja (tras cambiar la opción o el tema del sistema).
 fn refresh_tray_icon(app: &AppHandle) {
     let choice = { app.state::<AppState>().settings.lock().unwrap().tray_icon.clone() };
-    if let (Some(tray), Some(icon)) = (app.tray_by_id("orbita"), tray_icon(choice.as_deref())) {
+    if let (Some(tray), Some(icon)) = (app.tray_by_id("elyptia"), tray_icon(choice.as_deref())) {
         let _ = tray.set_icon(Some(icon));
     }
 }
@@ -483,12 +483,12 @@ fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "tray-open", "Abrir Orbita", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "tray-open", "Abrir Elyptia", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "tray-capture", "Captura rápida", true, Some("Ctrl+Shift+Space"))?;
     let quit = MenuItem::with_id(app, "tray-quit", "Salir", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &capture, &PredefinedMenuItem::separator(app)?, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("orbita")
-        .tooltip("Orbita")
+    let mut tray = TrayIconBuilder::with_id("elyptia")
+        .tooltip("Elyptia")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -538,7 +538,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let quit = PredefinedMenuItem::quit(app, Some("Salir"))?;
     let sep = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let orbita = Submenu::with_items(app, "Orbita", true, &[&capture, &change, &move_data, &reload, &sep, &keep, &icon, &sep2, &quit])?;
+    let elyptia = Submenu::with_items(app, "Elyptia", true, &[&capture, &change, &move_data, &reload, &sep, &keep, &icon, &sep2, &quit])?;
     let edit = Submenu::with_items(
         app,
         "Editar",
@@ -553,11 +553,25 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::select_all(app, Some("Seleccionar todo"))?,
         ],
     )?;
-    Menu::with_items(app, &[&orbita, &edit])
+    Menu::with_items(app, &[&elyptia, &edit])
+}
+
+/// Cuando el proyecto se llamaba «Orbita», la app usaba el identificador `app.orbita.desktop`: sus
+/// ajustes y los datos de la ventana (preferencias, cola sin conexión, copias de los docs) se
+/// mueven a las carpetas del identificador actual. Debe hacerse antes de abrir ninguna ventana.
+fn migrate_legacy_app_dirs(identifier: &str) {
+    for base in [dirs::config_dir(), dirs::data_dir(), dirs::cache_dir()].into_iter().flatten() {
+        let (old, new) = (base.join("app.orbita.desktop"), base.join(identifier));
+        if let Err(e) = elyptia_core::migrate_legacy_dir(&old, &new) {
+            eprintln!("no se pudo mover {} a {}: {e}", old.display(), new.display());
+        }
+    }
 }
 
 fn main() {
     let capture_on_start = std::env::args().any(|a| a == CAPTURE_ARG);
+    let context = tauri::generate_context!();
+    migrate_legacy_app_dirs(&context.config().identifier);
     tauri::Builder::default()
         // Debe ir primero: si ya hay una instancia, esta le pasa los argumentos y termina.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -594,12 +608,12 @@ fn main() {
                 let _ = window.hide();
                 if !hint_shown {
                     update_settings(app, |s| s.close_hint_shown = true);
-                    let how = if tray_host_available() { "desde el icono de la bandeja" } else { "abriendo Orbita otra vez desde las aplicaciones" };
+                    let how = if tray_host_available() { "desde el icono de la bandeja" } else { "abriendo Elyptia otra vez desde las aplicaciones" };
                     let _ = app
                         .notification()
                         .builder()
-                        .title("Orbita sigue en segundo plano")
-                        .body(format!("Los recordatorios seguirán llegando. Vuelve {how}. Para salir: menú Orbita › Salir (o desactiva «Seguir en segundo plano al cerrar»)."))
+                        .title("Elyptia sigue en segundo plano")
+                        .body(format!("Los recordatorios seguirán llegando. Vuelve {how}. Para salir: menú Elyptia › Salir (o desactiva «Seguir en segundo plano al cerrar»)."))
                         .show();
                 }
             }
@@ -619,7 +633,7 @@ fn main() {
                 WebviewUrl::External(url)
             };
             WebviewWindowBuilder::new(app, MAIN, webview_url)
-                .title("Orbita")
+                .title("Elyptia")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(800.0, 500.0)
                 // El arrastre del tablero lo maneja la página, no el sistema.
@@ -664,18 +678,18 @@ fn main() {
             if let Err(e) = build_tray(&handle) {
                 eprintln!("sin icono en la bandeja: {e}");
             }
-            // En Wayland los atajos globales no están permitidos: queda `orbita-desktop --capture`.
+            // En Wayland los atajos globales no están permitidos: queda `elyptia-desktop --capture`.
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
             if let Err(e) = handle.global_shortcut().register(shortcut) {
-                eprintln!("atajo global no disponible ({e}); usa `orbita-desktop {CAPTURE_ARG}` en un atajo del sistema");
+                eprintln!("atajo global no disponible ({e}); usa `elyptia-desktop {CAPTURE_ARG}` en un atajo del sistema");
             }
             if capture_on_start {
                 open_capture(&handle);
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("no se pudo iniciar Orbita");
+        .run(context)
+        .expect("no se pudo iniciar Elyptia");
 }
 
 #[cfg(test)]
@@ -684,7 +698,7 @@ mod tests {
 
     #[test]
     fn direcciones_candidatas() {
-        assert_eq!(candidate_urls("https://orbita.example.org/").unwrap(), vec!["https://orbita.example.org"]);
+        assert_eq!(candidate_urls("https://elyptia.example.org/").unwrap(), vec!["https://elyptia.example.org"]);
         assert_eq!(
             candidate_urls(" 192.168.1.10:3000 ").unwrap(),
             vec!["https://192.168.1.10:3000", "http://192.168.1.10:3000"]

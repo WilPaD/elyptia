@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clickupMinutes, describeCounts, looksLikeOrbitaExport } from './importing'
+import { clickupMinutes, describeCounts, looksLikeElyptiaExport } from './importing'
 
 describe('describeCounts', () => {
   it('une con comas e «y», en singular o plural', () => {
@@ -17,7 +17,9 @@ describe('clickupMinutes', () => {
   })
 })
 
-it('reconoce un export de Orbita', () => {
-  expect(looksLikeOrbitaExport('{\n  "format": "orbita-export", "version": 1 }')).toBe(true)
-  expect(looksLikeOrbitaExport('Título,Estado\nUna,Hecho')).toBe(false)
+it('reconoce un export de Elyptia', () => {
+  expect(looksLikeElyptiaExport('{\n  "format": "elyptia-export", "version": 1 }')).toBe(true)
+  // Las copias de cuando el proyecto se llamaba «Orbita»
+  expect(looksLikeElyptiaExport('{"format": "orbita-export", "version": 1 }')).toBe(true)
+  expect(looksLikeElyptiaExport('Título,Estado\nUna,Hecho')).toBe(false)
 })

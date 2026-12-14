@@ -51,17 +51,20 @@ pub struct Db {
 }
 
 impl Db {
-    /// Ruta por defecto: `$ORBITA_DB` o `~/.local/share/orbita/orbita.db`.
+    /// Ruta por defecto: `$ELYPTIA_DB` o `~/.local/share/elyptia/elyptia.db`. Si solo existe la
+    /// carpeta del nombre anterior del proyecto (`~/.local/share/orbita`), antes la renombra.
     pub fn default_path() -> PathBuf {
-        if let Ok(p) = std::env::var("ORBITA_DB") {
+        if let Ok(p) = std::env::var("ELYPTIA_DB") {
             if !p.trim().is_empty() {
                 return PathBuf::from(p);
             }
         }
-        dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("orbita")
-            .join("orbita.db")
+        let data = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
+        let dir = data.join("elyptia");
+        if let Err(e) = crate::migrate_legacy_dir(&data.join("orbita"), &dir) {
+            eprintln!("no se pudieron mover los datos de ~/.local/share/orbita: {e}");
+        }
+        dir.join("elyptia.db")
     }
 
     pub async fn open(path: &Path) -> Result<Self> {
@@ -1518,10 +1521,10 @@ mod tests {
     #[tokio::test]
     async fn copia_de_seguridad() {
         // VACUUM INTO necesita una base de datos en archivo (como en producción).
-        let dir = std::env::temp_dir().join(format!("orbita-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("elyptia-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let db = Db::open(&dir.join("orbita.db")).await.unwrap();
+        let db = Db::open(&dir.join("elyptia.db")).await.unwrap();
         let user = db
             .create_user(NewUser { username: "yo".into(), name: "Yo".into(), password: "contraseña-segura".into() })
             .await

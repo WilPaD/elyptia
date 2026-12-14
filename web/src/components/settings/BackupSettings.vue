@@ -15,12 +15,12 @@ import { api } from '@/lib/api'
     <h3>Restaurar</h3>
     <ol class="muted steps">
       <li>Detén el servidor o la app de escritorio.</li>
-      <li>Sustituye el archivo de la base de datos por la copia (renómbrala a <code>orbita.db</code>).</li>
-      <li>Borra <code>orbita.db-wal</code> y <code>orbita.db-shm</code> si existen, y vuelve a arrancar.</li>
+      <li>Sustituye el archivo de la base de datos por la copia (renómbrala a <code>elyptia.db</code>).</li>
+      <li>Borra <code>elyptia.db-wal</code> y <code>elyptia.db-shm</code> si existen, y vuelve a arrancar.</li>
     </ol>
     <p class="hint">
       Desde la terminal del servidor también puedes hacer copias programadas:
-      <code>orbita-server backup /ruta/orbita-$(date +%F).db</code>
+      <code>elyptia-server backup /ruta/elyptia-$(date +%F).db</code>
     </p>
   </section>
 </template>

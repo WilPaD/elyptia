@@ -17,30 +17,30 @@ function load<T>(key: string, fallback: T): T {
 /** Preferencias de este dispositivo (se guardan en localStorage). */
 export const usePrefs = defineStore('prefs', () => {
   // El tema se guarda como texto plano: index.html lo lee antes de cargar la app.
-  const theme = ref<Theme>(localStorage.getItem('orbita.theme') === 'dark' ? 'dark' : 'light')
-  const view = ref<ViewKind>(load<ViewKind>('orbita.view', 'list'))
-  const showClosed = ref(load('orbita.showClosed', true))
-  const collapsedSpaces = ref<number[]>(load('orbita.collapsedSpaces', []))
-  const collapsedFolders = ref<number[]>(load('orbita.collapsedFolders', []))
-  const lastListId = ref<number | null>(load('orbita.lastList', null))
+  const theme = ref<Theme>(localStorage.getItem('elyptia.theme') === 'dark' ? 'dark' : 'light')
+  const view = ref<ViewKind>(load<ViewKind>('elyptia.view', 'list'))
+  const showClosed = ref(load('elyptia.showClosed', true))
+  const collapsedSpaces = ref<number[]>(load('elyptia.collapsedSpaces', []))
+  const collapsedFolders = ref<number[]>(load('elyptia.collapsedFolders', []))
+  const lastListId = ref<number | null>(load('elyptia.lastList', null))
 
   watch(
     theme,
     (t) => {
-      localStorage.setItem('orbita.theme', t)
+      localStorage.setItem('elyptia.theme', t)
       document.documentElement.dataset.theme = t
     },
     { immediate: true },
   )
-  watch(view, (v) => localStorage.setItem('orbita.view', JSON.stringify(v)))
-  watch(showClosed, (v) => localStorage.setItem('orbita.showClosed', JSON.stringify(v)))
-  watch(collapsedSpaces, (v) => localStorage.setItem('orbita.collapsedSpaces', JSON.stringify(v)), {
+  watch(view, (v) => localStorage.setItem('elyptia.view', JSON.stringify(v)))
+  watch(showClosed, (v) => localStorage.setItem('elyptia.showClosed', JSON.stringify(v)))
+  watch(collapsedSpaces, (v) => localStorage.setItem('elyptia.collapsedSpaces', JSON.stringify(v)), {
     deep: true,
   })
-  watch(collapsedFolders, (v) => localStorage.setItem('orbita.collapsedFolders', JSON.stringify(v)), {
+  watch(collapsedFolders, (v) => localStorage.setItem('elyptia.collapsedFolders', JSON.stringify(v)), {
     deep: true,
   })
-  watch(lastListId, (v) => localStorage.setItem('orbita.lastList', JSON.stringify(v)))
+  watch(lastListId, (v) => localStorage.setItem('elyptia.lastList', JSON.stringify(v)))
 
   function toggleTheme() {
     theme.value = theme.value === 'dark' ? 'light' : 'dark'

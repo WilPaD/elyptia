@@ -2,7 +2,7 @@
 //!
 //! Se descarga lo elegido (espacios, carpetas, listas con sus estados, tareas y subtareas, campos
 //! personalizados, dependencias y, opcionalmente, comentarios y docs), se convierte al formato de
-//! exportación de Orbita y se importa con `Db::import_json`: así se reutiliza la traducción de ids
+//! exportación de Elyptia y se importa con `Db::import_json`: así se reutiliza la traducción de ids
 //! y todo entra en una sola transacción.
 //!
 //! La API permite 100 peticiones por minuto en los planes normales: se va a ese ritmo y, si
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
-use orbita_core::markdown;
+use elyptia_core::markdown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -110,7 +110,7 @@ fn s(v: &Value) -> String {
     }
 }
 
-/// Milisegundos (número o texto) → marca de tiempo de Orbita.
+/// Milisegundos (número o texto) → marca de tiempo de Elyptia.
 fn ms_to_ts(v: &Value) -> Option<String> {
     let ms = v.as_i64().or_else(|| v.as_str().and_then(|x| x.parse().ok()))?;
     chrono::Utc.timestamp_millis_opt(ms).single().map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
@@ -218,7 +218,7 @@ pub struct Progress {
     pub calls: u32,
 }
 
-/// Ids de Orbita para la exportación que se construye (cada tabla con su contador).
+/// Ids de Elyptia para la exportación que se construye (cada tabla con su contador).
 #[derive(Default)]
 struct Seq {
     next: HashMap<&'static str, i64>,
@@ -232,10 +232,10 @@ impl Seq {
     }
 }
 
-/// Campo ya creado: id en la exportación, tipo de Orbita y opciones (id, nombre).
+/// Campo ya creado: id en la exportación, tipo de Elyptia y opciones (id, nombre).
 type FieldEntry = (i64, String, Vec<(String, String)>);
 
-/// Lo que se va reuniendo de ClickUp, ya con forma de filas de Orbita.
+/// Lo que se va reuniendo de ClickUp, ya con forma de filas de Elyptia.
 struct Builder {
     seq: Seq,
     me: i64,
@@ -268,7 +268,7 @@ impl Builder {
     }
 }
 
-/// Descarga y convierte. Devuelve la exportación de Orbita y avisos de lo que no se pudo traer.
+/// Descarga y convierte. Devuelve la exportación de Elyptia y avisos de lo que no se pudo traer.
 pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), progress: &Arc<Mutex<Progress>>) -> Result<(Value, Vec<String>), String> {
     let set = |step: String| {
         let mut p = progress.lock().unwrap();
@@ -300,7 +300,7 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
         let lists = space_lists(c, sp_id)?;
         let mut tables: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
         let mut folders: HashMap<String, i64> = HashMap::new();
-        // Campos: id de ClickUp → (id en la exportación, tipo de Orbita, opciones por orderindex)
+        // Campos: id de ClickUp → (id en la exportación, tipo de Elyptia, opciones por orderindex)
         let mut fields: HashMap<String, FieldEntry> = HashMap::new();
 
         for (li, l) in lists.iter().enumerate() {
@@ -596,8 +596,8 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
     }
 
     let export = json!({
-        "format": orbita_core::transfer::EXPORT_FORMAT,
-        "version": orbita_core::transfer::EXPORT_VERSION,
+        "format": elyptia_core::transfer::EXPORT_FORMAT,
+        "version": elyptia_core::transfer::EXPORT_VERSION,
         "app_version": env!("CARGO_PKG_VERSION"),
         "users": std::iter::once(json!({ "id": b.me, "username": importer.0, "name": importer.1 }))
             .chain(b.people.values().map(|(id, name)| json!({ "id": id, "username": name, "name": name, "can_login": false })))
@@ -605,7 +605,7 @@ pub fn build_export(c: &Client, req: &ImportRequest, importer: (&str, &str), pro
         "spaces": out_spaces,
     });
     let warnings = b.warnings.iter().map(|(w, n)| format!("{n} {w}.")).collect();
-    set("Guardando en Orbita…".into());
+    set("Guardando en Elyptia…".into());
     Ok((export, warnings))
 }
 
@@ -651,7 +651,7 @@ fn task_comments(c: &Client, task_id: &str) -> Result<Vec<Value>, String> {
     Ok(all)
 }
 
-/// Tipo de Orbita para un campo de ClickUp, con sus opciones (id, nombre) si es de selección.
+/// Tipo de Elyptia para un campo de ClickUp, con sus opciones (id, nombre) si es de selección.
 fn field_kind(f: &Value) -> Option<(String, Vec<(String, String)>)> {
     let kind = match f["type"].as_str()? {
         "drop_down" => {
@@ -678,7 +678,7 @@ enum FieldValue {
     Skip(&'static str),
 }
 
-/// Valor de ClickUp → valor guardado en Orbita.
+/// Valor de ClickUp → valor guardado en Elyptia.
 fn field_value(kind: &str, f: &Value, v: &Value, owner: &str) -> FieldValue {
     use FieldValue::*;
     match (kind, f["type"].as_str().unwrap_or("")) {

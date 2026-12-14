@@ -1,4 +1,4 @@
-//! Configuración de la CLI: `~/.config/orbita/cli.json` (solo legible por el usuario).
+//! Configuración de la CLI: `~/.config/elyptia/cli.json` (solo legible por el usuario).
 
 use std::path::PathBuf;
 
@@ -7,26 +7,30 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Config {
-    /// Dirección del servidor (p. ej. `https://orbita.example.org`).
+    /// Dirección del servidor (p. ej. `https://elyptia.example.org`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    /// Usar la base de datos de este equipo (elegido con `orbita login --local`).
+    /// Usar la base de datos de este equipo (elegido con `elyptia login --local`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local: bool,
-    /// Lista donde `orbita add` crea las tareas si no se indica otra (id).
+    /// Lista donde `elyptia add` crea las tareas si no se indica otra (id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_list: Option<i64>,
 }
 
 pub fn path() -> PathBuf {
-    if let Ok(p) = std::env::var("ORBITA_CLI_CONFIG") {
+    if let Ok(p) = std::env::var("ELYPTIA_CLI_CONFIG") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
     }
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("orbita").join("cli.json")
+    let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    let dir = config.join("elyptia");
+    // La del nombre anterior del proyecto (~/.config/orbita), si la hay.
+    let _ = elyptia_core::migrate_legacy_dir(&config.join("orbita"), &dir);
+    dir.join("cli.json")
 }
 
 pub fn load() -> Config {

@@ -4,16 +4,16 @@
 #   web/e2e/run.sh                 todas (menos «push», que necesita Internet)
 #   web/e2e/run.sh equipo paneles  solo esas
 #
-# Antes: pnpm -C web build && cargo build --release -p orbita-server
+# Antes: pnpm -C web build && cargo build --release -p elyptia-server
 # Cada prueba arranca un servidor nuevo en el puerto 3941 con datos en una carpeta temporal
 # (nunca toca tu base) y la API de ClickUp falsa en el 3952. Sale con error si algo falla.
 set -u
 E2E=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$E2E/../.." && pwd)
-SERVER=$REPO/target/release/orbita-server
+SERVER=$REPO/target/release/elyptia-server
 
 if [ ! -x "$SERVER" ]; then
-  echo "Falta el servidor: pnpm -C web build && cargo build --release -p orbita-server" >&2
+  echo "Falta el servidor: pnpm -C web build && cargo build --release -p elyptia-server" >&2
   exit 2
 fi
 for cmd in node google-chrome python3 fuser; do
@@ -30,11 +30,11 @@ else
   done
 fi
 
-OUT=$(mktemp -d -t orbita-e2e-XXXXXX)
+OUT=$(mktemp -d -t elyptia-e2e-XXXXXX)
 fuser -k 3952/tcp >/dev/null 2>&1
 python3 -I "$E2E/fake_clickup.py" 3952 >/dev/null 2>&1 &
 FAKE=$!
-export ORBITA_CLICKUP_API=http://127.0.0.1:3952
+export ELYPTIA_CLICKUP_API=http://127.0.0.1:3952
 trap 'kill $FAKE 2>/dev/null; fuser -k 3941/tcp >/dev/null 2>&1' EXIT
 
 failed=()

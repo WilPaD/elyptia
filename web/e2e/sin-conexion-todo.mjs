@@ -51,7 +51,7 @@ const typeInDoc = async (t) => {
   await sleep(150); await send('Input.insertText', { text: t }); await sleep(400)
 }
 const docText = () => ev(`document.querySelector('.ProseMirror')?.innerText ?? ''`)
-const cacheKeys = () => ev(`new Promise(r => { const q = indexedDB.open('orbita-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').getAllKeys(); t.onsuccess = () => r(t.result) } })`)
+const cacheKeys = () => ev(`new Promise(r => { const q = indexedDB.open('elyptia-offline'); q.onsuccess = () => { const t = q.result.transaction('cache').objectStore('cache').getAllKeys(); t.onsuccess = () => r(t.result) } })`)
 
 await send('Runtime.enable'); await send('Network.enable')
 await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })

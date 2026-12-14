@@ -217,7 +217,7 @@ async function removeList(list: List) {
   <aside id="sidebar">
     <div class="ws">
       <img class="ws-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
-      <span class="ws-name">Orbita</span>
+      <span class="ws-name">Elyptia</span>
     </div>
 
     <nav class="side-nav">
@@ -356,7 +356,7 @@ async function removeList(list: List) {
       <button v-if="updateReady" class="side-btn side-update" @click="applyUpdate">
         <RefreshCw :size="15" /><span>Versión nueva: recargar</span>
       </button>
-      <button v-else-if="canInstall" class="side-btn" title="Instalar Orbita como app" @click="promptInstall">
+      <button v-else-if="canInstall" class="side-btn" title="Instalar Elyptia como app" @click="promptInstall">
         <Download :size="15" /><span>Instalar la app</span>
       </button>
       <div v-if="ws.timer" class="side-timer">

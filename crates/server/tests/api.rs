@@ -4,8 +4,8 @@ use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use orbita_core::{Db, NewUser};
-use orbita_server::{router, AppState, Options};
+use elyptia_core::{Db, NewUser};
+use elyptia_server::{router, AppState, Options};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -52,13 +52,13 @@ impl Client {
             req = req.header(k, v);
         }
         if let Some(c) = &self.cookie {
-            req = req.header(header::COOKIE, format!("orbita_session={c}"));
+            req = req.header(header::COOKIE, format!("elyptia_session={c}"));
         }
         if let Some(t) = &self.bearer {
             req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
         }
         if self.csrf {
-            req = req.header("X-Requested-With", "orbita");
+            req = req.header("X-Requested-With", "elyptia");
         }
         let body = if content_type.is_empty() {
             Body::empty()
@@ -71,7 +71,7 @@ impl Client {
         let headers = res.headers().clone();
         // Guarda la cookie si el servidor la pone (o la borra).
         if let Some(set) = headers.get(header::SET_COOKIE).and_then(|v| v.to_str().ok()) {
-            let value = set.split(';').next().unwrap().trim_start_matches("orbita_session=");
+            let value = set.split(';').next().unwrap().trim_start_matches("elyptia_session=");
             self.cookie = (!value.is_empty()).then(|| value.to_string());
         }
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -210,7 +210,7 @@ async fn tokens_y_autoria() {
     let r = c.post("/api/v1/tokens", json!({ "name": "Claude Code" })).await;
     let secret = r.json["secret"].as_str().unwrap().to_string();
     let token_id = r.json["id"].as_i64().unwrap();
-    assert!(secret.starts_with("orb_"));
+    assert!(secret.starts_with("ely_"));
 
     // El token no necesita cabecera CSRF y firma con su nombre
     let mut agente = Client { csrf: false, ..Client::with_token(&app, &secret) };
@@ -259,7 +259,7 @@ async fn mcp_por_http() {
         .post("/mcp", json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }))
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    assert_eq!(r.json["result"]["serverInfo"]["name"], "orbita");
+    assert_eq!(r.json["result"]["serverInfo"]["name"], "elyptia");
     assert!(r.json["result"]["instructions"].as_str().unwrap().contains("Escribe en español."));
 
     // Notificación: 202 sin cuerpo
@@ -553,7 +553,7 @@ async fn fase3_docs_sprints_plantillas_paneles() {
 
     // Docs en Markdown con mención
     let r = c
-        .post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("# Plan\n\n- [ ] [@Diseñar API](orbita://task/{task})") }))
+        .post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("# Plan\n\n- [ ] [@Diseñar API](elyptia://task/{task})") }))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let doc = r.json["id"].as_i64().unwrap();
@@ -635,7 +635,7 @@ async fn fase3_recordatorios_por_ntfy_y_escritorio() {
     let ntfy_addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, ntfy).await.unwrap() });
 
-    // Orbita con aviso para el escritorio
+    // Elyptia con aviso para el escritorio
     let desktop: Arc<Mutex<Vec<String>>> = Arc::default();
     let seen = desktop.clone();
     let db = Db::open_in_memory().await.unwrap();
@@ -650,8 +650,8 @@ async fn fase3_recordatorios_por_ntfy_y_escritorio() {
     let code = state.setup_code().unwrap();
     c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
 
-    let r = c.send("PATCH", "/api/v1/settings", Some(json!({ "ntfy_url": format!("http://{ntfy_addr}/orbita") }))).await;
-    assert_eq!(r.json["ntfy_url"], format!("http://{ntfy_addr}/orbita"));
+    let r = c.send("PATCH", "/api/v1/settings", Some(json!({ "ntfy_url": format!("http://{ntfy_addr}/elyptia") }))).await;
+    assert_eq!(r.json["ntfy_url"], format!("http://{ntfy_addr}/elyptia"));
     assert_eq!(c.send("PATCH", "/api/v1/settings", Some(json!({ "otra": 1 }))).await.status, StatusCode::BAD_REQUEST);
     // La introducción se marca como vista por usuario
     assert_eq!(c.get("/api/v1/settings").await.json.get("onboarding_done"), None);
@@ -662,12 +662,12 @@ async fn fase3_recordatorios_por_ntfy_y_escritorio() {
     let r = c.post(&format!("/api/v1/tasks/{t}/reminders"), json!({ "remind_at": "2020-01-01T09:00:00Z", "note": "Vence hoy" })).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
 
-    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 1);
+    assert_eq!(elyptia_server::deliver_reminders(&state).await.unwrap(), 1);
     assert_eq!(received.lock().unwrap().as_slice(), [("Pagar impuestos".to_string(), "Vence hoy".to_string())]);
     assert_eq!(desktop.lock().unwrap().as_slice(), ["Pagar impuestos".to_string()]);
     let inbox = c.get("/api/v1/inbox?unread=true").await.json;
     assert_eq!(inbox[0]["kind"], "reminder");
-    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 0, "no se repite");
+    assert_eq!(elyptia_server::deliver_reminders(&state).await.unwrap(), 0, "no se repite");
 
     // Prueba de canales
     let r = c.post("/api/v1/settings/test-notification", json!({})).await;
@@ -685,12 +685,12 @@ async fn mcp_fase3() {
         assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
         serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
     };
-    let today = orbita_core::today();
+    let today = elyptia_core::today();
     let s = parse(&mcp.post("/mcp", call("create_sprint", json!({ "space_id": 1, "name": "Actual",
         "start_date": (today - chrono::Duration::days(1)).to_string(), "end_date": (today + chrono::Duration::days(6)).to_string() }))).await);
     let task = parse(&mcp.post("/mcp", call("create_task", json!({ "list_id": 1, "title": "Login", "sprint": "current", "points": 3 }))).await);
     assert_eq!(task["sprint_id"], s["id"]);
-    let doc = parse(&mcp.post("/mcp", call("create_doc", json!({ "space_id": 1, "title": "Notas", "markdown": format!("Ver [@Login](orbita://task/{})", task["id"]) }))).await);
+    let doc = parse(&mcp.post("/mcp", call("create_doc", json!({ "space_id": 1, "title": "Notas", "markdown": format!("Ver [@Login](elyptia://task/{})", task["id"]) }))).await);
     assert_eq!(doc["mentions"][0]["title"], "Login");
     let doc = parse(&mcp.post("/mcp", call("update_doc", json!({ "id": doc["id"], "markdown": "- Hecho el login" }))).await);
     assert!(doc["markdown"].as_str().unwrap().ends_with("- Hecho el login"));
@@ -791,13 +791,13 @@ async fn fase4_token_caducado() {
 async fn fase4_exportar_e_importar() {
     let (_, _, mut c) = logged_in().await;
     let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Exportable", "priority": 2 })).await.json["id"].as_i64().unwrap();
-    c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("Ver [@Exportable](orbita://task/{t})") })).await;
+    c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Plan", "markdown": format!("Ver [@Exportable](elyptia://task/{t})") })).await;
 
     // JSON completo
     let r = c.get("/api/v1/export?format=json&space_id=1").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(r.headers[header::CONTENT_DISPOSITION].to_str().unwrap().contains("orbita-personal-"));
-    assert_eq!(r.json["format"], "orbita-export");
+    assert!(r.headers[header::CONTENT_DISPOSITION].to_str().unwrap().contains("elyptia-personal-"));
+    assert_eq!(r.json["format"], "elyptia-export");
     let export = r.json.clone();
 
     // Vista previa y luego importación de verdad
@@ -823,7 +823,7 @@ async fn fase4_exportar_e_importar() {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.bytes.clone())).unwrap();
     let mut md = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("Personal/Plan.md").unwrap(), &mut md).unwrap();
-    assert!(md.contains(&format!("orbita://task/{t}")));
+    assert!(md.contains(&format!("elyptia://task/{t}")));
 
     // Importar CSV (vista previa y de verdad)
     let csv = "Nombre;Estado;Vencimiento\nComprar pan;Por hacer;20/12/2026\nPagar luz;Hecho;\n";
@@ -1095,7 +1095,7 @@ async fn fase4_notificaciones_push() {
     // Un recordatorio vencido llega por push, cifrado para este navegador
     let t = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Pagar la luz" })).await.json["id"].as_i64().unwrap();
     c.post(&format!("/api/v1/tasks/{t}/reminders"), json!({ "remind_at": "2020-01-01T09:00:00Z", "note": "Vence hoy" })).await;
-    assert_eq!(orbita_server::deliver_reminders(&state).await.unwrap(), 1);
+    assert_eq!(elyptia_server::deliver_reminders(&state).await.unwrap(), 1);
     let got = received.lock().unwrap().clone();
     assert_eq!(got.len(), 1);
     let (headers, body) = &got[0];
@@ -1137,28 +1137,28 @@ async fn fase4_sin_conexion_ultimo_cambio_e_idempotencia() {
     c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el portátil" }))).await;
     // Llega uno hecho sin conexión hace 5 minutos (título y prioridad)
     let old = (chrono::Utc::now() - chrono::Duration::minutes(5)).timestamp_millis();
-    c.extra.push(("X-Orbita-Client-Time".into(), old.to_string()));
+    c.extra.push(("X-Elyptia-Client-Time".into(), old.to_string()));
     let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el móvil", "priority": 1 }))).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.headers["x-orbita-ignored"], "title");
+    assert_eq!(r.headers["x-elyptia-ignored"], "title");
     assert_eq!((r.json["title"].clone(), r.json["priority"].clone()), (json!("Desde el portátil"), json!(1)));
     // Uno posterior sí gana
     let new = (chrono::Utc::now() + chrono::Duration::seconds(2)).timestamp_millis();
-    c.extra.push(("X-Orbita-Client-Time".into(), new.to_string()));
+    c.extra.push(("X-Elyptia-Client-Time".into(), new.to_string()));
     let r = c.send("PATCH", &format!("/api/v1/tasks/{id}"), Some(json!({ "title": "Desde el móvil" }))).await;
-    assert!(r.headers.get("x-orbita-ignored").is_none());
+    assert!(r.headers.get("x-elyptia-ignored").is_none());
     assert_eq!(r.json["title"], "Desde el móvil");
 
     // Reintentar una creación con la misma clave no duplica
     for _ in 0..2 {
-        c.extra.push(("X-Orbita-Idempotency-Key".into(), "crear-123".into()));
+        c.extra.push(("X-Elyptia-Idempotency-Key".into(), "crear-123".into()));
         let r = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Hecha sin conexión" })).await;
         assert_eq!(r.status, StatusCode::OK);
     }
     let tasks = c.get("/api/v1/tasks?list_id=1&q=sin%20conexi%C3%B3n").await.json;
     assert_eq!(tasks.as_array().unwrap().len(), 1);
     for _ in 0..2 {
-        c.extra.push(("X-Orbita-Idempotency-Key".into(), "coment-1".into()));
+        c.extra.push(("X-Elyptia-Idempotency-Key".into(), "coment-1".into()));
         c.post(&format!("/api/v1/tasks/{id}/comments"), json!({ "body": "Una sola vez" })).await;
     }
     assert_eq!(c.get(&format!("/api/v1/tasks/{id}")).await.json["comments"].as_array().unwrap().len(), 1);
@@ -1179,12 +1179,12 @@ async fn fase4_docs_colaborativos_por_websocket() {
     let code = state.setup_code().unwrap();
     c.post("/api/v1/auth/setup", json!({ "code": code, "username": "ana", "name": "Ana", "password": PASSWORD })).await;
     let doc_id = c.post("/api/v1/docs", json!({ "space_id": 1, "title": "Acta", "markdown": "Hola" })).await.json["id"].as_i64().unwrap();
-    let cookie = format!("orbita_session={}", c.cookie.clone().unwrap());
+    let cookie = format!("elyptia_session={}", c.cookie.clone().unwrap());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let st2 = state.clone();
-    tokio::spawn(async move { orbita_server::serve(st2, listener).await.unwrap() });
+    tokio::spawn(async move { elyptia_server::serve(st2, listener).await.unwrap() });
 
     // Lectura de un mensaje de y-websocket: (tipo, subtipo, datos)
     fn parse(m: &[u8]) -> (u8, u8, Vec<u8>) {
@@ -1222,7 +1222,7 @@ async fn fase4_docs_colaborativos_por_websocket() {
         }
     };
     let new_client = || {
-        let d = orbita_core::collab::new_doc();
+        let d = elyptia_core::collab::new_doc();
         d.get_or_insert_xml_fragment("default");
         d
     };
@@ -1301,7 +1301,7 @@ async fn fase4_todo_sin_conexion_idempotencia_temporizador_y_docs() {
     // Cualquier creación con clave: el reintento recibe la misma respuesta y no duplica
     let mut first = Value::Null;
     for _ in 0..2 {
-        c.extra.push(("X-Orbita-Idempotency-Key".into(), "lista-abc".into()));
+        c.extra.push(("X-Elyptia-Idempotency-Key".into(), "lista-abc".into()));
         let r = c.post("/api/v1/lists", json!({ "space_id": 1, "name": "Hecha sin red" })).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.text);
         if first.is_null() {
@@ -1314,29 +1314,29 @@ async fn fase4_todo_sin_conexion_idempotencia_temporizador_y_docs() {
     let n = tree[0]["lists"].as_array().unwrap().iter().filter(|l| l["name"] == "Hecha sin red").count();
     assert_eq!(n, 1);
     // Los errores no se guardan: un reintento corregido funciona
-    c.extra.push(("X-Orbita-Idempotency-Key".into(), "carpeta-1".into()));
+    c.extra.push(("X-Elyptia-Idempotency-Key".into(), "carpeta-1".into()));
     assert_eq!(c.post("/api/v1/folders", json!({ "space_id": 1, "name": "" })).await.status, StatusCode::BAD_REQUEST);
-    c.extra.push(("X-Orbita-Idempotency-Key".into(), "carpeta-1".into()));
+    c.extra.push(("X-Elyptia-Idempotency-Key".into(), "carpeta-1".into()));
     assert_eq!(c.post("/api/v1/folders", json!({ "space_id": 1, "name": "Clientes" })).await.status, StatusCode::OK);
 
     // Temporizador con la hora en que se pulsó
     let task = c.post("/api/v1/tasks", json!({ "list_id": 1, "title": "Medir" })).await.json["id"].as_i64().unwrap();
     let start = chrono::Utc::now() - chrono::Duration::minutes(50);
     let stop = start + chrono::Duration::minutes(25);
-    c.extra.push(("X-Orbita-Client-Time".into(), start.timestamp_millis().to_string()));
+    c.extra.push(("X-Elyptia-Client-Time".into(), start.timestamp_millis().to_string()));
     c.post(&format!("/api/v1/tasks/{task}/timer"), json!({})).await;
-    c.extra.push(("X-Orbita-Client-Time".into(), stop.timestamp_millis().to_string()));
+    c.extra.push(("X-Elyptia-Client-Time".into(), stop.timestamp_millis().to_string()));
     let r = c.post("/api/v1/timer/stop", json!({})).await;
     assert_eq!(r.json["duration"], 25 * 60, "{}", r.text);
     // Un reloj en el futuro no vale: se usa la hora del servidor
     let future = chrono::Utc::now() + chrono::Duration::days(2);
-    c.extra.push(("X-Orbita-Client-Time".into(), future.timestamp_millis().to_string()));
+    c.extra.push(("X-Elyptia-Client-Time".into(), future.timestamp_millis().to_string()));
     let r = c.post(&format!("/api/v1/tasks/{task}/timer"), json!({})).await;
     assert!(r.json["started_at"].as_str().unwrap() < future.to_rfc3339().as_str());
     c.post("/api/v1/timer/stop", json!({})).await;
 
     // Doc escrito sin conexión: se crea con la misma historia Yjs que el dispositivo
-    let device = orbita_core::collab::new_doc();
+    let device = elyptia_core::collab::new_doc();
     {
         let f = device.get_or_insert_xml_fragment("default");
         let mut txn = device.transact_mut();
@@ -1401,4 +1401,47 @@ async fn equipo_invitaciones_por_enlace() {
     let mut bot = Client::new(&app);
     bot.bearer = Some(limited);
     assert_eq!(bot.get("/api/v1/spaces/1/invites").await.status, StatusCode::FORBIDDEN);
+}
+
+/// Una interfaz de cuando el proyecto se llamaba «Orbita» (aún en caché) sigue pudiendo vaciar su
+/// cola sin conexión: cookie, cabecera anti-CSRF y cabeceras propias con el nombre anterior.
+#[tokio::test]
+async fn acepta_los_nombres_de_orbita() {
+    let (app, _, c) = logged_in().await;
+    let mut old = Client::new(&app);
+    old.csrf = false;
+    let session = c.cookie.clone().unwrap();
+    let send = |key: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/api/v1/tasks")
+            .header(header::COOKIE, format!("orbita_session={session}"))
+            .header("X-Requested-With", "orbita")
+            .header("X-Orbita-Idempotency-Key", key)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "list_id": 1, "title": "De la cola antigua" }).to_string()))
+            .unwrap()
+    };
+    for _ in 0..2 {
+        let r = app.clone().oneshot(send("antigua-1")).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+    old.extra.push((header::COOKIE.to_string(), format!("orbita_session={session}")));
+    let tasks = old.get("/api/v1/tasks?list_id=1&q=cola%20antigua").await;
+    assert_eq!(tasks.json.as_array().unwrap().len(), 1, "sin duplicar: {}", tasks.text);
+    // Sin la cabecera anti-CSRF, ni la nueva ni la antigua, se rechaza.
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/tasks")
+                .header(header::COOKIE, format!("orbita_session={session}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "list_id": 1, "title": "x" }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
 }

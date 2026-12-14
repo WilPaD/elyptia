@@ -27,7 +27,7 @@ describe('api', () => {
     await api.updateTask(7, { due_date: null })
     expect(fetch).toHaveBeenCalledWith('/api/v1/tasks/7', {
       method: 'PATCH',
-      headers: { 'X-Requested-With': 'orbita', 'Content-Type': 'application/json' },
+      headers: { 'X-Requested-With': 'elyptia', 'Content-Type': 'application/json' },
       body: '{"due_date":null}',
     })
   })

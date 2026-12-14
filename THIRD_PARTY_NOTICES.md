@@ -1,6 +1,6 @@
 # Avisos de terceros
 
-Orbita se distribuye bajo AGPL-3.0-or-later (ver `LICENSE`). Incluye o enlaza software de
+Elyptia se distribuye bajo AGPL-3.0-or-later (ver `LICENSE`). Incluye o enlaza software de
 terceros con licencias compatibles. Las principales dependencias directas:
 
 ## Interfaz web (`web/`)

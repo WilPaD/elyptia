@@ -111,11 +111,11 @@ async function toggleBrowser(e: Event) {
     <template v-else>
       <label v-if="pushSupported" class="toggle">
         <input type="checkbox" :checked="pushActive" :disabled="pushBusy" @change="togglePush" />
-        Notificaciones push en este dispositivo (llegan aunque Orbita esté cerrada; también en el móvil con la app instalada)
+        Notificaciones push en este dispositivo (llegan aunque Elyptia esté cerrada; también en el móvil con la app instalada)
       </label>
       <label v-if="!pushActive" class="toggle">
         <input type="checkbox" :checked="browserNotify" @change="toggleBrowser" />
-        Notificaciones del navegador mientras Orbita esté abierto
+        Notificaciones del navegador mientras Elyptia esté abierto
       </label>
       <div v-if="devices.length" class="push-devices">
         <p class="muted small">Dispositivos con notificaciones push:</p>
@@ -134,7 +134,7 @@ async function toggleBrowser(e: Event) {
     </p>
     <div class="form-grid">
       <label for="ntfy">Dirección del tema</label>
-      <input id="ntfy" v-model="ntfy" placeholder="https://ntfy.sh/orbita-un-tema-secreto" />
+      <input id="ntfy" v-model="ntfy" placeholder="https://ntfy.sh/elyptia-un-tema-secreto" />
     </div>
 
     <h3>Telegram</h3>

@@ -1,4 +1,4 @@
-# Roadmap de Orbita
+# Roadmap de Elyptia
 
 **Visión**: un gestor de proyectos y tareas libre (AGPL-3.0) y autoalojado, con todo lo que un
 equipo pequeño necesita: espacios, listas, vistas, docs, paneles y automatizaciones. Funciona en tu equipo sin servidor y crece a tu propio servidor cuando lo necesites.
@@ -34,7 +34,7 @@ notas (al estilo de Notion o Capacities). Solo tomamos ideas: Vasta es AGPL y no
 - [x] Instrucciones para agentes por espacio
 - [x] Imagen Docker (un contenedor, volumen `/data`) y guía de despliegue con HTTPS
 - [x] Escritorio con dos modos: "en este equipo" o "conectar a mi servidor"
-- [x] Copias de seguridad (descarga desde la app y `orbita-server backup`; restaurar = reemplazar el archivo)
+- [x] Copias de seguridad (descarga desde la app y `elyptia-server backup`; restaurar = reemplazar el archivo)
 
 Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 
@@ -63,7 +63,7 @@ Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 - [x] Sprints, puntos y burndown
 - [x] Automatizaciones (disparador → condiciones → acciones), sin cadenas entre ellas
 - [x] Recordatorios: bandeja, notificaciones del sistema (escritorio), del navegador, ntfy y Telegram
-- [x] Escritorio: captura rápida (atajo global o `orbita-desktop --capture`) e icono en la bandeja
+- [x] Escritorio: captura rápida (atajo global o `elyptia-desktop --capture`) e icono en la bandeja
 - [x] Plantillas de tareas (con subtareas) y de listas (con estados y tareas)
 
 Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
@@ -71,7 +71,7 @@ Lo pendiente de esta fase está en [Mejoras menores](#mejoras-menores).
 ## Fase 4: en todas partes
 
 Tres etapas, de menor a mayor riesgo: primero lo que da control y herramientas sin tocar el modelo
-de datos, después lo que mueve datos dentro y fuera de Orbita, y al final la sincronización sin
+de datos, después lo que mueve datos dentro y fuera de Elyptia, y al final la sincronización sin
 conexión, que es lo más delicado y se apoya en todo lo anterior.
 
 ### Etapa 4.1: acceso y herramientas ✅
@@ -79,14 +79,14 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
 - [x] Tokens con alcance limitado: solo lectura, solo ciertos espacios y caducidad opcional
   (aplicado igual en la API, el MCP por HTTP y la CLI); un token limitado no gestiona la cuenta
 - [x] Registro de uso de cada token (último uso, IP y cliente) en Ajustes › Agentes
-- [x] CLI `orbita` para scripts y agentes: `orbita tasks`, `orbita add "… vence:viernes !alta"`,
-  `orbita done 12`, `orbita doc show 3`, salida en texto o `--json`; usa un token y la dirección
+- [x] CLI `elyptia` para scripts y agentes: `elyptia tasks`, `elyptia add "… vence:viernes !alta"`,
+  `elyptia done 12`, `elyptia doc show 3`, salida en texto o `--json`; usa un token y la dirección
   del servidor, o la base local si se elige
 
 ### Etapa 4.2: tus datos, dentro y fuera ✅
 
 - [x] Exportar un espacio o todo: JSON completo (reimportable), CSV de tareas y docs en Markdown (ZIP)
-- [x] Importar un export JSON de Orbita (restaurar o duplicar espacios; nunca sobrescribe)
+- [x] Importar un export JSON de Elyptia (restaurar o duplicar espacios; nunca sobrescribe)
 - [x] Importar desde ClickUp por su API: espacios, carpetas, listas, estados, tareas, subtareas,
   campos personalizados, dependencias, comentarios y docs, con vista previa, progreso y un informe de
   lo que no se pudo traer
@@ -94,7 +94,7 @@ conexión, que es lo más delicado y se apoya en todo lo anterior.
 - [x] Mover los datos de «este equipo» a un servidor desde la app de escritorio, conservando
   actividad y fechas, y cambiar después al modo servidor
 
-- [x] Exportar e importar desde la CLI: `orbita export`, `orbita import` y `orbita clickup`
+- [x] Exportar e importar desde la CLI: `elyptia export`, `elyptia import` y `elyptia clickup`
   (con el servidor o la base local)
 
 - [x] Responsables, tiempo registrado y autores de comentarios de otras personas (de ClickUp, de un
@@ -159,20 +159,20 @@ Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la 
 
 **Escritorio**
 - [x] Cerrar a la bandeja: la app sigue en segundo plano (recordatorios) y vuelve desde la bandeja o
-  abriéndola otra vez (también en GNOME sin bandeja); se puede desactivar en el menú Orbita
+  abriéndola otra vez (también en GNOME sin bandeja); se puede desactivar en el menú Elyptia
 - [x] Icono de la bandeja oscuro en paneles claros: automático según el escritorio y el tema, o a mano
 
 ## Instaladores para Linux
 
 Hoy `cargo tauri build` ya genera `.deb`, `.rpm` y AppImage de la app de escritorio, pero no se han
-probado en otras distribuciones ni se publican. Objetivo: instalar Orbita en cualquier Linux sin
+probado en otras distribuciones ni se publican. Objetivo: instalar Elyptia en cualquier Linux sin
 compilar.
 
 - [ ] Probar los paquetes `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE) y AppImage en
   máquinas limpias: dependencias (WebKitGTK, libappindicator), icono, entrada del menú y desinstalación
 - [ ] Flatpak (Flathub): funciona en casi todas las distribuciones y se actualiza solo
-- [ ] Paquete para Arch Linux (AUR: `orbita-bin`)
-- [ ] Paquetes del servidor: `orbita-server`, `orbita` (CLI) y `orbita-mcp` como `.deb`/`.rpm` con
+- [ ] Paquete para Arch Linux (AUR: `elyptia-bin`)
+- [ ] Paquetes del servidor: `elyptia-server`, `elyptia` (CLI) y `elyptia-mcp` como `.deb`/`.rpm` con
   un servicio de systemd y usuario propio, además de la imagen Docker
 - [ ] Compilación automática de los instaladores al publicar una versión (x86_64 y aarch64), con
   sumas SHA-256 y firma
@@ -180,5 +180,5 @@ compilar.
 - [ ] Guía de instalación por distribución en el README
 - [ ] Incluir en los instaladores los textos completos de las licencias de las dependencias
   (MIT/Apache lo exigen al distribuir binarios), generados con `cargo about` y para la web
-- [ ] Identificador propio de la app antes de publicar en Flathub (p. ej. `io.github.wilpad.Orbita`,
-  migrando los ajustes de `~/.config/app.orbita.desktop`)
+- [x] Identificador propio de la app: `io.github.wilpad.Elyptia` (migra los ajustes y datos de
+  `app.orbita.desktop`, de cuando el proyecto se llamaba «Orbita»)

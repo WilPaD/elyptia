@@ -136,7 +136,7 @@ pub struct SessionInfo {
 pub struct TokenInfo {
     pub id: i64,
     pub name: String,
-    /// Comienzo del token, para reconocerlo (`orb_1a2b…`).
+    /// Comienzo del token, para reconocerlo (`ely_1a2b…`).
     pub prefix: String,
     pub created_at: String,
     pub last_used_at: Option<String>,

@@ -48,7 +48,7 @@ async function submit() {
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
       <img class="auth-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
-      <h1>Configura Orbita</h1>
+      <h1>Configura Elyptia</h1>
       <p class="muted">
         Crea la cuenta de este servidor. El <strong>código de configuración</strong> aparece en el registro
         del servidor (la terminal o <code>docker logs</code>).

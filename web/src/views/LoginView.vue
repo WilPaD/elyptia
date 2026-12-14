@@ -41,7 +41,7 @@ async function submit() {
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
       <img class="auth-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
-      <h1>Entrar en Orbita</h1>
+      <h1>Entrar en Elyptia</h1>
       <label>
         Usuario
         <input v-model="username" required autocomplete="username" autofocus />
@@ -53,7 +53,7 @@ async function submit() {
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button class="primary wide" :disabled="busy">Entrar</button>
       <p class="hint center">
-        ¿Olvidaste la contraseña? En el servidor: <code>orbita-server user passwd &lt;usuario&gt;</code>
+        ¿Olvidaste la contraseña? En el servidor: <code>elyptia-server user passwd &lt;usuario&gt;</code>
       </p>
     </form>
   </div>

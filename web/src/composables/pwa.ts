@@ -60,7 +60,7 @@ export async function promptInstall() {
   if (!deferred) return
   await deferred.prompt()
   const { outcome } = await deferred.userChoice
-  if (outcome === 'accepted') toast('Orbita se ha instalado como app.')
+  if (outcome === 'accepted') toast('Elyptia se ha instalado como app.')
   deferred = null
   canInstall.value = false
 }

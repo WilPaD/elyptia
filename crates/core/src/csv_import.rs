@@ -1,4 +1,4 @@
-//! Importar tareas desde un CSV: una hoja de cálculo, un export de Orbita o de ClickUp, Trello,
+//! Importar tareas desde un CSV: una hoja de cálculo, un export de Elyptia o de ClickUp, Trello,
 //! Asana… Las columnas se reconocen por su nombre (en español o en inglés); las que coinciden con
 //! un campo personalizado del espacio se rellenan; el resto se ignoran y se avisa.
 
@@ -70,7 +70,7 @@ pub struct CsvReport {
     /// Registros de tiempo y comentarios importados (o que se importarían).
     pub time_entries: usize,
     pub comments: usize,
-    /// Tareas creadas por clave (`key` de `import_tasks`) → id en Orbita, para enlazar otras.
+    /// Tareas creadas por clave (`key` de `import_tasks`) → id en Elyptia, para enlazar otras.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub ids: BTreeMap<String, i64>,
     pub dry_run: bool,
@@ -251,7 +251,7 @@ pub struct ImportTask {
     /// Tarea padre de esta misma importación (su `key` o su título).
     #[serde(default)]
     pub parent: Option<String>,
-    /// Tarea padre que ya existe en Orbita (id), p. ej. de una llamada anterior.
+    /// Tarea padre que ya existe en Elyptia (id), p. ej. de una llamada anterior.
     #[serde(default)]
     pub parent_id: Option<i64>,
     pub title: String,
@@ -311,7 +311,7 @@ pub(crate) struct Row {
     pub sprint: Option<String>,
     pub id: Option<String>,
     pub parent: Option<String>,
-    /// Tarea padre que ya existe en Orbita.
+    /// Tarea padre que ya existe en Elyptia.
     pub parent_task: Option<i64>,
     pub created: Option<String>,
     pub completed: Option<String>,
@@ -1091,7 +1091,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reimporta_el_csv_de_orbita() {
+    async fn reimporta_el_csv_de_elyptia() {
         let (db, a) = setup().await;
         let t = db.create_task(&a, NewTask { list_id: Some(1), title: "Original".into(), priority: Some(1), tags: Some(vec!["x".into()]), ..Default::default() }).await.unwrap();
         db.create_task(&a, NewTask { parent_id: Some(t.id), title: "Hija".into(), ..Default::default() }).await.unwrap();

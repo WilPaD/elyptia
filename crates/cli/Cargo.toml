@@ -1,18 +1,18 @@
 [package]
-name = "orbita-cli"
-description = "CLI de Orbita para scripts y agentes"
+name = "elyptia-cli"
+description = "CLI de Elyptia para scripts y agentes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "orbita"
+name = "elyptia"
 path = "src/main.rs"
 
 [dependencies]
-orbita-core.workspace = true
-orbita-mcp.workspace = true
-orbita-clickup.workspace = true
+elyptia-core.workspace = true
+elyptia-mcp.workspace = true
+elyptia-clickup.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true

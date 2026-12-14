@@ -1364,6 +1364,118 @@ dependencies = [
 ]
 
 [[package]]
+name = "elyptia-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "dirs 6.0.0",
+ "elyptia-clickup",
+ "elyptia-core",
+ "elyptia-mcp",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "elyptia-clickup"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "elyptia-core",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "elyptia-core"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "getrandom 0.4.4",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "yrs",
+ "zip",
+]
+
+[[package]]
+name = "elyptia-desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "elyptia-core",
+ "elyptia-server",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
+name = "elyptia-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "elyptia-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "elyptia-server"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "elyptia-clickup",
+ "elyptia-core",
+ "elyptia-mcp",
+ "futures-util",
+ "hkdf",
+ "http-body-util",
+ "p256",
+ "rand_core 0.6.4",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-tungstenite",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "yrs",
+ "zip",
+]
+
+[[package]]
 name = "embed-resource"
 version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3302,117 +3414,6 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
-
-[[package]]
-name = "orbita-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "dirs 6.0.0",
- "libc",
- "orbita-clickup",
- "orbita-core",
- "orbita-mcp",
- "serde",
- "serde_json",
- "tokio",
- "ureq",
-]
-
-[[package]]
-name = "orbita-clickup"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "orbita-core",
- "serde",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "orbita-core"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "base64 0.22.1",
- "chrono",
- "dirs 6.0.0",
- "getrandom 0.4.4",
- "hex",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "yrs",
- "zip",
-]
-
-[[package]]
-name = "orbita-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "orbita-core",
- "orbita-server",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tokio",
- "ureq",
-]
-
-[[package]]
-name = "orbita-mcp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "orbita-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "orbita-server"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "axum",
- "base64 0.22.1",
- "chrono",
- "clap",
- "futures-util",
- "hkdf",
- "http-body-util",
- "orbita-clickup",
- "orbita-core",
- "orbita-mcp",
- "p256",
- "rand_core 0.6.4",
- "rust-embed",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tokio-tungstenite",
- "tower",
- "tracing",
- "tracing-subscriber",
- "ureq",
- "yrs",
- "zip",
-]
 
 [[package]]
 name = "ordered-stream"

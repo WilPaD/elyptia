@@ -429,7 +429,7 @@ mod tests {
 
     fn sample() -> Value {
         markdown::from_markdown(
-            "# Plan del lanzamiento\n\nObjetivo: **publicar** la *beta* el `viernes`. Ver [la guía](https://example.com) y [@Preparar propuesta](orbita://task/12).\n\n## Pendiente\n\n- [x] Diseño\n- [ ] Pruebas\n  - [ ] Unitarias\n\n1. Uno\n2. Dos\n\n> Cita importante\n\n```rust\nfn main() {}\n```\n\n---\n\nFin ~~borrado~~.",
+            "# Plan del lanzamiento\n\nObjetivo: **publicar** la *beta* el `viernes`. Ver [la guía](https://example.com) y [@Preparar propuesta](elyptia://task/12).\n\n## Pendiente\n\n- [x] Diseño\n- [ ] Pruebas\n  - [ ] Unitarias\n\n1. Uno\n2. Dos\n\n> Cita importante\n\n```rust\nfn main() {}\n```\n\n---\n\nFin ~~borrado~~.",
         )
     }
 

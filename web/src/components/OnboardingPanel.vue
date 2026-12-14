@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Introducción para quien usa Orbita por primera vez: cinco pasos cortos con lo esencial.
+// Introducción para quien usa Elyptia por primera vez: cinco pasos cortos con lo esencial.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -95,7 +95,7 @@ const EXTRAS = [
             <span style="--d: 4"><ListChecks :size="14" />Subtareas</span>
           </div>
         </div>
-        <h1 id="ob-title">Te damos la bienvenida a Orbita{{ firstName ? `, ${firstName}` : '' }}</h1>
+        <h1 id="ob-title">Te damos la bienvenida a Elyptia{{ firstName ? `, ${firstName}` : '' }}</h1>
         <p>
           Tus proyectos se organizan en <strong>espacios</strong>, que contienen <strong>carpetas</strong> y
           <strong>listas</strong>. Cada lista tiene sus tareas, con estados, responsables, fechas, prioridad y subtareas.
@@ -160,9 +160,9 @@ const EXTRAS = [
           (Ajustes › Notificaciones).
         </p>
         <p v-if="session.local">
-          En la app de escritorio llegan como notificaciones del sistema. Para apuntar algo sin abrir Orbita, usa la
+          En la app de escritorio llegan como notificaciones del sistema. Para apuntar algo sin abrir Elyptia, usa la
           <strong>captura rápida</strong>: <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Espacio</kbd> o el comando
-          <code>orbita-desktop --capture</code> en un atajo de tu sistema.
+          <code>elyptia-desktop --capture</code> en un atajo de tu sistema.
         </p>
         <p v-else class="muted">También puedes activar los avisos del navegador en Ajustes › Notificaciones.</p>
       </template>

@@ -1,4 +1,4 @@
-# Orbita
+# Elyptia
 
 Gestor de proyectos y tareas libre (AGPL-3.0) y autoalojado: espacios, listas, tareas, docs,
 paneles y automatizaciones, en tu equipo o en tu propio servidor.
@@ -15,7 +15,7 @@ paneles y automatizaciones, en tu equipo o en tu propio servidor.
 - **Recordatorios** en la bandeja, el escritorio, el navegador, ntfy o Telegram.
 - **Importar y exportar**: copia completa en JSON (reimportable), tareas en CSV, docs en Markdown;
   importar desde **ClickUp** (su CSV, su API o un agente con su MCP), desde CSV (hojas de cálculo, Trello,
-  Asana…) o una copia de Orbita. Guía: [docs/migrar-desde-clickup.md](docs/migrar-desde-clickup.md).
+  Asana…) o una copia de Elyptia. Guía: [docs/migrar-desde-clickup.md](docs/migrar-desde-clickup.md).
 - **Equipo**: invita por enlace a cada espacio como propietario o editor (o para que alguien
   importado de otra herramienta reclame su cuenta con sus tareas), y gestiona miembros y roles.
 - **Actividad** de cada tarea y **bandeja de entrada** con lo que hacen tus agentes en tu nombre.
@@ -36,11 +36,11 @@ paneles y automatizaciones, en tu equipo o en tu propio servidor.
 
 ```
 crates/core     Modelo, SQLite, usuarios y permisos (compartido)
-crates/server   API (/api/v1) + MCP por HTTP (/mcp) + interfaz → binario orbita-server
-crates/mcp      Protocolo MCP y herramientas; binario stdio   → orbita-mcp
-crates/cli      CLI para la terminal, scripts y agentes       → orbita
-apps/desktop    App de escritorio (Tauri 2)                    → orbita-desktop
-web/            Interfaz: Vue 3 + TypeScript + Vite (se incrusta en orbita-server)
+crates/server   API (/api/v1) + MCP por HTTP (/mcp) + interfaz → binario elyptia-server
+crates/mcp      Protocolo MCP y herramientas; binario stdio   → elyptia-mcp
+crates/cli      CLI para la terminal, scripts y agentes       → elyptia
+apps/desktop    App de escritorio (Tauri 2)                    → elyptia-desktop
+web/            Interfaz: Vue 3 + TypeScript + Vite (se incrusta en elyptia-server)
 assets/         Logos (SVG y PNG)
 ```
 
@@ -60,8 +60,8 @@ La interfaz se compila primero; el servidor la incrusta en el binario.
 pnpm -C web install
 pnpm -C web build
 
-cargo run --release -p orbita-desktop   # escritorio
-cargo run --release -p orbita-server    # servidor en http://127.0.0.1:3000
+cargo run --release -p elyptia-desktop   # escritorio
+cargo run --release -p elyptia-server    # servidor en http://127.0.0.1:3000
 
 # Instalable (.rpm/.deb/AppImage) — requiere: cargo install tauri-cli --version "^2"
 cd apps/desktop && cargo tauri build
@@ -71,26 +71,31 @@ cd apps/desktop && cargo tauri build
 
 La primera vez pregunta **dónde viven tus tareas**:
 
-- **En este equipo**: la app ejecuta Orbita por dentro, entra sola (sin contraseña) y guarda los
-  datos en `~/.local/share/orbita/orbita.db`.
-- **Mi servidor**: escribe su dirección (`https://orbita.tudominio.com` o `192.168.1.10:3000`) y
+- **En este equipo**: la app ejecuta Elyptia por dentro, entra sola (sin contraseña) y guarda los
+  datos en `~/.local/share/elyptia/elyptia.db`.
+- **Mi servidor**: escribe su dirección (`https://elyptia.tudominio.com` o `192.168.1.10:3000`) y
   entra con tu cuenta.
 
-Se cambia en el menú **Orbita › Cambiar de servidor…**. Para pasar a un servidor lo que tienes en este
-equipo: **Orbita › Mover mis datos a un servidor…** (copia todo a tu cuenta del servidor con un token; aquí
+Se cambia en el menú **Elyptia › Cambiar de servidor…**. Para pasar a un servidor lo que tienes en este
+equipo: **Elyptia › Mover mis datos a un servidor…** (copia todo a tu cuenta del servidor con un token; aquí
 no se borra nada). Los ajustes de la app están en
-`~/.config/app.orbita.desktop/settings.json`.
+`~/.config/io.github.wilpad.Elyptia/settings.json`.
+
+Hasta diciembre de 2026 el proyecto se llamaba «Orbita». Al actualizar, la base
+(`~/.local/share/orbita`), los ajustes de la CLI y de la app, y lo guardado en el navegador
+(preferencias, cambios sin conexión, copias de los docs) pasan solos al nombre nuevo. Los tokens
+`orb_…` y las copias exportadas antes siguen valiendo.
 
 - **Captura rápida**: `Ctrl+Shift+Espacio` abre una ventanita para crear una tarea con una línea.
   En GNOME con Wayland los atajos globales no funcionan desde las apps: crea uno en *Ajustes ›
-  Teclado › Atajos personalizados* con el comando `orbita-desktop --capture` (si la app ya está
+  Teclado › Atajos personalizados* con el comando `elyptia-desktop --capture` (si la app ya está
   abierta, solo muestra la ventana).
 - **Bandeja del sistema**: abrir, captura rápida y salir (en GNOME necesita la extensión
-  *AppIndicator*). El icono es claro u oscuro según el panel (o el que elijas en **Orbita › Icono de
+  *AppIndicator*). El icono es claro u oscuro según el panel (o el que elijas en **Elyptia › Icono de
   la bandeja**).
 - **Segundo plano**: al cerrar la ventana, la app sigue abierta para que lleguen los recordatorios;
-  vuelve desde la bandeja o abriendo Orbita otra vez. Para salir: **Orbita › Salir**, o desactiva
-  **Orbita › Seguir en segundo plano al cerrar**.
+  vuelve desde la bandeja o abriendo Elyptia otra vez. Para salir: **Elyptia › Salir**, o desactiva
+  **Elyptia › Seguir en segundo plano al cerrar**.
 - **Recordatorios**: en el modo «en este equipo» llegan como notificaciones del sistema mientras la
   app está abierta (también en segundo plano).
 
@@ -101,10 +106,10 @@ navegador y crea tu cuenta con él. Para Docker, HTTPS, copias y administración
 [docs/deploy.md](docs/deploy.md).
 
 ```sh
-orbita-server                                # inicia el servidor
-orbita-server user add|list|passwd …         # cuentas
-orbita-server token add|list|revoke …        # tokens para agentes
-orbita-server backup /ruta/copia.db          # copia de seguridad consistente
+elyptia-server                                # inicia el servidor
+elyptia-server user add|list|passwd …         # cuentas
+elyptia-server token add|list|revoke …        # tokens para agentes
+elyptia-server backup /ruta/copia.db          # copia de seguridad consistente
 ```
 
 ## Agentes (MCP)
@@ -113,28 +118,28 @@ orbita-server backup /ruta/copia.db          # copia de seguridad consistente
 token**. Te da el comando listo; por ejemplo, para Claude Code:
 
 ```sh
-claude mcp add --transport http orbita https://tu-servidor/mcp \
-  --header "Authorization: Bearer orb_…"
+claude mcp add --transport http elyptia https://tu-servidor/mcp \
+  --header "Authorization: Bearer ely_…"
 ```
 
 **Por stdio** (mismo equipo que la base de datos, sin token): compila
-`cargo build --release -p orbita-mcp` y regístralo. Actúa como el dueño de la base de datos y
-firma con el nombre de `ORBITA_AGENT`:
+`cargo build --release -p elyptia-mcp` y regístralo. Actúa como el dueño de la base de datos y
+firma con el nombre de `ELYPTIA_AGENT`:
 
 ```json
 {
   "mcp": {
-    "orbita": {
+    "elyptia": {
       "type": "local",
-      "command": ["/ruta/a/orbita/target/release/orbita-mcp"],
-      "environment": { "ORBITA_AGENT": "OpenCode" },
+      "command": ["/ruta/a/elyptia/target/release/elyptia-mcp"],
+      "environment": { "ELYPTIA_AGENT": "OpenCode" },
       "enabled": true
     }
   }
 }
 ```
 
-**Tokens con límites**: al crear un token (Ajustes › Agentes, o `orbita-server token add … --read-only
+**Tokens con límites**: al crear un token (Ajustes › Agentes, o `elyptia-server token add … --read-only
 --space 2 --expires-in-days 30`) puedes hacerlo de **solo lectura**, limitarlo a **algunos espacios** y
 ponerle **caducidad**. Un token limitado tampoco puede gestionar la cuenta (crear tokens, ver sesiones,
 descargar la copia). La tabla de tokens muestra cuándo, desde qué IP y con qué cliente se usó cada uno.
@@ -150,7 +155,7 @@ Todo se indica por nombre, como lo diría una persona: estados (`"status": "En p
 prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repetición
 (`"recurrence": "weekly"`), sprints (`"sprint": "current"`) y campos personalizados
 (`"fields": {"Cliente": "Acme", "Horas": 3}`). En los docs, una tarea se menciona con
-`[@Título](orbita://task/12)`.
+`[@Título](elyptia://task/12)`.
 Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
 
 ## Importar y exportar
@@ -159,7 +164,7 @@ En **Ajustes › Importar y exportar**:
 
 - **Exportar** un espacio o todos: copia completa en JSON (tareas, docs, comentarios, tiempo, historial,
   vistas, automatizaciones…), tareas en CSV (para hojas de cálculo) o docs en Markdown (ZIP).
-- **Importar un archivo**: una copia de Orbita se importa como espacios nuevos (nunca sobrescribe); un CSV
+- **Importar un archivo**: una copia de Elyptia se importa como espacios nuevos (nunca sobrescribe); un CSV
   se importa como tareas, reconociendo las columnas por su nombre en español o inglés (también los CSV de
   ClickUp, Trello o Asana, con su tiempo registrado y comentarios), con vista previa de cómo se va a
   interpretar cada columna.
@@ -172,51 +177,51 @@ En **Ajustes › Importar y exportar**:
 
 Las personas de otra herramienta que no tienen cuenta aquí se añaden como **personas sin acceso**:
 aparecen como responsables, en el tiempo y en los comentarios, pero no pueden entrar hasta que se les
-pone contraseña (`orbita-server user passwd <usuario>`). Lo importado va firmado «vía Importación» o
+pone contraseña (`elyptia-server user passwd <usuario>`). Lo importado va firmado «vía Importación» o
 «vía ClickUp» y no dispara automatizaciones ni notificaciones.
 
-## CLI `orbita`
+## CLI `elyptia`
 
 Tus tareas desde la terminal, para ti, tus scripts y tus agentes. Usa las mismas herramientas que el
 MCP, así que entiende nombres de estado, `me`, sprints, etc.
 
 ```sh
-cargo install --path crates/cli          # o usa target/release/orbita
+cargo install --path crates/cli          # o usa target/release/elyptia
 
-orbita login https://orbita.example.org  # pide un token (Ajustes › Agentes)
-orbita login --local                     # o la base de este equipo (modo «en este equipo»)
+elyptia login https://elyptia.example.org  # pide un token (Ajustes › Agentes)
+elyptia login --local                     # o la base de este equipo (modo «en este equipo»)
 
-orbita add "Revisar PR vence:viernes !alta #backend @yo lista:Sprint"
-orbita tasks --mine                      # también --list, --status, -q texto, --due viernes, --all
-orbita show 12 · orbita done 12 13 · orbita edit 12 --status "En progreso" --due no
-orbita comment 12 "Listo, ver PR #42"    # «-» lee de la entrada estándar
-orbita use Sprint                        # lista por defecto para «add»
-orbita doc show 3 > plan.md · echo "- [ ] Idea" | orbita doc append 3 -
-orbita timer start 12 · orbita timer stop · orbita log 12 1h30m
-orbita call get_stats '{"space_id": 1}'  # cualquier herramienta MCP
+elyptia add "Revisar PR vence:viernes !alta #backend @yo lista:Sprint"
+elyptia tasks --mine                      # también --list, --status, -q texto, --due viernes, --all
+elyptia show 12 · elyptia done 12 13 · elyptia edit 12 --status "En progreso" --due no
+elyptia comment 12 "Listo, ver PR #42"    # «-» lee de la entrada estándar
+elyptia use Sprint                        # lista por defecto para «add»
+elyptia doc show 3 > plan.md · echo "- [ ] Idea" | elyptia doc append 3 -
+elyptia timer start 12 · elyptia timer stop · elyptia log 12 1h30m
+elyptia call get_stats '{"space_id": 1}'  # cualquier herramienta MCP
 
-orbita export --space Trabajo            # copia JSON reimportable (también --format csv|markdown, -o)
-orbita export --format csv | less        # en una tubería sale por la salida estándar
-orbita import copia.json --dry-run       # ver qué se importaría; sin --dry-run, crea espacios nuevos
-orbita import tareas.csv --list Pendientes
-orbita clickup                           # qué hay en ClickUp (pide un token pk_…); luego --spaces "A, B"
+elyptia export --space Trabajo            # copia JSON reimportable (también --format csv|markdown, -o)
+elyptia export --format csv | less        # en una tubería sale por la salida estándar
+elyptia import copia.json --dry-run       # ver qué se importaría; sin --dry-run, crea espacios nuevos
+elyptia import tareas.csv --list Pendientes
+elyptia clickup                           # qué hay en ClickUp (pide un token pk_…); luego --spaces "A, B"
 ```
 
-Todas las órdenes aceptan `--json`. También se configura con `ORBITA_URL` y `ORBITA_TOKEN` (o
-`--server`/`--token`), y `--local`/`ORBITA_DB` para la base local. El token se guarda en
-`~/.config/orbita/cli.json` (permisos 600). La base local solo se usa si la eliges.
+Todas las órdenes aceptan `--json`. También se configura con `ELYPTIA_URL` y `ELYPTIA_TOKEN` (o
+`--server`/`--token`), y `--local`/`ELYPTIA_DB` para la base local. El token se guarda en
+`~/.config/elyptia/cli.json` (permisos 600). La base local solo se usa si la eliges.
 
 ## Seguridad
 
 - Contraseñas con Argon2id; sesiones y tokens guardados solo como SHA-256.
 - Cookie de sesión `HttpOnly`, `SameSite=Lax` (y `Secure` detrás de HTTPS); los cambios con
-  cookie exigen la cabecera `X-Requested-With: orbita` (protección CSRF).
+  cookie exigen la cabecera `X-Requested-With: elyptia` (protección CSRF).
 - Cinco inicios de sesión fallidos bloquean el usuario 30 s, el doble cada vez (máx. 15 min).
 - Cada usuario solo ve los espacios de los que es miembro; lo ajeno responde 404.
 - El MCP por HTTP solo acepta tokens, y cada token se revoca por separado.
 - Los tokens pueden ser de solo lectura, limitados a espacios y con caducidad; uno limitado no puede
   gestionar la cuenta ni crear otros tokens.
-- El WebSocket de los docs solo acepta conexiones de la propia Orbita (cabecera `Origin`).
+- El WebSocket de los docs solo acepta conexiones de la propia Elyptia (cabecera `Origin`).
 - Las invitaciones (Espacio › Miembros) son enlaces de un solo uso que caducan; solo se guarda su
   hash. No hay registro abierto: solo se entra con una invitación o con una cuenta creada en el
   servidor.
@@ -262,14 +267,14 @@ salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401
 | GET/POST | `/spaces/{id}/dashboards` · PATCH/DELETE `/dashboards/{id}` | Paneles |
 | GET | `/spaces/{id}/stats?list_id=` | Estadísticas para los paneles |
 | GET | `/export?format=json\|csv\|markdown&space_id=` | Exportar |
-| POST | `/import?dry_run=` · POST `/import/csv?space_id=&list_id=&dry_run=` | Importar una copia de Orbita o un CSV |
+| POST | `/import?dry_run=` · POST `/import/csv?space_id=&list_id=&dry_run=` | Importar una copia de Elyptia o un CSV |
 | POST | `/import/clickup/preview` · POST `/import/clickup` · GET `/import/jobs/{id}` | Importar desde ClickUp (en segundo plano) |
 | GET | `/rev` | Contador de cambios (para refrescar) |
 
 ## Desarrollo
 
 ```sh
-cargo run -p orbita-server -- --db /tmp/orbita-dev.db   # API en :3000
+cargo run -p elyptia-server -- --db /tmp/elyptia-dev.db   # API en :3000
 pnpm -C web dev                                         # http://127.0.0.1:5173 con recarga en caliente
 
 cargo test             # núcleo, API HTTP, MCP y escritorio
@@ -280,13 +285,13 @@ web/e2e/run.sh         # de extremo a extremo en Chrome (ver web/e2e/README.md)
 
 ## Marcas
 
-Orbita es un proyecto independiente. No está afiliado, patrocinado ni respaldado por ClickUp ni por
+Elyptia es un proyecto independiente. No está afiliado, patrocinado ni respaldado por ClickUp ni por
 ninguna otra empresa o producto que se mencione aquí. ClickUp, Trello, Asana, Jira, Notion, GitHub,
 Claude Code, OpenCode y Codex son marcas de sus respectivos titulares; se nombran solo para indicar
-compatibilidad (importar datos o conectar agentes). Orbita no usa sus logotipos, diseños ni código.
+compatibilidad (importar datos o conectar agentes). Elyptia no usa sus logotipos, diseños ni código.
 
 ## Licencia
 
-[AGPL-3.0-or-later](LICENSE). Puedes usar, modificar y compartir Orbita. Si ofreces una versión
+[AGPL-3.0-or-later](LICENSE). Puedes usar, modificar y compartir Elyptia. Si ofreces una versión
 modificada a otras personas a través de una red, debes darles su código fuente.
 Dependencias de terceros: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

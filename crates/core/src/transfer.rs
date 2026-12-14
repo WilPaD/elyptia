@@ -1,6 +1,6 @@
 //! Exportar e importar.
 //!
-//! - **JSON completo** (`orbita-export`, versión 1): cada espacio con todas sus tablas, columna a
+//! - **JSON completo** (`elyptia-export`, versión 1): cada espacio con todas sus tablas, columna a
 //!   columna. Se puede volver a importar (en este u otro servidor) y es la base de la importación
 //!   desde ClickUp y de «mover los datos de este equipo a un servidor».
 //! - **CSV de tareas** para hojas de cálculo, y **docs en Markdown**.
@@ -22,7 +22,9 @@ use crate::markdown;
 use crate::models::*;
 use crate::{Db, Error, Result};
 
-pub const EXPORT_FORMAT: &str = "orbita-export";
+pub const EXPORT_FORMAT: &str = "elyptia-export";
+/// El de cuando el proyecto se llamaba «Orbita»: esas copias se siguen importando.
+pub const LEGACY_EXPORT_FORMAT: &str = "orbita-export";
 pub const EXPORT_VERSION: i64 = 1;
 
 const TASKS_OF_SPACE: &str = "(SELECT t.id FROM tasks t JOIN lists l ON l.id = t.list_id WHERE l.space_id = ?1)";
@@ -354,21 +356,21 @@ impl Db {
     }
 
     // =================================================================
-    // Importar un JSON de Orbita
+    // Importar un JSON de Elyptia
     // =================================================================
 
-    /// Importa una exportación de Orbita como espacios nuevos. Con `dry_run` lo hace todo dentro de
+    /// Importa una exportación de Elyptia como espacios nuevos. Con `dry_run` lo hace todo dentro de
     /// una transacción y la deshace: así la vista previa da los recuentos reales.
     pub async fn import_json(&self, a: &Actor, data: &Value, dry_run: bool) -> Result<ImportReport> {
         if a.scope.is_limited() {
             return Err(Error::Forbidden("un token con límites no puede importar".into()));
         }
-        if data.get("format").and_then(Value::as_str) != Some(EXPORT_FORMAT) {
-            return Err(Error::Invalid("no es una exportación de Orbita (falta \"format\": \"orbita-export\")".into()));
+        if !matches!(data.get("format").and_then(Value::as_str), Some(EXPORT_FORMAT | LEGACY_EXPORT_FORMAT)) {
+            return Err(Error::Invalid("no es una exportación de Elyptia (falta \"format\": \"elyptia-export\")".into()));
         }
         let version = data.get("version").and_then(Value::as_i64).unwrap_or(0);
         if !(1..=EXPORT_VERSION).contains(&version) {
-            return Err(Error::Invalid(format!("versión de exportación no soportada: {version} (esta versión de Orbita lee hasta la {EXPORT_VERSION})")));
+            return Err(Error::Invalid(format!("versión de exportación no soportada: {version} (esta versión de Elyptia lee hasta la {EXPORT_VERSION})")));
         }
         let spaces = data.get("spaces").and_then(Value::as_array).ok_or_else(|| Error::Invalid("falta \"spaces\"".into()))?;
         if spaces.is_empty() {
@@ -940,7 +942,7 @@ mod tests {
         db.add_comment(&a, t1.id, NewComment { body: "Hola".into() }).await.unwrap();
         db.add_time_entry(&a, t1.id, NewTimeEntry { minutes: 30, ..Default::default() }).await.unwrap();
         db.complete_task(&a, sub.id).await.unwrap();
-        db.create_doc(&a, NewDoc { space_id: 1, title: "Plan".into(), markdown: Some(format!("Ver [@Uno](orbita://task/{})", t1.id)), ..Default::default() }).await.unwrap();
+        db.create_doc(&a, NewDoc { space_id: 1, title: "Plan".into(), markdown: Some(format!("Ver [@Uno](elyptia://task/{})", t1.id)), ..Default::default() }).await.unwrap();
         db.create_view(&a, 1, NewView { name: "Por relación".into(), kind: "list".into(), config: json!({ "group": format!("cf:{}", field.id), "filters": [] }) }).await.unwrap();
         db.create_dashboard(&a, 1, "Resumen", json!([{ "type": "sprint", "sprint_id": sprint.id }])).await.unwrap();
         db.create_automation(&a, 1, NewAutomation {
@@ -997,7 +999,7 @@ mod tests {
         assert_eq!(du.mentioned_in.len(), 1, "la mención apunta a la tarea nueva");
         // Doc con la mención traducida
         let doc = db.list_docs(&a, Some(new_space), None).await.unwrap()[0].id;
-        assert!(db.get_doc(&a, doc).await.unwrap().markdown.contains(&format!("orbita://task/{}", uno.id)));
+        assert!(db.get_doc(&a, doc).await.unwrap().markdown.contains(&format!("elyptia://task/{}", uno.id)));
         assert_eq!(db.list_docs(&a, Some(new_space), Some("Ver")).await.unwrap().len(), 1, "texto buscable recalculado");
         // Vista, panel y automatización con ids nuevos
         let new_list2 = s2.lists.iter().find(|l| l.list.name == "Acme").unwrap().list.id;
@@ -1023,6 +1025,10 @@ mod tests {
         let r = db.import_json(&Actor::user(ana.id), &export, false).await.unwrap();
         assert_eq!(r.spaces.len(), 1);
         assert!(r.warnings[0].contains("a tu nombre"), "{:?}", r.warnings);
+        // Una copia de cuando el proyecto se llamaba «Orbita» se sigue importando.
+        let mut old = export.clone();
+        old["format"] = json!(LEGACY_EXPORT_FORMAT);
+        assert!(db.import_json(&a, &old, true).await.is_ok());
     }
 
     #[tokio::test]

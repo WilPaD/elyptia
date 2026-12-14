@@ -1,11 +1,11 @@
 # Pruebas de extremo a extremo (Chrome)
 
-Prueban la app de verdad: un servidor de Orbita compilado, la interfaz en Chrome sin cabeza
+Prueban la app de verdad: un servidor de Elyptia compilado, la interfaz en Chrome sin cabeza
 (controlado por el protocolo de depuración, sin dependencias) y, en algunas, la API de ClickUp
 falsa. Complementan los tests de Rust (`cargo test --workspace`) y de la web (`pnpm -C web test`).
 
 ```sh
-pnpm -C web build && cargo build --release -p orbita-server
+pnpm -C web build && cargo build --release -p elyptia-server
 web/e2e/run.sh                    # todas (menos «push»)
 web/e2e/run.sh equipo paneles     # solo algunas
 ```
@@ -29,6 +29,7 @@ carpeta con los registros y las capturas de pantalla.
 | `automatizaciones` | Programadas, por fecha límite y recordatorios relativos |
 | `paneles` | Widgets configurables |
 | `equipo` | Reclamar una cuenta importada, invitación por enlace y roles (tres navegadores) |
+| `nombre-anterior` | Lo guardado en el navegador con el nombre «Orbita» (preferencias, cola sin conexión, copias de docs) pasa al actual |
 
 Cada script también se puede ejecutar solo: `node web/e2e/equipo.mjs <servidor> <carpeta> <token>`
 (con un servidor ya en marcha, p. ej. el de `seed.sh`).

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// Ajustes › Datos: exportar (JSON, CSV, Markdown) e importar (Orbita, CSV, ClickUp).
+// Ajustes › Datos: exportar (JSON, CSV, Markdown) e importar (Elyptia, CSV, ClickUp).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CircleCheck, Download, FileUp, Loader, TriangleAlert, Upload } from '@lucide/vue'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
-import { ROLE_LABELS, clickupMinutes, describeCounts, looksLikeOrbitaExport } from '@/lib/importing'
+import { ROLE_LABELS, clickupMinutes, describeCounts, looksLikeElyptiaExport } from '@/lib/importing'
 import type { ClickUpPreview, CsvReport, ImportJob, ImportReport } from '@/lib/types'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
@@ -41,7 +41,7 @@ async function onFile(e: Event) {
   input.value = ''
   if (!f) return
   const text = await f.text()
-  if (looksLikeOrbitaExport(text)) {
+  if (looksLikeElyptiaExport(text)) {
     let data: unknown
     try {
       data = JSON.parse(text)
@@ -195,7 +195,7 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
   <section class="card-section">
     <h2>Importar un archivo</h2>
     <p class="muted">
-      Una copia de Orbita (JSON) se importa como espacios nuevos; nunca se sobrescribe nada. Un CSV (de una hoja de
+      Una copia de Elyptia (JSON) se importa como espacios nuevos; nunca se sobrescribe nada. Un CSV (de una hoja de
       cálculo, ClickUp, Trello, Asana…) se importa como tareas en el espacio que elijas.
     </p>
     <label class="ghost file-btn" :class="{ disabled: busy }">
@@ -324,7 +324,7 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
       <label class="toggle"><input v-model="cuComments" type="checkbox" />Comentarios (más lento: una consulta por tarea)</label>
       <label class="toggle"><input v-model="cuDocs" type="checkbox" />Docs</label>
       <p class="hint">
-        ClickUp permite unas 100 consultas por minuto: tardará unos {{ minutes }} min. Puedes seguir usando Orbita mientras.
+        ClickUp permite unas 100 consultas por minuto: tardará unos {{ minutes }} min. Puedes seguir usando Elyptia mientras.
         Las tareas asignadas a otras personas se importan sin responsable.
       </p>
       <div class="row-buttons">
@@ -358,7 +358,7 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
   <section v-if="session.local" class="card-section">
     <h2>Pasar estos datos a un servidor</h2>
     <p class="muted">
-      En la app de escritorio: menú <strong>Orbita › Mover mis datos a un servidor…</strong> Copia todo lo de este equipo
+      En la app de escritorio: menú <strong>Elyptia › Mover mis datos a un servidor…</strong> Copia todo lo de este equipo
       a tu cuenta del servidor (sin borrar nada aquí) y después puedes cambiar al servidor.
     </p>
   </section>

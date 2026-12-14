@@ -182,7 +182,7 @@ async function addList() {
 
   <section id="content" :class="{ 'content-calendar': view.kind === 'calendar', 'content-gantt': view.kind === 'gantt' }">
     <div v-if="ws.loaded && !ws.current" class="empty">
-      <h2>Bienvenido a Orbita</h2>
+      <h2>Bienvenido a Elyptia</h2>
       <p>Crea una lista para empezar a añadir tareas.</p>
       <button class="primary" @click="addList"><Plus :size="14" />Nueva lista</button>
     </div>

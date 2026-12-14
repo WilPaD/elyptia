@@ -69,19 +69,19 @@ const snippet = computed(() => {
   const secret = created.value?.secret ?? '<token>'
   switch (client.value) {
     case 'claude':
-      return `claude mcp add --transport http orbita ${mcpUrl} \\\n  --header "Authorization: Bearer ${secret}"`
+      return `claude mcp add --transport http elyptia ${mcpUrl} \\\n  --header "Authorization: Bearer ${secret}"`
     case 'opencode':
       return JSON.stringify(
         {
           mcp: {
-            orbita: { type: 'remote', url: mcpUrl, headers: { Authorization: `Bearer ${secret}` }, enabled: true },
+            elyptia: { type: 'remote', url: mcpUrl, headers: { Authorization: `Bearer ${secret}` }, enabled: true },
           },
         },
         null,
         2,
       )
     case 'codex':
-      return `# ~/.codex/config.toml  (y exporta ORBITA_TOKEN=${secret})\n[mcp_servers.orbita]\nurl = "${mcpUrl}"\nbearer_token_env_var = "ORBITA_TOKEN"`
+      return `# ~/.codex/config.toml  (y exporta ELYPTIA_TOKEN=${secret})\n[mcp_servers.elyptia]\nurl = "${mcpUrl}"\nbearer_token_env_var = "ELYPTIA_TOKEN"`
   }
   return ''
 })
@@ -189,7 +189,7 @@ async function saveInstructions(spaceId: number) {
     <p class="hint">
       Endpoint: <code>{{ mcpUrl }}</code>.
       <template v-if="session.local">
-        En la app de escritorio, para agentes en este mismo equipo también puedes usar <code>orbita-mcp</code>
+        En la app de escritorio, para agentes en este mismo equipo también puedes usar <code>elyptia-mcp</code>
         (stdio), que no necesita token.
       </template>
     </p>

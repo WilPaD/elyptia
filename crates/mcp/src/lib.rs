@@ -1,18 +1,18 @@
-//! Servidor MCP (Model Context Protocol) de Orbita: protocolo JSON-RPC 2.0 y herramientas.
+//! Servidor MCP (Model Context Protocol) de Elyptia: protocolo JSON-RPC 2.0 y herramientas.
 //!
 //! Lo usan dos transportes:
-//! - `orbita-mcp` (stdio): para agentes en el mismo equipo que la base de datos.
-//! - `POST /mcp` en `orbita-server` (Streamable HTTP, sin sesiones): para agentes en cualquier lugar,
+//! - `elyptia-mcp` (stdio): para agentes en el mismo equipo que la base de datos.
+//! - `POST /mcp` en `elyptia-server` (Streamable HTTP, sin sesiones): para agentes en cualquier lugar,
 //!   con un token de API.
 
 pub mod tools;
 
-use orbita_core::{Actor, Db};
+use elyptia_core::{Actor, Db};
 use serde_json::{json, Value};
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
-const BASE_INSTRUCTIONS: &str = "Orbita es el gestor de proyectos y tareas del usuario. \
+const BASE_INSTRUCTIONS: &str = "Elyptia es el gestor de proyectos y tareas del usuario. \
 Jerarquía: espacio > lista > tarea > subtarea. Cada lista tiene sus propios estados (columnas del tablero). \
 Empieza con list_spaces para conocer los ids de listas y los nombres de estados. \
 Usa add_comment para dejar notas de progreso en las tareas en las que trabajes. \
@@ -56,7 +56,7 @@ pub async fn handle_payload(db: &Db, who: &Actor, payload: Value) -> Option<Valu
 }
 
 /// Llama a una herramienta y devuelve su resultado (JSON) o el mensaje de error.
-/// Lo usa la CLI `orbita` en modo local.
+/// Lo usa la CLI `elyptia` en modo local.
 pub async fn call_tool(db: &Db, who: &Actor, name: &str, args: Value) -> Result<Value, String> {
     let reply = tools::call(db, who, &json!({ "name": name, "arguments": args })).await;
     tool_result(&reply)
@@ -102,7 +102,7 @@ pub async fn handle_message(db: &Db, who: &Actor, msg: Value) -> Option<Value> {
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "orbita", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "elyptia", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": instructions(db, who).await,
             }))
         }

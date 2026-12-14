@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 const PLACEHOLDER: &str = r#"<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Orbita</title></head>
+<html lang="es"><head><meta charset="utf-8"><title>Elyptia</title></head>
 <body style="font-family:system-ui;max-width:560px;margin:15vh auto;line-height:1.5">
 <h1>Falta compilar la interfaz</h1>
 <p>Este binario se compiló sin la interfaz web. Ejecuta:</p>

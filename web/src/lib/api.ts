@@ -91,7 +91,7 @@ class RawBody {
   ) {}
 }
 
-/** El servidor no responde: o no hay red, o un proxy dice que Orbita no está. */
+/** El servidor no responde: o no hay red, o un proxy dice que Elyptia no está. */
 const UNAVAILABLE = [502, 503, 504]
 const OFFLINE_MESSAGE = 'Sin conexión: podrás hacerlo cuando vuelva.'
 
@@ -134,7 +134,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const headers: Record<string, string> = {
     // Protección CSRF: el servidor rechaza cambios con cookie que no traigan esta cabecera.
-    'X-Requested-With': 'orbita',
+    'X-Requested-With': 'elyptia',
   }
   const raw = body instanceof RawBody
   if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json'
@@ -191,11 +191,11 @@ async function sendOp(op: PendingOp): Promise<SendResult> {
     if (ystate) op = { ...op, body: { ...op.body, ystate } }
   }
   const headers: Record<string, string> = {
-    'X-Requested-With': 'orbita',
-    'X-Orbita-Client-Time': String(op.at),
+    'X-Requested-With': 'elyptia',
+    'X-Elyptia-Client-Time': String(op.at),
   }
   if (op.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (op.key) headers['X-Orbita-Idempotency-Key'] = op.key
+  if (op.key) headers['X-Elyptia-Idempotency-Key'] = op.key
   const res = await fetch(API_BASE + op.path, { method: op.method, headers, body: op.body === undefined ? undefined : JSON.stringify(op.body) })
   if (UNAVAILABLE.includes(res.status)) throw new Error('sin conexión')
   // Sesión caducada: no se pierde nada, se envía al volver a entrar.
@@ -204,7 +204,7 @@ async function sendOp(op: PendingOp): Promise<SendResult> {
     throw new Error('sesión caducada')
   }
   const json = res.status === 204 ? null : await res.json().catch(() => null)
-  return { ok: res.ok, status: res.status, json, ignored: res.headers.get('x-orbita-ignored') }
+  return { ok: res.ok, status: res.status, json, ignored: res.headers.get('x-elyptia-ignored') }
 }
 
 let flushTimer: ReturnType<typeof setTimeout> | undefined

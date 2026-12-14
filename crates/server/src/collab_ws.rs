@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use orbita_core::collab::LiveDoc;
-use orbita_core::{Actor, Db};
+use elyptia_core::collab::LiveDoc;
+use elyptia_core::{Actor, Db};
 
 const SYNC: u64 = 0;
 const AWARENESS: u64 = 1;
