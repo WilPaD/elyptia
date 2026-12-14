@@ -54,7 +54,9 @@ La primera vez pregunta dónde guardar tus tareas: **en este equipo** (sin servi
 **en tu servidor**. Incluye captura rápida (`Ctrl+Shift+Espacio`), icono en la bandeja y
 recordatorios del sistema. Más en [docs/escritorio.md](docs/escritorio.md).
 
-Por ahora se compila desde el código ([Compilar](#compilar)); los instaladores están en camino.
+Por el momento el código solo genera los paquetes de **Linux** (`.deb`, `.rpm` y AppImage), y hay que
+compilarlos ([Compilar](#compilar)). Las versiones para Windows y Mac todavía no están disponibles: ahí
+puedes usar la web con [Docker](#probarlo-con-docker).
 
 ## Agentes de código (MCP)
 
