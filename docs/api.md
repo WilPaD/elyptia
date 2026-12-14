@@ -1,0 +1,43 @@
+# API REST v1
+
+Todas las rutas cuelgan de `/api/v1` y requieren sesión (cookie) o `Authorization: Bearer <token>`,
+salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401, 403, 404 o 429.
+
+| Método | Ruta | |
+|---|---|---|
+| GET | `/health` · `/auth/status` | Estado del servidor y de la sesión |
+| POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
+| GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |
+| GET | `/auth/sessions` · DELETE `/auth/sessions/{id}` · DELETE `/auth/sessions/others` | Sesiones |
+| GET/POST | `/tokens` · DELETE `/tokens/{id}` | Tokens de API (`read_only`, `space_ids`, `expires_in_days`) |
+| GET | `/backup` | Copia de la base de datos (administrador) |
+| GET | `/tree` | Espacios, listas y estados del usuario |
+| POST | `/spaces` · GET/PATCH/DELETE `/spaces/{id}` | `agent_instructions` en PATCH |
+| POST | `/lists` · GET/PATCH/DELETE `/lists/{id}` | |
+| GET/POST | `/lists/{id}/statuses` · PATCH/DELETE `/statuses/{id}` | |
+| GET | `/tasks?list_id=&folder_id=&space_id=&status_id=&assignee_id=&sprint_id=&due_from=&due_to=&parent_id=&top_level=&q=&include_done=` | |
+| POST | `/tasks` · GET/PATCH/DELETE `/tasks/{id}` · POST `/tasks/{id}/complete` | |
+| GET/POST | `/tasks/{id}/comments` | |
+| POST | `/folders` · PATCH/DELETE `/folders/{id}` | Carpetas |
+| GET | `/spaces/{id}/members` | Miembros (responsables posibles) |
+| GET/POST | `/spaces/{id}/fields` · PATCH/DELETE `/fields/{id}` | Campos personalizados |
+| GET/POST | `/lists/{id}/views` · PATCH/DELETE `/views/{id}` | Vistas guardadas |
+| POST | `/tasks/{id}/dependencies` · DELETE `/tasks/{id}/dependencies/{otra}` | Dependencias |
+| GET | `/tasks/{id}/activity` | Actividad |
+| POST | `/tasks/{id}/timer` · POST `/timer/stop` · GET `/timer` | Temporizador |
+| POST | `/tasks/{id}/time` · DELETE `/time/{id}` | Registros de tiempo |
+| GET | `/inbox?unread=` · GET `/inbox/count` · POST `/inbox/read` | Bandeja |
+| GET | `/lists/{id}/dependencies` | Dependencias de una lista (Gantt) |
+| GET/POST | `/docs?space_id=&q=` · GET/PATCH/DELETE `/docs/{id}` | Docs (`content` del editor, o `markdown` / `append_markdown`) |
+| GET/POST | `/spaces/{id}/sprints` · PATCH/DELETE `/sprints/{id}` · GET `/sprints/{id}/report` | Sprints y burndown |
+| GET/POST | `/spaces/{id}/automations` · PATCH/DELETE `/automations/{id}` | Automatizaciones |
+| POST | `/tasks/{id}/reminders` · DELETE `/reminders/{id}` | Recordatorios |
+| GET/PATCH | `/settings` · POST `/settings/test-notification` | Canales de notificación del usuario |
+| GET | `/spaces/{id}/templates` · POST `/tasks/{id}/template` · POST `/lists/{id}/template` | Plantillas |
+| POST | `/templates/{id}/apply` · DELETE `/templates/{id}` | Usar o borrar una plantilla |
+| GET/POST | `/spaces/{id}/dashboards` · PATCH/DELETE `/dashboards/{id}` | Paneles |
+| GET | `/spaces/{id}/stats?list_id=` | Estadísticas para los paneles |
+| GET | `/export?format=json\|csv\|markdown&space_id=` | Exportar |
+| POST | `/import?dry_run=` · POST `/import/csv?space_id=&list_id=&dry_run=` | Importar una copia de Elyptia o un CSV |
+| POST | `/import/clickup/preview` · POST `/import/clickup` · GET `/import/jobs/{id}` | Importar desde ClickUp (en segundo plano) |
+| GET | `/rev` | Contador de cambios (para refrescar) |

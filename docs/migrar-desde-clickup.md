@@ -44,7 +44,7 @@ impórtalos uno a uno o en el mismo espacio de Elyptia.
 
 ## 2. Con un agente y los dos MCP
 
-Conecta tu agente al MCP de Elyptia (Ajustes › Agentes, ver el [README](../README.md#agentes-mcp))
+Conecta tu agente al MCP de Elyptia (Ajustes › Agentes, ver [agentes.md](agentes.md))
 y a un servidor MCP de ClickUp. La herramienta `import_tasks` de Elyptia recibe hasta 2000 tareas
 por llamada, con su lista, estado, responsables, tiempo y comentarios, y tiene una vista previa
 (`dry_run`). Un prompt para empezar:
