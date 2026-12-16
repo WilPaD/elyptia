@@ -13,7 +13,7 @@ import { maybeShowOnboarding, onboardingOpen } from '@/composables/onboarding'
 import { openPalette, paletteOpen } from '@/composables/palette'
 import { checkReminderAlerts } from '@/composables/reminderAlerts'
 import { refreshPush } from '@/composables/push'
-import { guard, toast, toastKind, toastMessage } from '@/composables/toast'
+import { toast, toastKind, toastMessage } from '@/composables/toast'
 import { onSynced, onUnauthorized } from '@/lib/api'
 import { realId } from '@/lib/offline'
 import { prefetchForOffline } from '@/lib/prefetch'
@@ -82,9 +82,12 @@ watch(
       ws.reset()
       return
     }
-    await guard(() => ws.loadTree())
-    await Promise.all([guard(() => ws.loadTimer()), guard(() => ws.loadUnread()), guard(() => ws.loadDocs())])
-    ws.startSync(isBusy)
+    try {
+      await ws.initialize(id, isBusy)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error')
+      return
+    }
     // Lo necesario para trabajar sin conexión, en segundo plano.
     setTimeout(() => void prefetchForOffline(ws.tree, ws.docs), 3000)
     void refreshPush()

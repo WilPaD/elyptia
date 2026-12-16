@@ -23,6 +23,9 @@ struct Args {
     /// Nombre con el que se firman los cambios (p. ej. "mi agente").
     #[arg(long, env = "ELYPTIA_AGENT", default_value = "MCP local")]
     agent: String,
+    /// Id del workspace a usar (si no, el primero del usuario).
+    #[arg(long, env = "ELYPTIA_WORKSPACE")]
+    workspace: Option<i64>,
 }
 
 fn system_user() -> String {
@@ -37,7 +40,8 @@ async fn main() -> anyhow::Result<()> {
     let path = args.db.unwrap_or_else(Db::default_path);
     let db = Db::open(&path).await?;
     let user = db.ensure_local_user(&system_user()).await?;
-    let who = Actor::via(user.id, args.agent.trim());
+    let workspace = db.resolve_workspace(user.id, args.workspace).await?;
+    let who = Actor::via(user.id, args.agent.trim()).in_workspace(Some(workspace));
     eprintln!(
         "elyptia-mcp: {} como «{}» vía «{}»",
         path.display(),

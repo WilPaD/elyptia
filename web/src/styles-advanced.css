@@ -405,3 +405,19 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .member-add { display: flex; gap: 8px; align-items: center; }
 .member-add input { flex: 1; }
 .invite-link { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }
+
+/* Selector de espacio de trabajo (workspace) */
+.ws .popover-wrap { flex: 1; min-width: 0; }
+.ws-switch {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--text);
+}
+.ws-switch:hover { background: var(--hover); }
+.ws-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ws-current { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-menu-label { padding: 6px 8px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.ws-item { text-align: left; }
+.ws-item.active { background: var(--accent-soft); }
+.ws-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-menu-sep { border-top: 1px solid var(--border); margin: 5px 0; }

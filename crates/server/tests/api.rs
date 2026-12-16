@@ -1445,3 +1445,88 @@ async fn acepta_los_nombres_de_orbita() {
         .unwrap();
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn workspaces_y_aislamiento() {
+    let (app, _, mut c) = logged_in().await;
+    let list = c.get("/api/v1/workspaces").await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    assert_eq!(list.json.as_array().unwrap().len(), 1);
+    assert_eq!((list.json[0]["name"].clone(), list.json[0]["role"].clone()), (json!("Mi espacio de trabajo"), json!("owner")));
+
+    // Crear un segundo workspace con su espacio inicial
+    let creado = c.post("/api/v1/workspaces", json!({ "name": "Segundo" })).await;
+    assert_eq!(creado.status, StatusCode::OK, "{}", creado.text);
+    let ws2 = creado.json["id"].as_i64().unwrap();
+    assert_eq!(creado.json["role"], "owner");
+    assert_eq!(c.get("/api/v1/workspaces").await.json.as_array().unwrap().len(), 2);
+
+    // Sin cabecera usa el primero: solo ve su espacio
+    let tree1 = c.get("/api/v1/tree").await.json;
+    assert_eq!(tree1.as_array().unwrap().len(), 1);
+    assert_eq!(tree1[0]["workspace_id"], 1);
+
+    // Con cabecera del segundo ve su espacio inicial y crea una tarea allí
+    c.extra.push(("X-Elyptia-Workspace".to_string(), ws2.to_string()));
+    let tree2 = c.get("/api/v1/tree").await.json;
+    assert_eq!(tree2.as_array().unwrap().len(), 1);
+    assert_eq!(tree2[0]["workspace_id"], ws2);
+    let space2 = tree2[0]["id"].as_i64().unwrap();
+    let list2 = tree2[0]["lists"][0]["id"].as_i64().unwrap();
+    c.extra.push(("X-Elyptia-Workspace".to_string(), ws2.to_string()));
+    let task = c.post("/api/v1/tasks", json!({ "list_id": list2, "title": "Solo del segundo" })).await;
+    assert_eq!(task.status, StatusCode::OK, "{}", task.text);
+    let task_id = task.json["id"].as_i64().unwrap();
+    c.extra.push(("X-Elyptia-Workspace".to_string(), ws2.to_string()));
+    let doc = c.post("/api/v1/docs", json!({ "space_id": space2, "title": "Doc del segundo" })).await;
+    assert_eq!(doc.status, StatusCode::OK, "{}", doc.text);
+
+    // Desde el primero no se ven ni la tarea, ni el espacio, ni el doc
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "1".to_string()));
+    let tree1 = c.get("/api/v1/tree").await.json;
+    assert!(tree1.as_array().unwrap().iter().all(|s| s["workspace_id"] == 1));
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "1".to_string()));
+    let tasks1 = c.get("/api/v1/tasks").await.json;
+    assert!(tasks1.as_array().unwrap().is_empty(), "{tasks1}");
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "1".to_string()));
+    assert_eq!(c.get(&format!("/api/v1/tasks/{task_id}")).await.status, StatusCode::NOT_FOUND);
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "1".to_string()));
+    assert_eq!(c.get(&format!("/api/v1/spaces/{space2}")).await.status, StatusCode::NOT_FOUND);
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "1".to_string()));
+    let docs1 = c.get("/api/v1/docs").await.json;
+    assert!(docs1.as_array().unwrap().is_empty(), "{docs1}");
+    // Un workspace ajeno o inexistente es 404
+    c.extra.push(("X-Elyptia-Workspace".to_string(), "999".to_string()));
+    assert_eq!(c.get("/api/v1/tree").await.status, StatusCode::NOT_FOUND);
+
+    // Renombrar el segundo desde su contexto
+    c.extra.push(("X-Elyptia-Workspace".to_string(), ws2.to_string()));
+    let r = c.send("PATCH", &format!("/api/v1/workspaces/{ws2}"), Some(json!({ "name": "Renombrado" }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["name"], "Renombrado");
+
+    // La exportación directa con workspace_id también respeta el aislamiento
+    let mut sin_ws = Client::new(&app);
+    sin_ws.cookie = c.cookie.clone();
+    let exp = sin_ws.get(&format!("/api/v1/export?format=json&workspace_id={ws2}")).await;
+    assert_eq!(exp.status, StatusCode::OK, "{}", exp.text);
+    assert!(exp.text.contains("Solo del segundo"), "{}", exp.text);
+    let exp1 = sin_ws.get("/api/v1/export?format=json&workspace_id=1").await;
+    assert!(!exp1.text.contains("Solo del segundo"), "{}", exp1.text);
+
+    // El MCP por HTTP también respeta el workspace elegido
+    let secret = c.post("/api/v1/tokens", json!({ "name": "Bot" })).await.json["secret"].as_str().unwrap().to_string();
+    let mut bot = Client { csrf: false, ..Client::with_token(&app, &secret) };
+    let call = |name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    let parse = |r: &Res| -> Value {
+        assert_eq!(r.json["result"]["isError"], false, "{}", r.text);
+        serde_json::from_str(r.json["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let spaces = parse(&bot.post("/mcp", call("list_spaces", json!({}))).await);
+    assert_eq!(spaces["spaces"][0]["workspace_id"], 1);
+    bot.extra.push(("X-Elyptia-Workspace".to_string(), ws2.to_string()));
+    let spaces2 = parse(&bot.post("/mcp", call("list_spaces", json!({}))).await);
+    assert_eq!(spaces2["spaces"][0]["workspace_id"], ws2);
+    let workspaces = parse(&bot.post("/mcp", call("list_workspaces", json!({}))).await);
+    assert_eq!(workspaces["workspaces"].as_array().unwrap().len(), 2);
+}

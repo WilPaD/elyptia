@@ -49,6 +49,12 @@ pub fn definitions() -> Vec<Value> {
             &[],
         ),
         tool(
+            "list_workspaces",
+            "Devuelve tus workspaces (entornos de trabajo) con su rol. El trabajo actual se selecciona aparte.",
+            json!({}),
+            &[],
+        ),
+        tool(
             "create_space",
             "Crea un espacio (agrupa carpetas y listas, p. ej. 'Trabajo' o un proyecto).",
             json!({
@@ -377,8 +383,9 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 }
 
 /// Herramientas que solo consultan: las únicas disponibles con un token de solo lectura.
-pub const READ_TOOLS: [&str; 11] = [
+pub const READ_TOOLS: [&str; 12] = [
     "list_spaces",
+    "list_workspaces",
     "list_tasks",
     "get_task",
     "list_docs",
@@ -590,6 +597,7 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                 .map(|s| {
                     json!({
                         "id": s.space.id,
+                        "workspace_id": s.space.workspace_id,
                         "name": s.space.name,
                         "role": s.role,
                         "agent_instructions": s.space.agent_instructions,
@@ -612,6 +620,11 @@ async fn dispatch(db: &Db, who: &Actor, name: &str, a: &Map<String, Value>) -> T
                 })
                 .collect();
             Ok(json!({ "spaces": spaces }))
+        }
+
+        "list_workspaces" => {
+            let list = db.workspace_list(who.user_id).await.map_err(err)?;
+            Ok(json!({ "workspaces": list }))
         }
 
         "create_space" => to_value(

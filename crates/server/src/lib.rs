@@ -249,6 +249,8 @@ fn api_v1() -> Router<AppState> {
         .route("/tokens/{id}", delete(revoke_token))
         .route("/backup", get(backup))
         // Datos
+        .route("/workspaces", get(list_workspaces).post(create_workspace))
+        .route("/workspaces/{id}", patch(update_workspace))
         .route("/rev", get(revision))
         .route("/tree", get(tree))
         .route("/spaces", post(create_space))
@@ -388,6 +390,24 @@ fn own_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .and_then(|v| v.to_str().ok())
 }
 
+/// Workspace pedido en la cabecera `X-Elyptia-Workspace` (si la hay).
+fn requested_workspace(headers: &HeaderMap) -> Result<Option<i64>> {
+    match own_header(headers, "workspace").map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(v) => v
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| Error::Invalid("cabecera X-Elyptia-Workspace no válida".into())),
+    }
+}
+
+/// Fija el workspace del actor: el pedido (comprobando que es miembro) o el primero del usuario.
+async fn with_workspace(db: &Db, actor: Actor, user_id: i64, headers: &HeaderMap) -> Result<Actor> {
+    let requested = requested_workspace(headers)?;
+    let ws = db.resolve_workspace(user_id, requested).await?;
+    Ok(actor.in_workspace(Some(ws)))
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
@@ -409,6 +429,7 @@ impl FromRequestParts<AppState> for Auth {
                 .await?
                 .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
             token_policy(&actor.scope, &parts.method, parts.uri.path())?;
+            let actor = with_workspace(&state.db, actor, user.id, &parts.headers).await?;
             return Ok(Auth { actor, user, session_id: None });
         }
         if let Some(secret) = session_secret(&parts.headers) {
@@ -426,8 +447,9 @@ impl FromRequestParts<AppState> for Auth {
                     ))
                     .into());
                 }
+                let actor = with_workspace(&state.db, Actor::user(user.id), user.id, &parts.headers).await?;
                 return Ok(Auth {
-                    actor: Actor::user(user.id),
+                    actor,
                     user,
                     session_id: Some(session_id),
                 });
@@ -452,6 +474,7 @@ fn token_policy(scope: &Scope, method: &Method, path: &str) -> Result<()> {
     }
     let p = path.strip_prefix("/api/v1").unwrap_or(path);
     let account = p.starts_with("/tokens")
+        || p.starts_with("/workspaces")
         || p.starts_with("/auth/sessions")
         || p.starts_with("/auth/password")
         || p.starts_with("/backup")
@@ -728,6 +751,8 @@ struct ExportQuery {
     #[serde(default = "default_export_format")]
     format: String,
     space_id: Option<i64>,
+    /// Para descargas directas (enlaces sin cabecera): workspace que se exporta.
+    workspace_id: Option<i64>,
 }
 
 fn default_export_format() -> String {
@@ -745,19 +770,23 @@ fn file_slug(s: &str) -> String {
 }
 
 async fn export(State(st): State<AppState>, auth: Auth, Query(q): Query<ExportQuery>) -> Result<Response, ApiError> {
+    let actor = match q.workspace_id {
+        Some(ws) => auth.actor.in_workspace(Some(st.db.resolve_workspace(auth.user.id, Some(ws)).await?)),
+        None => auth.actor,
+    };
     let scope = match q.space_id {
-        Some(id) => file_slug(&st.db.get_space(&auth.actor, id).await?.name),
+        Some(id) => file_slug(&st.db.get_space(&actor, id).await?.name),
         None => "todo".into(),
     };
     let stamp = chrono::Local::now().format("%Y-%m-%d");
     let (mime, ext, bytes): (&str, &str, Vec<u8>) = match q.format.as_str() {
         "json" => {
-            let v = st.db.export_json(&auth.actor, q.space_id).await?;
+            let v = st.db.export_json(&actor, q.space_id).await?;
             ("application/json", "json", serde_json::to_vec_pretty(&v).map_err(|e| Error::Invalid(e.to_string()))?)
         }
-        "csv" => ("text/csv; charset=utf-8", "csv", st.db.export_tasks_csv(&auth.actor, q.space_id).await?.into_bytes()),
+        "csv" => ("text/csv; charset=utf-8", "csv", st.db.export_tasks_csv(&actor, q.space_id).await?.into_bytes()),
         "markdown" => {
-            let files = st.db.export_docs_markdown(&auth.actor, q.space_id).await?;
+            let files = st.db.export_docs_markdown(&actor, q.space_id).await?;
             ("application/zip", "zip", transfer::zip_files(&files).map_err(|e| Error::Invalid(format!("no se pudo crear el ZIP: {e}")))?)
         }
         other => return Err(Error::Invalid(format!("formato desconocido '{other}' (json, csv o markdown)")).into()),
@@ -904,11 +933,12 @@ async fn mcp(State(st): State<AppState>, parts: Parts, body: String) -> Result<R
         Error::Unauthorized("el endpoint MCP necesita 'Authorization: Bearer <token>'".into())
     })?;
     let ip = client_ip(&parts);
-    let TokenAuth { actor: who, .. } = st
+    let TokenAuth { user, actor: who } = st
         .db
         .token_user(token, ip.as_deref(), &user_agent(&parts.headers))
         .await?
         .ok_or_else(|| Error::Unauthorized("token no válido o revocado".into()))?;
+    let who = with_workspace(&st.db, who, user.id, &parts.headers).await?;
 
     let reply = match serde_json::from_str::<Value>(&body) {
         Ok(payload) => elyptia_mcp::handle_payload(&st.db, &who, payload).await,
@@ -974,6 +1004,18 @@ async fn web(uri: Uri) -> Response {
 }
 
 // ---------- Handlers: datos ----------
+
+async fn list_workspaces(State(st): State<AppState>, auth: Auth) -> ApiResult<Vec<WorkspaceInfo>> {
+    Ok(Json(st.db.workspace_list(auth.user.id).await?))
+}
+
+async fn create_workspace(State(st): State<AppState>, auth: Auth, Json(b): Json<NewWorkspace>) -> ApiResult<WorkspaceInfo> {
+    Ok(Json(st.db.create_workspace(&auth.actor, b).await?))
+}
+
+async fn update_workspace(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<WorkspacePatch>) -> ApiResult<WorkspaceInfo> {
+    Ok(Json(st.db.update_workspace(&auth.actor, id, b).await?))
+}
 
 async fn revision(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {
     Ok(Json(json!({ "rev": st.db.revision().await? })))
@@ -1385,13 +1427,28 @@ fn same_origin(headers: &HeaderMap) -> bool {
     !host.is_empty() && origin_host.eq_ignore_ascii_case(host)
 }
 
-async fn doc_ws(State(st): State<AppState>, auth: Auth, headers: HeaderMap, Path(id): Path<i64>, ws: WebSocketUpgrade) -> Result<Response, ApiError> {
+#[derive(Deserialize)]
+struct DocWsQuery {
+    workspace: Option<i64>,
+}
+
+async fn doc_ws(
+    State(st): State<AppState>,
+    auth: Auth,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<DocWsQuery>,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
     if !same_origin(&headers) {
         return Err(Error::Forbidden("origen no permitido".into()).into());
     }
-    let live = st.db.live_doc(&auth.actor, id).await?;
+    let requested = q.workspace.or(auth.actor.workspace_id);
+    let ws_id = st.db.resolve_workspace(auth.user.id, requested).await?;
+    let actor = auth.actor.in_workspace(Some(ws_id));
+    let live = st.db.live_doc(&actor, id).await?;
     let db = st.db.clone();
-    Ok(ws.on_upgrade(move |socket| collab_ws::session(db, auth.actor, live, socket)))
+    Ok(ws.on_upgrade(move |socket| collab_ws::session(db, actor, live, socket)))
 }
 
 // ---------- Handlers: fase 3 ----------

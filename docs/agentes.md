@@ -30,7 +30,8 @@ firma con el nombre de `ELYPTIA_AGENT`:
 ponerle **caducidad**. Un token limitado tampoco puede gestionar la cuenta (crear tokens, ver sesiones,
 descargar la copia). La tabla de tokens muestra cuándo, desde qué IP y con qué cliente se usó cada uno.
 
-Herramientas: `list_spaces`, `create_space`, `create_folder`, `create_list`, `list_tasks`,
+Herramientas: `list_spaces`, `list_workspaces`, `create_space`, `create_folder`, `create_list`,
+`list_tasks`,
 `get_task`, `create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`,
 `add_dependency`, `remove_dependency`, `start_timer`, `stop_timer`, `log_time`, `get_inbox`,
 `list_docs`, `get_doc`, `create_doc`, `update_doc` (Markdown), `list_sprints`, `create_sprint`,
@@ -43,3 +44,7 @@ prioridades (`"priority": "high"`), responsables (`"assignees": ["me"]`), repeti
 (`"fields": {"Cliente": "Acme", "Horas": 3}`). En los docs, una tarea se menciona con
 `[@Título](elyptia://task/12)`.
 Las **instrucciones para agentes** de cada espacio (Ajustes › Agentes) llegan al agente al conectarse.
+
+**Workspaces**: el MCP trabaja en un workspace a la vez. Por HTTP se elige con la cabecera
+`X-Elyptia-Workspace: <id>` (si falta, el primero del usuario); por stdio con `--workspace` o
+`ELYPTIA_WORKSPACE`. `list_workspaces` devuelve los disponibles con su rol.

@@ -9,6 +9,8 @@ cargo install --path crates/cli          # o usa target/release/elyptia
 elyptia login https://elyptia.example.org  # pide un token (Ajustes › Agentes)
 elyptia login --local                     # o la base de este equipo (modo «en este equipo»)
 
+elyptia workspace list                    # workspaces disponibles y el seleccionado
+elyptia workspace use 2                   # elegir workspace (id o nombre)
 elyptia add "Revisar PR vence:viernes !alta #backend @yo lista:Sprint"
 elyptia tasks --mine                      # también --list, --status, -q texto, --due viernes, --all
 elyptia show 12 · elyptia done 12 13 · elyptia edit 12 --status "En progreso" --due no
@@ -26,5 +28,6 @@ elyptia clickup                           # qué hay en ClickUp (pide un token p
 ```
 
 Todas las órdenes aceptan `--json`. También se configura con `ELYPTIA_URL` y `ELYPTIA_TOKEN` (o
-`--server`/`--token`), y `--local`/`ELYPTIA_DB` para la base local. El token se guarda en
+`--server`/`--token`), `--workspace`/`ELYPTIA_WORKSPACE` para elegir workspace, y
+`--local`/`ELYPTIA_DB` para la base local. El token se guarda en
 `~/.config/elyptia/cli.json` (permisos 600). La base local solo se usa si la eliges.

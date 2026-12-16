@@ -4,18 +4,20 @@
 
 import { api } from './api'
 import { syncState } from './offline'
+import { activeWorkspaceId } from './workspaceContext'
 import type { DocSummary, SpaceTree } from './types'
 
 const EVERY = 10 * 60_000
-let last = 0
+const lastByWorkspace = new Map<number | null, number>()
 let running = false
 
 const pause = () => new Promise((r) => setTimeout(r, 50))
 
 export async function prefetchForOffline(tree: SpaceTree[], docs: DocSummary[]) {
-  if (running || Date.now() - last < EVERY || !navigator.onLine || !syncState.online || syncState.pending > 0) return
+  const ws = activeWorkspaceId()
+  if (running || Date.now() - (lastByWorkspace.get(ws) ?? 0) < EVERY || !navigator.onLine || !syncState.online || syncState.pending > 0) return
   running = true
-  last = Date.now()
+  lastByWorkspace.set(ws, Date.now())
   const quiet = async (fn: () => Promise<unknown>) => {
     // Si se corta la conexión a medias, se deja para la próxima.
     if (!syncState.online) throw new Error('sin conexión')
@@ -35,7 +37,7 @@ export async function prefetchForOffline(tree: SpaceTree[], docs: DocSummary[]) 
     }
     for (const d of docs.filter((x) => x.id > 0)) await quiet(() => api.doc(d.id))
   } catch {
-    last = 0
+    lastByWorkspace.set(ws, 0)
   } finally {
     running = false
   }

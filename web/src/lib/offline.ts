@@ -28,6 +28,7 @@ import {
   type PendingOp,
 } from './syncOverlay'
 import type { AuthStatus, SpaceTree, TaskDetail, Task, TimeEntry } from './types'
+import { activeWorkspaceId, setActiveWorkspaceId } from './workspaceContext'
 
 export const syncState = reactive({
   /** Hay conexión con el servidor. */
@@ -44,6 +45,16 @@ export const syncState = reactive({
 /** Lecturas que no se guardan (cambian a cada momento o son descargas). */
 const NO_CACHE = [/^\/rev\b/, /^\/export/, /^\/backup/, /^\/import\//, /^\/push\/key/, /^\/auth\/sessions/]
 const MAX_CACHE = 400
+
+/** Claves globales del usuario (no dependen del workspace seleccionado). */
+const GLOBAL_CACHE = /^(\/auth\/|\/workspaces$|\/settings$)/
+
+/** Clave en IndexedDB: separada por workspace salvo las lecturas globales del usuario. */
+function cacheKey(path: string): string {
+  const ws = activeWorkspaceId()
+  if (ws === null || GLOBAL_CACHE.test(path)) return path
+  return `ws:${ws}:${path}`
+}
 
 let ops: PendingOp[] = []
 let ids: Record<number, number> = {}
@@ -70,7 +81,7 @@ export function isCacheable(path: string): boolean {
 
 let puts = 0
 export async function cachePut(path: string, data: unknown) {
-  await idbSet('cache', path, { at: Date.now(), data })
+  await idbSet('cache', cacheKey(path), { at: Date.now(), data })
   // De vez en cuando se borran las más antiguas.
   if (++puts % 50 === 0) {
     const keys = await idbKeys('cache')
@@ -83,7 +94,7 @@ export async function cachePut(path: string, data: unknown) {
 }
 
 export async function cacheGet<T>(path: string): Promise<T | undefined> {
-  return (await idbGet<{ data: T }>('cache', path))?.data
+  return (await idbGet<{ data: T }>('cache', cacheKey(path)))?.data
 }
 
 /** Usuario dueño de lo guardado: si entra otro, se borra todo. */
@@ -111,11 +122,17 @@ async function ctx(pending: PendingOp[]): Promise<OverlayCtx> {
   return { tree: cached ? overlayTree(cached, pending, me) : null, me }
 }
 
-/** Una tarea de alguna lista guardada (para abrirla sin conexión aunque no se abriera antes). */
+/** Una tarea de alguna lista guardada (del workspace activo) para abrirla sin conexión. */
 async function findCachedTask(id: number): Promise<Task | null> {
+  const ws = activeWorkspaceId()
+  const prefix = ws === null ? '' : `ws:${ws}:`
   for (const key of await idbKeys('cache')) {
-    if (!key.startsWith('/tasks?')) continue
-    const found = (await cacheGet<Task[]>(key))?.find((t) => t.id === id)
+    if (ws === null) {
+      if (key.startsWith('ws:')) continue
+    } else if (!key.startsWith(prefix)) continue
+    const logical = key.slice(prefix.length)
+    if (!logical.startsWith('/tasks?')) continue
+    const found = ((await idbGet<{ data: Task[] }>('cache', key))?.data ?? []).find((t) => t.id === id)
     if (found) return found
   }
   return null
@@ -135,7 +152,11 @@ export async function withPending<T>(path: string, data: T | null): Promise<T | 
     if (t) data = { ...t, subtasks: [], comments: [], statuses: [], blocked_by: [], blocking: [], time_entries: [], activity: [], mentioned_in: [], reminders: [] } as T
   }
   if (!ops.length) return data
-  const pending = ops.map((o) => remapOp(o, ids))
+  const ws = activeWorkspaceId()
+  const pending = ops
+    .map((o) => remapOp(o, ids))
+    .filter((o) => ws === null || o.workspaceId === undefined || o.workspaceId === null || o.workspaceId === ws)
+  if (!pending.length) return data
   const c = await ctx(pending)
   if (p === '/tree' && Array.isArray(data)) return c.tree as T
   if (p === '/tasks' && Array.isArray(data)) return overlayTaskList(query, data as Task[], pending, c) as T
@@ -173,7 +194,7 @@ export async function pointsToUnsent(path: string): Promise<boolean> {
 // ---------- Cola ----------
 
 /** Solo con conexión: la cuenta, importar y exportar, y las notificaciones push. */
-const ONLINE_ONLY = [/^\/auth\//, /^\/tokens/, /^\/import/, /^\/export/, /^\/backup/, /^\/push\//, /^\/settings\/test-notification/, /\/invites/, /\/members/]
+const ONLINE_ONLY = [/^\/auth\//, /^\/tokens/, /^\/workspaces/, /^\/import/, /^\/export/, /^\/backup/, /^\/push\//, /^\/settings\/test-notification/, /\/invites/, /\/members/]
 
 const NOUNS: Record<string, string> = {
   spaces: 'un espacio',
@@ -243,7 +264,7 @@ let tempSeq = 0
 /** Guarda un cambio para enviarlo después y devuelve el resultado provisional. */
 export async function enqueue(method: PendingOp['method'], path: string, body: Record<string, unknown> | undefined, label: string): Promise<unknown> {
   await load()
-  const op: PendingOp = { at: Date.now(), method, path, body, label }
+  const op: PendingOp = { at: Date.now(), method, path, body, label, workspaceId: activeWorkspaceId() }
   const newTemp = () => -(Date.now() * 100 + (tempSeq++ % 100))
   if (method === 'POST') {
     op.key = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -356,5 +377,6 @@ export async function flush(send: (op: PendingOp) => Promise<SendResult>, after?
 /** Para los tests. */
 export async function _resetForTests() {
   loaded = null
+  setActiveWorkspaceId(null)
   await clearOffline()
 }

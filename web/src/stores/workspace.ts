@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { randomColor, statusForDone } from '@/lib/format'
-import type { DocSummary, Folder, List, NewTask, SavedView, SpaceTree, Status, Task, TaskPatch, TimeEntry } from '@/lib/types'
+import type { DocSummary, Folder, List, NewTask, SavedView, SpaceTree, Status, Task, TaskPatch, TimeEntry, Workspace } from '@/lib/types'
+import { setActiveWorkspaceId } from '@/lib/workspaceContext'
 
 const POLL_MS = 2000
 
@@ -24,6 +25,11 @@ export const useWorkspace = defineStore('workspace', () => {
   const unread = ref(0)
   /** Docs de todos los espacios (para la barra lateral). */
   const docs = ref<DocSummary[]>([])
+  /** Workspaces del usuario y el seleccionado en este dispositivo. */
+  const workspaces = ref<Workspace[]>([])
+  const workspaceId = ref<number | null>(null)
+  const activeWorkspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? null)
+  let busyCheck: (() => boolean) | null = null
 
   const current = computed(() => (listId.value === null ? null : findList(listId.value)))
   const firstListId = computed(() => tree.value.find((s) => s.lists.length)?.lists[0]?.id ?? null)
@@ -110,6 +116,7 @@ export const useWorkspace = defineStore('workspace', () => {
 
   /** Consulta el contador de cambios y recarga cuando otro cliente modifica datos. */
   function startSync(isBusy: () => boolean) {
+    busyCheck = isBusy
     const gen = ++generation
     clearTimeout(pollTimer)
     const tick = async () => {
@@ -136,9 +143,7 @@ export const useWorkspace = defineStore('workspace', () => {
     clearTimeout(pollTimer)
   }
 
-  /** Olvida todo (al cerrar sesión). */
-  function reset() {
-    stopSync()
+  function clearData() {
     tree.value = []
     tasks.value = []
     views.value = []
@@ -149,6 +154,78 @@ export const useWorkspace = defineStore('workspace', () => {
     listId.value = null
     rev.value = null
     search.value = ''
+  }
+
+  /** Olvida todo (al cerrar sesión). */
+  function reset() {
+    stopSync()
+    clearData()
+    workspaces.value = []
+    workspaceId.value = null
+    setActiveWorkspaceId(null)
+  }
+
+  const savedKey = (userId: number) => `elyptia.workspace.${userId}`
+
+  function saveWorkspace(userId: number, id: number | null) {
+    if (id === null) localStorage.removeItem(savedKey(userId))
+    else localStorage.setItem(savedKey(userId), JSON.stringify(id))
+  }
+
+  /** Carga los workspaces del usuario y elige el guardado en este dispositivo (o el primero). */
+  async function loadWorkspaces(userId: number) {
+    workspaces.value = await api.workspaces()
+    let saved: number | null = null
+    try {
+      saved = JSON.parse(localStorage.getItem(savedKey(userId)) ?? 'null') as number | null
+    } catch {
+      saved = null
+    }
+    const chosen = workspaces.value.find((w) => w.id === saved) ?? workspaces.value[0] ?? null
+    workspaceId.value = chosen?.id ?? null
+    setActiveWorkspaceId(workspaceId.value)
+    if (chosen) saveWorkspace(userId, chosen.id)
+  }
+
+  async function loadWorkspaceData() {
+    await loadTree()
+    await Promise.all([loadTimer(), loadUnread(), loadDocs()])
+  }
+
+  /** Al entrar: carga workspaces, selecciona el activo y arranca la sincronización. */
+  async function initialize(userId: number, isBusy: () => boolean) {
+    stopSync()
+    clearData()
+    busyCheck = isBusy
+    await loadWorkspaces(userId)
+    await loadWorkspaceData()
+    startSync(isBusy)
+  }
+
+  /** Cambia de workspace: limpia todo el estado y recarga solo los datos del nuevo. */
+  async function switchWorkspace(id: number, userId: number) {
+    if (id === workspaceId.value) return true
+    stopSync()
+    clearData()
+    workspaceId.value = id
+    setActiveWorkspaceId(id)
+    saveWorkspace(userId, id)
+    await loadWorkspaceData()
+    startSync(busyCheck ?? (() => false))
+    return true
+  }
+
+  async function createWorkspace(name: string, userId: number): Promise<Workspace> {
+    const ws = await api.createWorkspace({ name, color: randomColor() })
+    workspaces.value = [...workspaces.value, ws]
+    await switchWorkspace(ws.id, userId)
+    return ws
+  }
+
+  async function renameWorkspace(id: number, name: string) {
+    const ws = await api.updateWorkspace(id, { name })
+    workspaces.value = workspaces.value.map((w) => (w.id === id ? ws : w))
+    return ws
   }
 
   /** Tras un cambio propio: actualiza el contador para no recargar dos veces. */
@@ -317,6 +394,9 @@ export const useWorkspace = defineStore('workspace', () => {
     timer,
     unread,
     docs,
+    workspaces,
+    workspaceId,
+    activeWorkspace,
     docsOf,
     docsIn,
     loadDocs,
@@ -342,6 +422,10 @@ export const useWorkspace = defineStore('workspace', () => {
     startSync,
     stopSync,
     reset,
+    initialize,
+    switchWorkspace,
+    createWorkspace,
+    renameWorkspace,
     createSpace,
     createList,
     renameSpace,

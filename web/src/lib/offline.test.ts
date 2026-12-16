@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { _resetForTests, cachePut, enqueue, flush, queueable, syncState, withPending, type SendResult } from './offline'
+import { _resetForTests, cacheGet, cachePut, enqueue, flush, queueable, syncState, withPending, type SendResult } from './offline'
 import type { PendingOp } from './syncOverlay'
+import { setActiveWorkspaceId } from './workspaceContext'
 import { makeTask } from '@/test/factories'
 
 describe('cola sin conexión', () => {
@@ -91,5 +92,36 @@ describe('cola sin conexión', () => {
     await enqueue('PATCH', '/tasks/1', { title: 'Cambiada' }, 'cambiar una tarea')
     const list = await withPending('/tasks?list_id=1', [makeTask({ id: 1, title: 'Original' })])
     expect(list![0]!.title).toBe('Cambiada')
+  })
+
+  it('separa caché y pendientes por workspace', async () => {
+    const space = (name: string) => ({
+      id: name === 'W1' ? 1 : 2,
+      name,
+      color: '#000',
+      position: 1,
+      created_at: '',
+      agent_instructions: '',
+      role: 'owner' as const,
+      folders: [],
+      lists: [],
+      fields: [],
+      members: [],
+    })
+    setActiveWorkspaceId(1)
+    await cachePut('/tree', [space('W1')])
+    await enqueue('PATCH', '/tasks/1', { title: 'Cambio de W1' }, 'cambiar una tarea')
+    setActiveWorkspaceId(2)
+    await cachePut('/tree', [space('W2')])
+    expect(await cacheGet('/tree')).toEqual([space('W2')])
+    // Un cambio pendiente de W1 no se ve en W2
+    const listW2 = await withPending('/tasks?list_id=1', [makeTask({ id: 1, title: 'Original' })])
+    expect(listW2![0]!.title).toBe('Original')
+    setActiveWorkspaceId(1)
+    expect(await cacheGet('/tree')).toEqual([space('W1')])
+    const listW1 = await withPending('/tasks?list_id=1', [makeTask({ id: 1, title: 'Original' })])
+    expect(listW1![0]!.title).toBe('Cambio de W1')
+    // Los cambios de workspaces no se encolan sin conexión (son de cuenta)
+    expect(queueable('POST', '/workspaces', { name: 'Nuevo' })).toBeNull()
   })
 })

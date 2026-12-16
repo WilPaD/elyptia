@@ -42,14 +42,33 @@ fn api_error(status: u16, body: &[u8]) -> anyhow::Error {
 }
 
 /// Petición a la API del servidor. Devuelve el cuerpo y el nombre de archivo propuesto.
-async fn http(url: &str, token: &str, method: &'static str, path: &str, body: Option<(&'static str, Vec<u8>)>) -> anyhow::Result<(Vec<u8>, Option<String>)> {
+async fn http(url: &str, token: &str, workspace: Option<i64>, method: &'static str, path: &str, body: Option<(&'static str, Vec<u8>)>) -> anyhow::Result<(Vec<u8>, Option<String>)> {
     let (full, token) = (format!("{url}/api/v1{path}"), token.to_string());
     tokio::task::spawn_blocking(move || -> anyhow::Result<(Vec<u8>, Option<String>)> {
         let auth = format!("Bearer {token}");
+        let ws = workspace.map(|w| w.to_string());
         let result = match (method, body) {
-            ("GET", _) => agent().get(&full).header("Authorization", &auth).call(),
-            (_, Some((mime, bytes))) => agent().post(&full).header("Authorization", &auth).header("Content-Type", mime).send(&bytes[..]),
-            (_, None) => agent().post(&full).header("Authorization", &auth).send_empty(),
+            ("GET", _) => {
+                let mut req = agent().get(&full).header("Authorization", &auth);
+                if let Some(w) = &ws {
+                    req = req.header("X-Elyptia-Workspace", w);
+                }
+                req.call()
+            }
+            (_, Some((mime, bytes))) => {
+                let mut req = agent().post(&full).header("Authorization", &auth).header("Content-Type", mime);
+                if let Some(w) = &ws {
+                    req = req.header("X-Elyptia-Workspace", w);
+                }
+                req.send(&bytes[..])
+            }
+            (_, None) => {
+                let mut req = agent().post(&full).header("Authorization", &auth);
+                if let Some(w) = &ws {
+                    req = req.header("X-Elyptia-Workspace", w);
+                }
+                req.send_empty()
+            }
         };
         let mut res = result.map_err(|e| anyhow!("no se pudo conectar con {full}: {e}"))?;
         let status = res.status().as_u16();
@@ -68,8 +87,8 @@ async fn http(url: &str, token: &str, method: &'static str, path: &str, body: Op
     .await?
 }
 
-async fn http_json(url: &str, token: &str, method: &'static str, path: &str, body: Option<(&'static str, Vec<u8>)>) -> anyhow::Result<Value> {
-    let (bytes, _) = http(url, token, method, path, body).await?;
+async fn http_json(url: &str, token: &str, workspace: Option<i64>, method: &'static str, path: &str, body: Option<(&'static str, Vec<u8>)>) -> anyhow::Result<Value> {
+    let (bytes, _) = http(url, token, workspace, method, path, body).await?;
     serde_json::from_slice(&bytes).context("respuesta del servidor no válida")
 }
 
@@ -95,12 +114,12 @@ pub async fn export(b: &Backend, format: &str, space: Option<(i64, String)>) -> 
     );
     let space_id = space.map(|(id, _)| id);
     match b {
-        Backend::Remote { url, token } => {
+        Backend::Remote { url, token, workspace } => {
             let q = match space_id {
                 Some(id) => format!("/export?format={format}&space_id={id}"),
                 None => format!("/export?format={format}"),
             };
-            let (bytes, name) = http(url, token, "GET", &q, None).await?;
+            let (bytes, name) = http(url, token, *workspace, "GET", &q, None).await?;
             Ok((bytes, name.unwrap_or(fallback)))
         }
         Backend::Local { db, who, .. } => {
@@ -117,9 +136,9 @@ pub async fn export(b: &Backend, format: &str, space: Option<(i64, String)>) -> 
 /// Importa un export JSON de Elyptia (crea espacios nuevos).
 pub async fn import_json(b: &Backend, data: Value, dry_run: bool) -> anyhow::Result<Value> {
     match b {
-        Backend::Remote { url, token } => {
+        Backend::Remote { url, token, workspace } => {
             let body = serde_json::to_vec(&data)?;
-            http_json(url, token, "POST", &format!("/import?dry_run={dry_run}"), Some(("application/json", body))).await
+            http_json(url, token, *workspace, "POST", &format!("/import?dry_run={dry_run}"), Some(("application/json", body))).await
         }
         Backend::Local { db, who, .. } => Ok(serde_json::to_value(db.import_json(who, &data, dry_run).await?)?),
     }
@@ -128,12 +147,12 @@ pub async fn import_json(b: &Backend, data: Value, dry_run: bool) -> anyhow::Res
 /// Importa tareas desde un CSV.
 pub async fn import_csv(b: &Backend, text: String, space_id: i64, list_id: Option<i64>, dry_run: bool) -> anyhow::Result<Value> {
     match b {
-        Backend::Remote { url, token } => {
+        Backend::Remote { url, token, workspace } => {
             let mut q = format!("/import/csv?space_id={space_id}&dry_run={dry_run}");
             if let Some(l) = list_id {
                 q.push_str(&format!("&list_id={l}"));
             }
-            http_json(url, token, "POST", &q, Some(("text/csv; charset=utf-8", text.into_bytes()))).await
+            http_json(url, token, *workspace, "POST", &q, Some(("text/csv; charset=utf-8", text.into_bytes()))).await
         }
         Backend::Local { db, who, .. } => {
             let opts = elyptia_core::csv_import::CsvOptions { space_id, list_id };
@@ -150,9 +169,9 @@ fn clickup_base() -> String {
 /// Lo que hay en ClickUp (workspaces y espacios con sus tareas).
 pub async fn clickup_preview(b: &Backend, cu_token: &str) -> anyhow::Result<Value> {
     match b {
-        Backend::Remote { url, token } => {
+        Backend::Remote { url, token, workspace } => {
             let body = serde_json::to_vec(&json!({ "token": cu_token }))?;
-            http_json(url, token, "POST", "/import/clickup/preview", Some(("application/json", body))).await
+            http_json(url, token, *workspace, "POST", "/import/clickup/preview", Some(("application/json", body))).await
         }
         Backend::Local { .. } => {
             let (base, cu) = (clickup_base(), cu_token.to_string());
@@ -166,13 +185,13 @@ pub async fn clickup_preview(b: &Backend, cu_token: &str) -> anyhow::Result<Valu
 /// Importa de ClickUp; `on_progress` recibe el paso actual y las llamadas hechas.
 pub async fn clickup_import(b: &Backend, req: clickup::ImportRequest, on_progress: impl Fn(&str, u32)) -> anyhow::Result<Value> {
     match b {
-        Backend::Remote { url, token } => {
+        Backend::Remote { url, token, workspace } => {
             let body = serde_json::to_vec(&req)?;
-            let started = http_json(url, token, "POST", "/import/clickup", Some(("application/json", body))).await?;
+            let started = http_json(url, token, *workspace, "POST", "/import/clickup", Some(("application/json", body))).await?;
             let job = started["job_id"].as_str().ok_or_else(|| anyhow!("el servidor no devolvió el trabajo"))?.to_string();
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                let st = http_json(url, token, "GET", &format!("/import/jobs/{job}"), None).await?;
+                let st = http_json(url, token, *workspace, "GET", &format!("/import/jobs/{job}"), None).await?;
                 match st["status"].as_str() {
                     Some("done") => return Ok(st["report"].clone()),
                     Some("error") => anyhow::bail!("{}", st["error"].as_str().unwrap_or("la importación falló")),
