@@ -1375,7 +1375,7 @@ async fn equipo_invitaciones_por_enlace() {
     // Cualquiera con el enlace ve de qué es (sin entrar)
     let mut anon = Client::new(&app);
     let info = anon.get(&format!("/api/v1/invites/{token}")).await;
-    assert_eq!((info.status, info.json["role"].clone()), (StatusCode::OK, json!("editor")));
+    assert_eq!((info.status, info.json["role"].clone()), (StatusCode::OK, json!("member")));
     // Acepta creando su cuenta: queda con sesión y ve el espacio
     let r = anon.post(&format!("/api/v1/invites/{token}/accept"), json!({ "username": "luis", "name": "Luis", "password": PASSWORD })).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
@@ -1529,4 +1529,121 @@ async fn workspaces_y_aislamiento() {
     assert_eq!(spaces2["spaces"][0]["workspace_id"], ws2);
     let workspaces = parse(&bot.post("/mcp", call("list_workspaces", json!({}))).await);
     assert_eq!(workspaces["workspaces"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn equipo_del_workspace_y_acceso_por_espacio() {
+    let (app, state, mut ana) = logged_in().await;
+    let luis = state
+        .db
+        .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: PASSWORD.into() })
+        .await
+        .unwrap();
+    let r = ana.post("/api/v1/spaces", json!({ "name": "Secreto" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let space2 = r.json["id"].as_i64().unwrap();
+
+    // Añadir a Luis al workspace con acceso solo al espacio inicial
+    let r = ana
+        .post(
+            "/api/v1/workspaces/1/members",
+            json!({ "username": "luis", "role": "member", "all_spaces": false, "space_ids": [1] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((r.json["role"].clone(), r.json["all_spaces"].clone()), (json!("member"), json!(false)));
+    assert_eq!(r.json["space_ids"], json!([1]));
+
+    let mut c_luis = Client::new(&app);
+    let r = c_luis
+        .post("/api/v1/auth/login", json!({ "username": "luis", "password": PASSWORD }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let tree = c_luis.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(c_luis.get(&format!("/api/v1/spaces/{space2}")).await.status, StatusCode::NOT_FOUND);
+
+    // Todos los espacios → aparece el nuevo; luego solo el nuevo
+    let r = ana
+        .send("PATCH", &format!("/api/v1/workspaces/1/members/{}", luis.id), Some(json!({ "all_spaces": true })))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["all_spaces"], true);
+    let tree = c_luis.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().len(), 2);
+    let r = ana
+        .send(
+            "PATCH",
+            &format!("/api/v1/workspaces/1/members/{}", luis.id),
+            Some(json!({ "all_spaces": false, "space_ids": [space2] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["space_ids"], json!([space2]));
+    let tree = c_luis.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect::<Vec<_>>(), vec![space2]);
+    // Un miembro no administra el equipo
+    assert_eq!(
+        c_luis
+            .post(
+                "/api/v1/workspaces/1/members",
+                json!({ "username": "nadie", "role": "member" })
+            )
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let members = ana.get("/api/v1/workspaces/1/members").await.json;
+    assert_eq!(members.as_array().unwrap().len(), 2);
+
+    // Invitación a un espacio concreto
+    let inv = ana
+        .post(
+            "/api/v1/workspaces/1/invites",
+            json!({ "role": "member", "all_spaces": false, "space_ids": [space2] }),
+        )
+        .await;
+    assert_eq!(inv.status, StatusCode::OK, "{}", inv.text);
+    let token = inv.json["token"].as_str().unwrap().to_string();
+    assert_eq!(inv.json["space_ids"], json!([space2]));
+    let mut anon = Client::new(&app);
+    let info = anon.get(&format!("/api/v1/invites/{token}")).await;
+    assert_eq!(info.status, StatusCode::OK, "{}", info.text);
+    assert_eq!(info.json["workspace_name"], "Mi espacio de trabajo");
+    assert_eq!(info.json["role"], "member");
+    assert_eq!(info.json["space_names"], json!(["Secreto"]));
+    let r = anon
+        .post(
+            &format!("/api/v1/invites/{token}/accept"),
+            json!({ "username": "marta", "name": "Marta", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((r.json["workspace_id"].clone(), r.json["space_id"].clone()), (json!(1), json!(space2)));
+    let cookie = r
+        .headers
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|c| c.split(';').next())
+        .and_then(|c| c.split('=').nth(1))
+        .map(str::to_string);
+    anon.cookie = cookie;
+    let tree = anon.get("/api/v1/tree").await.json;
+    assert_eq!(tree.as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect::<Vec<_>>(), vec![space2]);
+
+    // Invitación como administrador: todos los espacios
+    let inv2 = ana
+        .post("/api/v1/workspaces/1/invites", json!({ "role": "admin" }))
+        .await
+        .json["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let info2 = anon.get(&format!("/api/v1/invites/{inv2}")).await;
+    assert_eq!((info2.json["role"].clone(), info2.json["all_spaces"].clone()), (json!("admin"), json!(true)));
+    // Revocar una invitación pendiente
+    let pending = ana.get("/api/v1/workspaces/1/invites").await.json;
+    let id = pending[0]["id"].as_i64().unwrap();
+    assert_eq!(ana.send("DELETE", &format!("/api/v1/invites/{id}"), None).await.status, StatusCode::NO_CONTENT);
+    assert!(ana.get("/api/v1/workspaces/1/invites").await.json.as_array().unwrap().is_empty());
 }

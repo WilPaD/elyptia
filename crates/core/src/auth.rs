@@ -176,19 +176,16 @@ impl Db {
         .fetch_one(&mut *tx)
         .await?;
 
-        // Todo usuario pertenece al workspace inicial: el primero (administrador) como propietario.
-        sqlx::query("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (1, ?, ?)")
-            .bind(user.id)
-            .bind(if first { "owner" } else { "member" })
-            .execute(&mut *tx)
-            .await?;
-
         let orphans: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM spaces WHERE id NOT IN (SELECT space_id FROM space_members)",
         )
         .fetch_one(&mut *tx)
         .await?;
         if first && orphans > 0 {
+            sqlx::query("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (1, ?, 'owner')")
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await?;
             sqlx::query(
                 "INSERT INTO space_members (space_id, user_id, role)
                  SELECT id, ?, 'owner' FROM spaces WHERE id NOT IN (SELECT space_id FROM space_members)",
@@ -197,11 +194,31 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         } else {
+            // El resto de cuentas tiene su propio workspace personal (aislado del primero).
+            let workspace_id: i64 = if first {
+                sqlx::query_scalar("SELECT id FROM workspaces ORDER BY id LIMIT 1")
+                    .fetch_one(&mut *tx)
+                    .await?
+            } else {
+                let ws: i64 = sqlx::query_scalar(
+                    "INSERT INTO workspaces (name, color) VALUES ('Personal', '#14b8a6') RETURNING id",
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')")
+                    .bind(ws)
+                    .bind(user.id)
+                    .execute(&mut *tx)
+                    .await?;
+                ws
+            };
             let space_id: i64 = sqlx::query_scalar(
-                "INSERT INTO spaces (name, color, position)
-                 VALUES ('Personal', '#14b8a6', (SELECT COALESCE(MAX(position), 0) + 1 FROM spaces))
+                "INSERT INTO spaces (workspace_id, name, color, position)
+                 VALUES (?, 'Personal', '#14b8a6', (SELECT COALESCE(MAX(position), 0) + 1 FROM spaces WHERE workspace_id = ?))
                  RETURNING id",
             )
+            .bind(workspace_id)
+            .bind(workspace_id)
             .fetch_one(&mut *tx)
             .await?;
             sqlx::query("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')")

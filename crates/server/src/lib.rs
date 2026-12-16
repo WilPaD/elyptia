@@ -251,6 +251,12 @@ fn api_v1() -> Router<AppState> {
         // Datos
         .route("/workspaces", get(list_workspaces).post(create_workspace))
         .route("/workspaces/{id}", patch(update_workspace))
+        .route("/workspaces/{id}/members", get(list_workspace_members).post(add_workspace_member))
+        .route(
+            "/workspaces/{id}/members/{user_id}",
+            patch(update_workspace_member).delete(remove_workspace_member),
+        )
+        .route("/workspaces/{id}/invites", get(list_workspace_invites).post(create_workspace_invite))
         .route("/rev", get(revision))
         .route("/tree", get(tree))
         .route("/spaces", post(create_space))
@@ -1017,6 +1023,46 @@ async fn update_workspace(State(st): State<AppState>, auth: Auth, Path(id): Path
     Ok(Json(st.db.update_workspace(&auth.actor, id, b).await?))
 }
 
+async fn list_workspace_members(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<elyptia_core::team::WorkspaceMember>> {
+    Ok(Json(st.db.workspace_members(&auth.actor, id).await?))
+}
+
+async fn add_workspace_member(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<elyptia_core::team::AddWorkspaceMember>,
+) -> ApiResult<elyptia_core::team::WorkspaceMember> {
+    Ok(Json(st.db.add_workspace_member(&auth.actor, id, b).await?))
+}
+
+async fn update_workspace_member(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, user_id)): Path<(i64, i64)>,
+    Json(b): Json<elyptia_core::team::WorkspaceMemberPatch>,
+) -> ApiResult<elyptia_core::team::WorkspaceMember> {
+    Ok(Json(st.db.update_workspace_member(&auth.actor, id, user_id, b).await?))
+}
+
+async fn remove_workspace_member(State(st): State<AppState>, auth: Auth, Path((id, user_id)): Path<(i64, i64)>) -> Empty {
+    st.db.remove_workspace_member(&auth.actor, id, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_workspace_invites(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<elyptia_core::team::Invite>> {
+    Ok(Json(st.db.list_workspace_invites(&auth.actor, id).await?))
+}
+
+async fn create_workspace_invite(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(b): Json<elyptia_core::team::NewWorkspaceInvite>,
+) -> ApiResult<elyptia_core::team::CreatedInvite> {
+    Ok(Json(st.db.create_workspace_invite(&auth.actor, id, b).await?))
+}
+
 async fn revision(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {
     Ok(Json(json!({ "rev": st.db.revision().await? })))
 }
@@ -1404,16 +1450,16 @@ async fn accept_invite(State(st): State<AppState>, request: axum::extract::Reque
     let has_credentials = bearer(&parts.headers).is_some() || session_secret(&parts.headers).is_some();
     if has_credentials {
         if let Ok(auth) = Auth::from_request_parts(&mut parts, &st).await {
-            let space = st.db.accept_invite(auth.user.id, &key).await?;
-            return Ok(Json(json!({ "space_id": space, "user": st.db.get_user(auth.user.id).await? })).into_response());
+            let res = st.db.accept_invite(auth.user.id, &key).await?;
+            return Ok(Json(json!({ "workspace_id": res.workspace_id, "space_id": res.space_id, "user": st.db.get_user(auth.user.id).await? })).into_response());
         }
     }
     let bytes = axum::body::to_bytes(body, 64 * 1024).await.map_err(|_| Error::Invalid("cuerpo no válido".into()))?;
     let signup: elyptia_core::team::InviteSignup = serde_json::from_slice(&bytes)
         .map_err(|_| Error::Invalid("indica usuario, nombre y contraseña para crear tu cuenta".into()))?;
-    let (user, space) = st.db.accept_invite_signup(&key, signup).await?;
+    let (user, res) = st.db.accept_invite_signup(&key, signup).await?;
     let cookie = start_session(&st, &user, &parts.headers).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "space_id": space, "user": user }))).into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "workspace_id": res.workspace_id, "space_id": res.space_id, "user": user }))).into_response())
 }
 
 // ---------- Edición colaborativa ----------

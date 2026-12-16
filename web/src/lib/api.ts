@@ -46,6 +46,7 @@ import type {
   TokenInfo,
   User,
   Workspace,
+  WorkspaceMember,
 } from './types'
 
 import { activeWorkspaceId } from './workspaceContext'
@@ -315,6 +316,23 @@ export const api = {
   createWorkspace: (body: { name: string; color?: string }) => request<Workspace>('POST', '/workspaces', body),
   updateWorkspace: (id: number, patch: { name?: string; color?: string }) =>
     request<Workspace>('PATCH', `/workspaces/${id}`, patch),
+  workspaceMembers: (id: number) => request<WorkspaceMember[]>('GET', `/workspaces/${id}/members`),
+  addWorkspaceMember: (
+    id: number,
+    body: { username: string; role?: string; all_spaces?: boolean; space_ids?: number[] },
+  ) => request<WorkspaceMember>('POST', `/workspaces/${id}/members`, body),
+  updateWorkspaceMember: (
+    id: number,
+    userId: number,
+    body: { role?: string; all_spaces?: boolean; space_ids?: number[] },
+  ) => request<WorkspaceMember>('PATCH', `/workspaces/${id}/members/${userId}`, body),
+  removeWorkspaceMember: (id: number, userId: number) =>
+    request<void>('DELETE', `/workspaces/${id}/members/${userId}`),
+  workspaceInvites: (id: number) => request<Invite[]>('GET', `/workspaces/${id}/invites`),
+  createWorkspaceInvite: (
+    id: number,
+    body: { role?: string; days?: number; person_id?: number; all_spaces?: boolean; space_ids?: number[] },
+  ) => request<Invite & { token: string }>('POST', `/workspaces/${id}/invites`, body),
 
   // Datos
   revision: () => request<{ rev: number }>('GET', '/rev'),
@@ -371,7 +389,11 @@ export const api = {
   revokeInvite: (id: number) => request<void>('DELETE', `/invites/${id}`),
   inviteInfo: (token: string) => request<InviteInfo>('GET', `/invites/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, body: { username?: string; name?: string; password?: string } = {}) =>
-    request<{ space_id: number | null; user: User }>('POST', `/invites/${encodeURIComponent(token)}/accept`, body),
+    request<{ workspace_id: number; space_id: number | null; user: User }>(
+      'POST',
+      `/invites/${encodeURIComponent(token)}/accept`,
+      body,
+    ),
   createField: (spaceId: number, body: { name: string; kind: FieldKind; options?: Partial<FieldOption>[]; list_id?: number | null; folder_id?: number | null }) =>
     request<CustomField>('POST', `/spaces/${spaceId}/fields`, body),
   updateField: (id: number, patch: { name?: string; options?: Partial<FieldOption>[]; position?: number }) =>

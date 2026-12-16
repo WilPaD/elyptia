@@ -360,7 +360,7 @@ impl Db {
             }
             // En nombre de quien la creó (o de quien administra el espacio).
             let owner: Option<i64> = sqlx::query_scalar(
-                "SELECT user_id FROM space_members WHERE space_id = ? AND (user_id = ? OR role = 'owner') ORDER BY user_id = ? DESC LIMIT 1",
+                "SELECT user_id FROM effective_space_members WHERE space_id = ? AND (user_id = ? OR role = 'owner') ORDER BY user_id = ? DESC LIMIT 1",
             )
             .bind(rule.space_id)
             .bind(created_by)

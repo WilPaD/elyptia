@@ -36,7 +36,11 @@ onMounted(async () => {
   }
 })
 
-const roleLabel = computed(() => (info.value?.role === 'owner' ? 'propietario' : 'editor'))
+const roleLabel = computed(
+  () =>
+    ({ owner: 'propietario', admin: 'administrador', member: 'miembro', editor: 'editor' })[info.value?.role ?? 'member'] ??
+    info.value?.role,
+)
 
 async function accept() {
   error.value = null
@@ -45,9 +49,13 @@ async function accept() {
     const r = session.authenticated
       ? await api.acceptInvite(token.value)
       : await api.acceptInvite(token.value, { name: name.value, username: username.value, password: password.value })
-    session.signedIn(r.user)
-    await ws.loadTree()
-    await ws.loadDocs()
+    if (session.authenticated) {
+      session.signedIn(r.user)
+      await ws.enterWorkspace(r.workspace_id, r.user.id)
+    } else {
+      ws.preferWorkspace(r.workspace_id)
+      session.signedIn(r.user)
+    }
     await router.replace(r.space_id ? { name: 'space', params: { spaceId: r.space_id } } : { name: 'home' })
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -67,10 +75,15 @@ async function accept() {
         <RouterLink :to="{ name: 'home' }" class="center">Ir a Elyptia</RouterLink>
       </template>
       <template v-else-if="info">
-        <h1>Únete a «{{ info.space_name }}»</h1>
+        <h1>Únete a «{{ info.workspace_name }}»</h1>
         <p class="muted center">
           <template v-if="info.invited_by">{{ info.invited_by }} te invita</template><template v-else>Te invitan</template>
-          como {{ roleLabel }}. El enlace caduca el {{ fmtDateTime(info.expires_at) }}.
+          como {{ roleLabel }}.
+          <template v-if="info.role === 'member' && info.all_spaces">Tendrás acceso a todos los espacios.</template>
+          <template v-else-if="info.role === 'member' && info.space_names.length">
+            Tendrás acceso a: {{ info.space_names.join(', ') }}.
+          </template>
+          El enlace caduca el {{ fmtDateTime(info.expires_at) }}.
         </p>
         <template v-if="session.authenticated">
           <p v-if="info.person_name" class="hint center">

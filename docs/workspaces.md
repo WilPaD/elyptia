@@ -72,6 +72,12 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
   siempre la aplica el servidor.
 - El administrador del servidor sigue siendo independiente del workspace: gestiona cuentas,
   servidor y copias.
+- **Implementación actual (fase 5.3):** `workspace_members.all_spaces` indica si un miembro ve todos
+  los espacios; los propietarios y administradores del workspace los ven todos siempre. La vista
+  `effective_space_members` combina roles de workspace, `all_spaces` y los permisos explícitos de
+  `space_members`. Las invitaciones viven en `workspace_invites` y `workspace_invite_spaces` (las
+  antiguas por espacio se migraron conservando enlace y caducidad). Cada cuenta nueva tiene su
+  propio workspace personal para aislar sus espacios de los del administrador.
 
 ### Grupos
 
@@ -90,7 +96,8 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
 ## Aislamiento entre workspaces
 
 - **Interfaz:** selector de workspace arriba/barra lateral; al cambiar se reinician store, árbol,
-  tareas, búsqueda, bandeja, notificaciones y estado de sincronización.
+  tareas, búsqueda, bandeja, notificaciones y estado de sincronización. En **Ajustes › Espacio de
+  trabajo** (o desde el menú del selector) se gestionan miembros, acceso por espacio e invitaciones.
 - **API:** las rutas de datos llevan la cabecera `X-Elyptia-Workspace` y el servidor comprueba la
   pertenencia; nunca se devuelve información de otro workspace.
 - **Offline:** la caché de IndexedDB y la cola de cambios se guardan separadas por workspace; lo

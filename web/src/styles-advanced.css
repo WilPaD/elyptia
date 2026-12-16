@@ -421,3 +421,9 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .ws-item.active { background: var(--accent-soft); }
 .ws-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-menu-sep { border-top: 1px solid var(--border); margin: 5px 0; }
+
+/* Acceso por espacios de los miembros del workspace */
+.ws-member { align-items: flex-start; }
+.ws-access { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; }
+.ws-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.ws-check input { accent-color: var(--accent); margin: 0; }

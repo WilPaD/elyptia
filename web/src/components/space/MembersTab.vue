@@ -165,7 +165,7 @@ async function revoke(i: Invite) {
         <div v-for="i in invites" :key="i.id" class="member-row">
           <Link2 :size="14" class="muted" />
           <span class="member-name">
-            {{ i.person_name ? `Para ${i.person_name}` : i.role === 'owner' ? 'Como propietario' : 'Como editor' }}
+            {{ i.person_name ? `Para ${i.person_name}` : i.role === 'owner' ? 'Como propietario' : i.role === 'admin' ? 'Como administrador' : 'Como miembro' }}
             <span class="muted small">· caduca {{ fmtDateTime(i.expires_at) }}<template v-if="i.created_by_name"> · de {{ i.created_by_name }}</template></span>
           </span>
           <button class="icon-btn danger" title="Anular la invitación" @click="revoke(i)"><Trash2 :size="14" /></button>
