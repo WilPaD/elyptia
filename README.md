@@ -107,6 +107,7 @@ Requisitos completos, estructura del código y pruebas: [docs/desarrollo.md](doc
 | [cli.md](docs/cli.md) | Todas las órdenes de la CLI |
 | [importar-exportar.md](docs/importar-exportar.md) | Formatos y qué se importa |
 | [seguridad.md](docs/seguridad.md) | Contraseñas, sesiones, tokens y permisos |
+| [workspaces.md](docs/workspaces.md) | Modelo de workspaces, espacios, roles, permisos y grupos |
 | [api.md](docs/api.md) | API REST v1 |
 | [desarrollo.md](docs/desarrollo.md) | Compilar, estructura y pruebas |
 | [ROADMAP.md](docs/ROADMAP.md) | Lo hecho y lo que viene |
