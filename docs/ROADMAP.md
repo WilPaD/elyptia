@@ -129,6 +129,52 @@ Decisiones y pendientes de la 4.3:
 - Lo que se guarda para trabajar sin conexión se precarga como mucho cada 10 minutos; un doc o
   una lista creados en otro dispositivo después no están hasta la siguiente precarga.
 
+## Fase 5: workspaces, roles y permisos
+
+Base para la colaboración y para funcionalidades como crear ramas desde una tarea. El modelo está
+documentado en [workspaces.md](workspaces.md).
+
+### Fase 5.0: modelo ✅
+
+- [x] Jerarquía Workspace → Espacio → tareas y decisiones de roles, permisos, grupos, invitaciones
+  y aislamiento entre workspaces ([workspaces.md](workspaces.md))
+
+### Fase 5.1: workspaces en la base de datos
+
+- [ ] Tabla `workspaces`, `spaces.workspace_id`, pertenencia al workspace y migración de los datos
+  actuales a un workspace inicial
+- [ ] Pruebas de migración con copias de bases reales
+
+### Fase 5.2: selector y aislamiento
+
+- [ ] Selector de workspace al abrir la app, crear/cambiar/renombrar y recordar el último usado
+- [ ] API, MCP, CLI, búsqueda, bandeja, revisiones y caché offline aislados por workspace
+
+### Fase 5.3: miembros e invitaciones
+
+- [ ] Miembros e invitaciones a nivel de workspace
+- [ ] Acceso por espacio (público/privado) conservando la visibilidad actual
+
+### Fase 5.4: roles y permisos
+
+- [ ] Roles de workspace y de espacio; catálogo de permisos y comprobaciones centralizadas en el
+  servidor
+- [ ] Corrección de permisos de edición de espacio (`update_space`) y acciones según permisos en la
+  interfaz
+
+### Fase 5.5: grupos de usuarios
+
+- [ ] Grupos por workspace y asignación de permisos a grupos
+
+### Fase 5.6: paneles administrativos
+
+- [ ] Ajustes del workspace (General, Miembros, Grupos, Roles y permisos, Espacios, Zona peligrosa)
+- [ ] Ajustes del espacio (General, Acceso, Permisos y, más adelante, Desarrollo)
+
+### Fase 5.7: cierre
+
+- [ ] Pruebas completas, documentación y publicación como `0.2.0`
+
 ## Mejoras menores
 
 Pendientes de las fases anteriores. Se pueden intercalar entre las etapas de la fase 4.
