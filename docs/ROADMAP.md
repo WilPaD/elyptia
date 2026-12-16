@@ -139,11 +139,11 @@ documentado en [workspaces.md](workspaces.md).
 - [x] Jerarquía Workspace → Espacio → tareas y decisiones de roles, permisos, grupos, invitaciones
   y aislamiento entre workspaces ([workspaces.md](workspaces.md))
 
-### Fase 5.1: workspaces en la base de datos
+### Fase 5.1: workspaces en la base de datos ✅
 
-- [ ] Tabla `workspaces`, `spaces.workspace_id`, pertenencia al workspace y migración de los datos
-  actuales a un workspace inicial
-- [ ] Pruebas de migración con copias de bases reales
+- [x] Tabla `workspaces`, `spaces.workspace_id`, pertenencia al workspace y migración de los datos
+  actuales a un workspace inicial (`0015_workspaces.sql`)
+- [x] Pruebas de migración con copias de bases reales y conservación de la visibilidad actual
 
 ### Fase 5.2: selector y aislamiento
 
