@@ -132,7 +132,10 @@ impl Db {
         qb.push_bind(a.user_id).push(
             " AND a.space_id IN (SELECT space_id FROM space_members WHERE user_id = ",
         );
-        qb.push_bind(a.user_id).push(")").push(a.scope.space_sql("a.space_id"));
+        qb.push_bind(a.user_id)
+            .push(")")
+            .push(a.scope.space_sql("a.space_id"))
+            .push(a.workspace_space_sql("a.space_id"));
         if unread_only {
             qb.push(" AND n.read_at IS NULL");
         }
@@ -156,8 +159,9 @@ impl Db {
         Ok(sqlx::query_scalar(&format!(
             "SELECT COUNT(*) FROM notifications n JOIN activity a ON a.id = n.activity_id
              WHERE n.user_id = ?1 AND n.read_at IS NULL
-               AND a.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1){}",
-            a.scope.space_sql("a.space_id")
+               AND a.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1){}{}",
+            a.scope.space_sql("a.space_id"),
+            a.workspace_space_sql("a.space_id")
         ))
         .bind(a.user_id)
         .fetch_one(&self.pool)
@@ -170,6 +174,12 @@ impl Db {
             "UPDATE notifications SET read_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE read_at IS NULL AND user_id = ",
         );
         qb.push_bind(a.user_id);
+        if a.workspace_id.is_some() {
+            qb.push(format!(
+                " AND activity_id IN (SELECT id FROM activity WHERE 1{})",
+                a.workspace_space_sql("space_id")
+            ));
+        }
         if a.scope.spaces.is_some() {
             qb.push(format!(" AND activity_id IN (SELECT id FROM activity WHERE 1{})", a.scope.space_sql("space_id")));
         }

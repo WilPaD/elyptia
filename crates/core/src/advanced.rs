@@ -71,7 +71,7 @@ impl Db {
                AND (?2 IS NULL OR d.space_id = ?2)
                AND (?3 IS NULL OR d.title LIKE ?3 OR d.content_text LIKE ?3)
              ORDER BY d.position, d.id",
-            a.scope.space_sql("d.space_id")
+            format!("{}{}", a.scope.space_sql("d.space_id"), a.workspace_space_sql("d.space_id"))
         ))
         .bind(a.user_id)
         .bind(space_id)
@@ -484,8 +484,15 @@ impl Db {
         .await?)
     }
 
-    /// Cada usuario borra solo sus recordatorios.
+    /// Cada usuario borra solo sus recordatorios (de una tarea accesible en su workspace).
     pub async fn delete_reminder(&self, a: &Actor, id: i64) -> Result<()> {
+        let task_id: Option<i64> = sqlx::query_scalar("SELECT task_id FROM reminders WHERE id = ? AND user_id = ?")
+            .bind(id)
+            .bind(a.user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let task_id = task_id.ok_or_else(|| Error::NotFound(format!("recordatorio {id}")))?;
+        self.get_task(a, task_id).await.map_err(|_| Error::NotFound(format!("recordatorio {id}")))?;
         let n = sqlx::query("DELETE FROM reminders WHERE id = ? AND user_id = ?")
             .bind(id)
             .bind(a.user_id)

@@ -262,7 +262,12 @@ impl Db {
     pub async fn start_timer_at(&self, a: &Actor, task_id: i64, at: Option<DateTime<Utc>>) -> Result<TimeEntry> {
         self.get_task(a, task_id).await?;
         let at = client_now(at);
-        self.stop_timer_at(a, Some(at)).await?;
+        // Solo hay un temporizador por usuario: al iniciar otro se para el que estuviera en marcha.
+        sqlx::query("UPDATE time_entries SET ended_at = MAX(started_at, ?) WHERE user_id = ? AND ended_at IS NULL")
+            .bind(ts(at))
+            .bind(a.user_id)
+            .execute(&self.pool)
+            .await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO time_entries (task_id, user_id, started_at, via) VALUES (?, ?, ?, ?) RETURNING id",
         )
@@ -283,11 +288,14 @@ impl Db {
     /// Como `stop_timer`, con la hora en que se pulsó (nunca antes de que empezara).
     pub async fn stop_timer_at(&self, a: &Actor, at: Option<DateTime<Utc>>) -> Result<Option<TimeEntry>> {
         let at = client_now(at);
-        let id: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM time_entries WHERE user_id = ? AND ended_at IS NULL")
-                .bind(a.user_id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let ws_only = a.workspace_space_sql("l.space_id");
+        let id: Option<i64> = sqlx::query_scalar(&format!(
+            "SELECT e.id FROM time_entries e JOIN tasks t ON t.id = e.task_id JOIN lists l ON l.id = t.list_id
+             WHERE e.user_id = ? AND e.ended_at IS NULL{ws_only} ORDER BY e.id LIMIT 1"
+        ))
+        .bind(a.user_id)
+        .fetch_optional(&self.pool)
+        .await?;
         let Some(id) = id else { return Ok(None) };
         sqlx::query("UPDATE time_entries SET ended_at = MAX(started_at, ?) WHERE id = ?")
             .bind(ts(at))
@@ -330,8 +338,15 @@ impl Db {
         self.time_entry(id).await
     }
 
-    /// Cada usuario solo borra sus propios registros.
+    /// Cada usuario solo borra sus propios registros (de tareas accesibles en su workspace).
     pub async fn delete_time_entry(&self, a: &Actor, id: i64) -> Result<()> {
+        let task_id: Option<i64> = sqlx::query_scalar("SELECT task_id FROM time_entries WHERE id = ? AND user_id = ?")
+            .bind(id)
+            .bind(a.user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let task_id = task_id.ok_or_else(|| Error::NotFound(format!("registro de tiempo {id}")))?;
+        self.get_task(a, task_id).await.map_err(|_| Error::NotFound(format!("registro de tiempo {id}")))?;
         let res = sqlx::query("DELETE FROM time_entries WHERE id = ? AND user_id = ?")
             .bind(id)
             .bind(a.user_id)

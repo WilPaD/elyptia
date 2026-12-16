@@ -45,7 +45,10 @@ import type {
   TaskPatch,
   TokenInfo,
   User,
+  Workspace,
 } from './types'
+
+import { activeWorkspaceId } from './workspaceContext'
 
 import {
   cacheGet,
@@ -96,6 +99,14 @@ const UNAVAILABLE = [502, 503, 504]
 const OFFLINE_MESSAGE = 'Sin conexión: podrás hacerlo cuando vuelva.'
 
 
+/** Cabecera de contexto de workspace para las rutas de datos (no para cuenta/workspaces). */
+function workspaceHeaders(path: string): Record<string, string> {
+  const id = activeWorkspaceId()
+  if (id === null) return {}
+  if (/^\/(auth\/|workspaces|tokens|backup)/.test(path)) return {}
+  return { 'X-Elyptia-Workspace': String(id) }
+}
+
 /** Sin conexión: lo guardado (con los cambios pendientes) o la cola. */
 async function offline<T>(method: string, path: string, body: unknown): Promise<T> {
   syncState.online = false
@@ -116,7 +127,6 @@ async function offline<T>(method: string, path: string, body: unknown): Promise<
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  // Lo creado sin conexión que ya se envió: con su id real.
   path = await realPath(path)
   const temp = await pointsToUnsent(path)
   // Lo creado sin conexión que aún no se envió solo existe en este dispositivo.
@@ -135,6 +145,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers: Record<string, string> = {
     // Protección CSRF: el servidor rechaza cambios con cookie que no traigan esta cabecera.
     'X-Requested-With': 'elyptia',
+    ...workspaceHeaders(path),
   }
   const raw = body instanceof RawBody
   if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json'
@@ -194,6 +205,8 @@ async function sendOp(op: PendingOp): Promise<SendResult> {
     'X-Requested-With': 'elyptia',
     'X-Elyptia-Client-Time': String(op.at),
   }
+  const wsId = op.workspaceId ?? activeWorkspaceId()
+  if (wsId !== null && wsId !== undefined) headers['X-Elyptia-Workspace'] = String(wsId)
   if (op.body !== undefined) headers['Content-Type'] = 'application/json'
   if (op.key) headers['X-Elyptia-Idempotency-Key'] = op.key
   const res = await fetch(API_BASE + op.path, { method: op.method, headers, body: op.body === undefined ? undefined : JSON.stringify(op.body) })
@@ -284,7 +297,7 @@ export const api = {
 
   // Exportar e importar
   exportUrl: (format: 'json' | 'csv' | 'markdown', spaceId?: number | null) =>
-    `${API_BASE}/export${toQuery({ format, space_id: spaceId ?? undefined })}`,
+    `${API_BASE}/export${toQuery({ format, space_id: spaceId ?? undefined, workspace_id: activeWorkspaceId() ?? undefined })}`,
   importJson: (data: unknown, dryRun: boolean) => request<ImportReport>('POST', `/import${toQuery({ dry_run: dryRun || undefined })}`, data),
   importCsv: (text: string, opts: { space_id: number; list_id?: number | null; dry_run: boolean }) =>
     request<CsvReport>(
@@ -296,6 +309,12 @@ export const api = {
   clickupImport: (body: { token: string; team_id: string; space_ids: string[]; include_comments: boolean; include_docs: boolean }) =>
     request<{ job_id: string }>('POST', '/import/clickup', body),
   importJob: (id: string) => request<ImportJob>('GET', `/import/jobs/${id}`),
+
+  // Workspaces
+  workspaces: () => request<Workspace[]>('GET', '/workspaces'),
+  createWorkspace: (body: { name: string; color?: string }) => request<Workspace>('POST', '/workspaces', body),
+  updateWorkspace: (id: number, patch: { name?: string; color?: string }) =>
+    request<Workspace>('PATCH', `/workspaces/${id}`, patch),
 
   // Datos
   revision: () => request<{ rev: number }>('GET', '/rev'),

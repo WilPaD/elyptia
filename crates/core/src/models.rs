@@ -29,6 +29,8 @@ pub struct Actor {
     pub via: Option<String>,
     /// Límites del token con el que actúa (sin límites en la interfaz).
     pub scope: Scope,
+    /// Workspace seleccionado (`None` = sin filtro, solo para tareas internas y pruebas).
+    pub workspace_id: Option<i64>,
 }
 
 /// Límites de un token. El núcleo aplica `spaces`; `read_only` lo aplican la API (solo
@@ -68,11 +70,33 @@ impl Scope {
 
 impl Actor {
     pub fn user(user_id: i64) -> Self {
-        Actor { user_id, via: None, scope: Scope::default() }
+        Actor { user_id, via: None, scope: Scope::default(), workspace_id: None }
     }
 
     pub fn via(user_id: i64, agent: impl Into<String>) -> Self {
-        Actor { user_id, via: Some(agent.into()), scope: Scope::default() }
+        Actor { user_id, via: Some(agent.into()), scope: Scope::default(), workspace_id: None }
+    }
+
+    /// Selecciona el workspace en el que se hace la operación (aislamiento entre workspaces).
+    pub fn in_workspace(mut self, workspace_id: Option<i64>) -> Self {
+        self.workspace_id = workspace_id;
+        self
+    }
+
+    /// Condición SQL para una columna `workspace_id` (vacía si no hay workspace seleccionado).
+    pub fn workspace_id_sql(&self, column: &str) -> String {
+        match self.workspace_id {
+            None => String::new(),
+            Some(id) => format!(" AND {column} = {id}"),
+        }
+    }
+
+    /// Condición SQL para una columna `space_id`: la restringe a los espacios del workspace.
+    pub fn workspace_space_sql(&self, column: &str) -> String {
+        match self.workspace_id {
+            None => String::new(),
+            Some(id) => format!(" AND {column} IN (SELECT id FROM spaces WHERE workspace_id = {id})"),
+        }
     }
 
     /// Para importaciones: firma «vía Importación: <origen>», no dispara automatizaciones ni
@@ -219,6 +243,28 @@ pub struct Workspace {
     pub name: String,
     pub color: String,
     pub created_at: String,
+}
+
+/// Workspace junto al rol del usuario que consulta (para el selector de workspaces).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct WorkspaceInfo {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub created_at: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewWorkspace {
+    pub name: String,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WorkspacePatch {
+    pub name: Option<String>,
+    pub color: Option<String>,
 }
 
 // ---------- Espacios, listas, estados ----------

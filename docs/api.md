@@ -3,8 +3,14 @@
 Todas las rutas cuelgan de `/api/v1` y requieren sesión (cookie) o `Authorization: Bearer <token>`,
 salvo `health` y `auth/*`. Los errores devuelven `{"error": "…"}` con 400, 401, 403, 404 o 429.
 
+Las rutas de datos trabajan en el workspace indicado en la cabecera `X-Elyptia-Workspace: <id>`
+(si falta, el primero del usuario). Un usuario solo puede usar workspaces de los que es miembro;
+los datos de otros workspaces no se ven ni se modifican. La exportación directa admite además
+`workspace_id=` en la URL.
+
 | Método | Ruta | |
 |---|---|---|
+| GET/POST | `/workspaces` · PATCH `/workspaces/{id}` | Lista, crea (con su espacio inicial) y renombra workspaces |
 | GET | `/health` · `/auth/status` | Estado del servidor y de la sesión |
 | POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
 | GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |

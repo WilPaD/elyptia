@@ -91,8 +91,8 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
 
 - **Interfaz:** selector de workspace arriba/barra lateral; al cambiar se reinician store, árbol,
   tareas, búsqueda, bandeja, notificaciones y estado de sincronización.
-- **API:** todas las peticiones de datos llevan contexto de workspace explícito y el servidor
-  comprueba la pertenencia. Nunca se devuelve información de otro workspace.
+- **API:** las rutas de datos llevan la cabecera `X-Elyptia-Workspace` y el servidor comprueba la
+  pertenencia; nunca se devuelve información de otro workspace.
 - **Offline:** la caché de IndexedDB y la cola de cambios se guardan separadas por workspace; lo
   pendiente de un workspace no se sincroniza en otro.
 - **Revisiones y tiempo real:** el contador de revisión, los WebSocket de docs y los avisos se

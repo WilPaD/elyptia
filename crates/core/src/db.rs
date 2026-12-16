@@ -136,6 +136,118 @@ impl Db {
         Ok(role.as_deref().and_then(WorkspaceRole::parse))
     }
 
+    /// Workspaces del usuario con su rol (para el selector y la API).
+    pub async fn workspace_list(&self, user_id: i64) -> Result<Vec<WorkspaceInfo>> {
+        Ok(sqlx::query_as(
+            "SELECT w.id, w.name, w.color, w.created_at, m.role
+             FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+             WHERE m.user_id = ? ORDER BY w.id",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Workspace a usar en una petición: el pedido (si es miembro) o el primero del usuario.
+    pub async fn resolve_workspace(&self, user_id: i64, requested: Option<i64>) -> Result<i64> {
+        match requested {
+            Some(id) => {
+                if self.workspace_role(user_id, id).await?.is_none() {
+                    return Err(Error::NotFound(format!("workspace {id}")));
+                }
+                Ok(id)
+            }
+            None => sqlx::query_scalar(
+                "SELECT workspace_id FROM workspace_members WHERE user_id = ? ORDER BY workspace_id LIMIT 1",
+            )
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| Error::NotFound("workspace".into())),
+        }
+    }
+
+    /// Crea un workspace con un espacio inicial «Personal» listo para usar. Quien lo crea es owner.
+    pub async fn create_workspace(&self, a: &Actor, new: NewWorkspace) -> Result<WorkspaceInfo> {
+        if a.scope.is_limited() {
+            return Err(Error::Forbidden("un token con límites no puede crear workspaces".into()));
+        }
+        let name = required_name(&new.name)?;
+        let color = new.color.unwrap_or_else(|| "#14b8a6".into());
+        let mut tx = self.pool.begin().await?;
+        let ws: Workspace = sqlx::query_as(
+            "INSERT INTO workspaces (name, color) VALUES (?, ?) RETURNING *",
+        )
+        .bind(&name)
+        .bind(&color)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'owner')")
+            .bind(ws.id)
+            .bind(a.user_id)
+            .execute(&mut *tx)
+            .await?;
+        let space: Space = sqlx::query_as(
+            "INSERT INTO spaces (workspace_id, name, color, position) VALUES (?, 'Personal', ?, 1) RETURNING *",
+        )
+        .bind(ws.id)
+        .bind(&color)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')")
+            .bind(space.id)
+            .bind(a.user_id)
+            .execute(&mut *tx)
+            .await?;
+        let list_id: i64 = sqlx::query_scalar(
+            "INSERT INTO lists (space_id, name, position) VALUES (?, 'Tareas', 1) RETURNING id",
+        )
+        .bind(space.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        for (i, (status_name, status_color, done)) in DEFAULT_STATUSES.iter().enumerate() {
+            sqlx::query("INSERT INTO statuses (list_id, name, color, position, is_done) VALUES (?, ?, ?, ?, ?)")
+                .bind(list_id)
+                .bind(status_name)
+                .bind(status_color)
+                .bind((i + 1) as f64)
+                .bind(done)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: "owner".into() })
+    }
+
+    /// Renombra o cambia el color de un workspace (solo owner/admin).
+    pub async fn update_workspace(&self, a: &Actor, id: i64, patch: WorkspacePatch) -> Result<WorkspaceInfo> {
+        let role = self
+            .workspace_role(a.user_id, id)
+            .await?
+            .ok_or_else(|| Error::NotFound(format!("workspace {id}")))?;
+        if role == WorkspaceRole::Member {
+            return Err(Error::Forbidden("solo los administradores del workspace pueden cambiarlo".into()));
+        }
+        let cur: Workspace = sqlx::query_as("SELECT * FROM workspaces WHERE id = ?")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+        let name = match patch.name {
+            Some(n) => required_name(&n)?,
+            None => cur.name,
+        };
+        let color = patch.color.unwrap_or(cur.color);
+        let ws: Workspace = sqlx::query_as(
+            "UPDATE workspaces SET name = ?, color = ? WHERE id = ? RETURNING *",
+        )
+        .bind(&name)
+        .bind(&color)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: role.as_str().into() })
+    }
+
     // ---------- Control de acceso ----------
 
     pub async fn member_role(&self, user_id: i64, space_id: i64) -> Result<Option<Role>> {
@@ -153,6 +265,20 @@ impl Db {
         // Un token limitado a otros espacios no ve este (igual que si no fuera miembro).
         if !a.scope.allows_space(space_id) {
             return Err(Error::NotFound(format!("espacio {space_id}")));
+        }
+        if let Some(ws) = a.workspace_id {
+            let ok: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM spaces s JOIN workspace_members w ON w.workspace_id = s.workspace_id AND w.user_id = ?
+                 WHERE s.id = ? AND s.workspace_id = ?",
+            )
+            .bind(a.user_id)
+            .bind(space_id)
+            .bind(ws)
+            .fetch_optional(&self.pool)
+            .await?;
+            if ok.is_none() {
+                return Err(Error::NotFound(format!("espacio {space_id}")));
+            }
         }
         self.member_role(a.user_id, space_id)
             .await?
@@ -243,9 +369,10 @@ impl Db {
     /// Espacios del usuario, con carpetas, listas, estados, campos y miembros.
     pub async fn tree(&self, a: &Actor) -> Result<Vec<SpaceTree>> {
         let only = a.scope.space_sql("m.space_id");
+        let ws_only = a.workspace_id_sql("s.workspace_id");
         let spaces: Vec<Space> = sqlx::query_as(&format!(
             "SELECT s.* FROM spaces s JOIN space_members m ON m.space_id = s.id
-             WHERE m.user_id = ?{only} ORDER BY s.position, s.id"
+             WHERE m.user_id = ?{only}{ws_only} ORDER BY s.position, s.id"
         ))
         .bind(a.user_id)
         .fetch_all(&self.pool)
@@ -325,14 +452,20 @@ impl Db {
         }
         let name = required_name(&new.name)?;
         let color = new.color.unwrap_or_else(|| "#14b8a6".into());
+        let workspace_id = a.workspace_id.unwrap_or(1);
+        if self.workspace_role(a.user_id, workspace_id).await?.is_none() {
+            return Err(Error::NotFound(format!("workspace {workspace_id}")));
+        }
         let mut tx = self.pool.begin().await?;
         let space: Space = sqlx::query_as(
-            "INSERT INTO spaces (name, color, position)
-             VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM spaces))
+            "INSERT INTO spaces (workspace_id, name, color, position)
+             VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM spaces WHERE workspace_id = ?))
              RETURNING *",
         )
+        .bind(workspace_id)
         .bind(name)
         .bind(color)
+        .bind(workspace_id)
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')")
@@ -598,7 +731,8 @@ impl Db {
         qb.push(" WHERE l.space_id IN (SELECT space_id FROM space_members WHERE user_id = ")
             .push_bind(a.user_id)
             .push(")")
-            .push(a.scope.space_sql("l.space_id"));
+            .push(a.scope.space_sql("l.space_id"))
+            .push(a.workspace_space_sql("l.space_id"));
         if let Some(v) = f.list_id {
             qb.push(" AND t.list_id = ").push_bind(v);
         }
@@ -2054,5 +2188,60 @@ mod tests {
         assert_eq!(space_members, 3, "la visibilidad por espacio no cambia");
         let fk: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check").fetch_one(&pool).await.unwrap();
         assert_eq!(fk, 0);
+    }
+
+    #[tokio::test]
+    async fn aislamiento_entre_workspaces() {
+        let (db, a1) = setup().await;
+        let ws2 = db.create_workspace(&a1, NewWorkspace { name: "Segundo".into(), color: Some("#3b82f6".into()) }).await.unwrap();
+        assert_eq!((ws2.name.as_str(), ws2.role.as_str()), ("Segundo", "owner"));
+        let a2 = Actor::user(a1.user_id).in_workspace(Some(ws2.id));
+        let (a1, a1_none) = (a1.clone().in_workspace(Some(1)), a1);
+
+        let list1 = db.tree(&a1_none).await.unwrap()[0].lists[0].list.id;
+        let t1 = db.create_task(&a1_none, NewTask { list_id: Some(list1), title: "Del primero".into(), ..Default::default() }).await.unwrap();
+        let tree2 = db.tree(&a2).await.unwrap();
+        assert_eq!(tree2.len(), 1);
+        assert_eq!(tree2[0].space.name, "Personal");
+        assert_ne!(tree2[0].space.id, 1);
+        let list2 = tree2[0].lists[0].list.id;
+        let t2 = db.create_task(&a2, NewTask { list_id: Some(list2), title: "Del segundo".into(), ..Default::default() }).await.unwrap();
+
+        // Tareas, espacios y listas no se cruzan
+        assert_eq!(db.list_tasks(&a1, TaskFilter::default()).await.unwrap().iter().map(|t| t.id).collect::<Vec<_>>(), vec![t1.id]);
+        assert_eq!(db.list_tasks(&a2, TaskFilter::default()).await.unwrap().iter().map(|t| t.id).collect::<Vec<_>>(), vec![t2.id]);
+        assert!(matches!(db.get_task(&a1, t2.id).await, Err(Error::NotFound(_))));
+        assert!(matches!(db.get_task(&a2, t1.id).await, Err(Error::NotFound(_))));
+        assert!(matches!(db.get_space(&a1, tree2[0].space.id).await, Err(Error::NotFound(_))));
+        assert!(matches!(db.get_list(&a1, list2).await, Err(Error::NotFound(_))));
+        assert!(matches!(db.create_list(&a1, NewList { space_id: tree2[0].space.id, name: "X".into(), folder_id: None }).await, Err(Error::NotFound(_))));
+
+        // Docs
+        let d1 = db.create_doc(&a1, NewDoc { space_id: 1, title: "Doc 1".into(), ..Default::default() }).await.unwrap();
+        let d2 = db.create_doc(&a2, NewDoc { space_id: tree2[0].space.id, title: "Doc 2".into(), ..Default::default() }).await.unwrap();
+        assert_eq!(db.list_docs(&a1, None, None).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), vec![d1.summary.id]);
+        assert_eq!(db.list_docs(&a2, None, None).await.unwrap().iter().map(|d| d.id).collect::<Vec<_>>(), vec![d2.summary.id]);
+        assert!(matches!(db.get_doc(&a1, d2.summary.id).await, Err(Error::NotFound(_))));
+
+        // Temporizador: empezar en el segundo no se ve ni se para desde el primero
+        let timer = db.start_timer(&a2, t2.id).await.unwrap();
+        assert!(db.running_timer(&a1).await.unwrap().is_none());
+        assert_eq!(db.running_timer(&a2).await.unwrap().unwrap().id, timer.id);
+        assert!(db.stop_timer(&a1).await.unwrap().is_none());
+        assert_eq!(db.stop_timer(&a2).await.unwrap().unwrap().id, timer.id);
+
+        // Bandeja: una notificación del segundo workspace no sale en el primero
+        db.mark_read(&a2, None).await.unwrap();
+        let agent2 = Actor::via(a1.user_id, "agente").in_workspace(Some(ws2.id));
+        db.complete_task(&agent2, t2.id).await.unwrap();
+        assert_eq!(db.unread_count(&a1).await.unwrap(), 0);
+        assert_eq!(db.unread_count(&a2).await.unwrap(), 1);
+        assert!(db.inbox(&a1, false, 50).await.unwrap().is_empty());
+
+        // Renombrar solo owner/admin
+        let renombrado = db.update_workspace(&a1_none, ws2.id, WorkspacePatch { name: Some("Renombrado".into()), color: None }).await.unwrap();
+        assert_eq!(renombrado.name, "Renombrado");
+        assert_eq!(db.workspace_list(a1.user_id).await.unwrap().len(), 2);
+        assert_eq!(db.workspace_list(a1.user_id).await.unwrap()[1].name, "Renombrado");
     }
 }

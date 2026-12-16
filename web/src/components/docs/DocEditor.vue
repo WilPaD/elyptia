@@ -12,7 +12,7 @@ import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import * as Y from 'yjs'
 import { WebsocketProvider } from 'y-websocket'
 import { IndexeddbPersistence } from 'y-indexeddb'
-import { docSocketBase } from '@/lib/ydocStore'
+import { docSocketBase, docSocketPath } from '@/lib/ydocStore'
 import { forgetOtherEpochs, fromBase64, localDocName, markDirty, registerDoc } from '@/lib/ydocRegistry'
 import Mention from '@tiptap/extension-mention'
 import { TaskList } from '@tiptap/extension-task-list'
@@ -71,7 +71,7 @@ void persistence?.whenSynced.then(() => (ready.value = true))
 
 const provider = temp
   ? null
-  : new WebsocketProvider(docSocketBase(), `${props.docId}/ws`, ydoc, {
+  : new WebsocketProvider(docSocketBase(), docSocketPath(props.docId), ydoc, {
       // Si el servidor rechaza el doc (borrado, sin acceso), no se reintenta sin fin.
       maxBackoffTime: 10_000,
     })

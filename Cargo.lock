@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-clickup"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "elyptia-core",
@@ -1394,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-desktop"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-mcp"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "elyptia-server"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "anyhow",

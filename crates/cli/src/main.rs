@@ -35,6 +35,9 @@ struct Cli {
     /// Token de API (en lugar del guardado).
     #[arg(long, global = true, env = "ELYPTIA_TOKEN", value_name = "TOKEN", hide_env_values = true)]
     token: Option<String>,
+    /// Id del workspace a usar (si no, el guardado con `elyptia workspace use` o el primero).
+    #[arg(long, global = true, env = "ELYPTIA_WORKSPACE", value_name = "ID")]
+    workspace: Option<i64>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -80,6 +83,12 @@ enum Cmd {
     /// Espacios, carpetas y listas (con sus estados).
     #[command(visible_alias = "espacios")]
     Spaces,
+    /// Workspaces (entornos de trabajo): lista o elige en cuál trabajar.
+    #[command(visible_alias = "workspaces")]
+    Workspace {
+        #[command(subcommand)]
+        cmd: Option<WorkspaceCmd>,
+    },
     /// Lista o busca tareas (por defecto, sin las terminadas).
     #[command(visible_alias = "tareas", visible_alias = "ls")]
     Tasks {
@@ -297,6 +306,17 @@ enum TimerCmd {
     Stop,
 }
 
+#[derive(Subcommand)]
+enum WorkspaceCmd {
+    /// Lista tus workspaces y marca el seleccionado.
+    List,
+    /// Selecciona el workspace en el que trabajarán los próximos comandos.
+    Use {
+        /// Id o nombre del workspace
+        workspace: String,
+    },
+}
+
 #[tokio::main]
 async fn main() {
     // Con `| head` y similares, terminar en silencio en lugar de fallar al escribir.
@@ -316,7 +336,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match &cli.cmd {
         Cmd::Login { server: Some(server), .. } => return login(server, cli.token.as_deref()).await,
         Cmd::Login { server: None, .. } => {
-            let backend = Backend::local(cli.db.clone()).await?;
+            let backend = Backend::local(cli.db.clone(), None).await?;
             let mut cfg = config::load();
             if !cfg.local {
                 cfg.default_list = None;
@@ -362,6 +382,50 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 return out.json(&v);
             }
             print_spaces(&v);
+        }
+        Cmd::Workspace { cmd } => {
+            let v = backend.call("list_workspaces", json!({})).await?;
+            let list = v["workspaces"].as_array().cloned().unwrap_or_default();
+            let selected = cli.workspace.or_else(|| config::load().workspace);
+            match cmd {
+                None | Some(WorkspaceCmd::List) => {
+                    if json_out {
+                        return out.json(&json!({ "workspaces": list, "selected": selected }));
+                    }
+                    for w in &list {
+                        let id = w["id"].as_i64().unwrap_or_default();
+                        let mark = if selected == Some(id) || (selected.is_none() && list.first() == Some(w)) { "*" } else { " " };
+                        println!(
+                            "{mark} {id}  {} ({})",
+                            w["name"].as_str().unwrap_or_default(),
+                            w["role"].as_str().unwrap_or("member")
+                        );
+                    }
+                }
+                Some(WorkspaceCmd::Use { workspace }) => {
+                    let id = match workspace.trim().parse::<i64>() {
+                        Ok(id) => id,
+                        Err(_) => list
+                            .iter()
+                            .find(|w| w["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(workspace.trim())))
+                            .and_then(|w| w["id"].as_i64())
+                            .ok_or_else(|| anyhow!("no existe el workspace «{workspace}»"))?,
+                    };
+                    let Some(found) = list.iter().find(|w| w["id"].as_i64() == Some(id)) else {
+                        bail!("no existes en el workspace {id} o no tienes acceso");
+                    };
+                    let mut cfg = config::load();
+                    cfg.workspace = Some(id);
+                    if cfg.default_list.is_some() {
+                        cfg.default_list = None;
+                    }
+                    config::save(&cfg)?;
+                    println!(
+                        "Workspace seleccionado: {} ({id}).",
+                        found["name"].as_str().unwrap_or_default()
+                    );
+                }
+            }
         }
         Cmd::Tasks { list, space, mine, status, search, due, all, limit } => {
             let mut args = Map::new();
@@ -905,9 +969,10 @@ fn pick_clickup_spaces(p: &Value, wanted: &str) -> anyhow::Result<(String, Vec<S
 
 async fn pick_backend(cli: &Cli) -> anyhow::Result<Backend> {
     let cfg = config::load();
+    let workspace = cli.workspace.or(cfg.workspace);
     // La base local solo si se pide: así nunca se escribe en ella por accidente.
     if cli.local || cli.db.is_some() || (cfg.local && cli.server.is_none()) {
-        return Backend::local(cli.db.clone()).await;
+        return Backend::local(cli.db.clone(), workspace).await;
     }
     let server = cli.server.clone().or(cfg.server.clone());
     match server {
@@ -918,7 +983,7 @@ async fn pick_backend(cli: &Cli) -> anyhow::Result<Backend> {
                 .clone()
                 .or_else(|| cfg.token.clone().filter(|_| cfg.server.as_deref().map(norm) == Some(norm(&url))))
                 .ok_or_else(|| anyhow!("falta el token para {url}: usa «elyptia login {url}» o ELYPTIA_TOKEN"))?;
-            Ok(Backend::remote(&url, &token).await)
+            Ok(Backend::remote(&url, &token, workspace).await)
         }
         None => bail!(
             "no hay servidor configurado: usa «elyptia login <servidor>», o «elyptia login --local» para la base de este equipo"
@@ -951,12 +1016,13 @@ async fn login(server: &str, token: Option<&str>) -> anyhow::Result<()> {
     if !elyptia_core::auth::looks_like_token(&token) {
         bail!("eso no parece un token de Elyptia (empiezan por «ely_»)");
     }
-    let backend = Backend::remote(&url, &token).await;
+    let backend = Backend::remote(&url, &token, None).await;
     let (name, username) = backend.whoami().await?;
     backend.call("list_spaces", json!({})).await?;
     let mut cfg = config::load();
     if cfg.server.as_deref().map(norm) != Some(norm(&url)) {
         cfg.default_list = None;
+        cfg.workspace = None;
     }
     cfg.server = Some(url.clone());
     cfg.token = Some(token);
@@ -978,16 +1044,19 @@ async fn backend_tools(backend: &Backend) -> anyhow::Result<Value> {
 }
 
 async fn backend_tools_remote(backend: &Backend) -> anyhow::Result<Value> {
-    let Backend::Remote { url, token } = backend else { unreachable!() };
-    let (url, token) = (format!("{url}/mcp"), token.clone());
+    let Backend::Remote { url, token, workspace } = backend else { unreachable!() };
+    let (url, token, workspace) = (format!("{url}/mcp"), token.clone(), *workspace);
     tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        let mut res = ureq::Agent::config_builder()
+        let mut req = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .build()
             .new_agent()
             .post(&url)
-            .header("Authorization", &format!("Bearer {token}"))
-            .send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))?;
+            .header("Authorization", &format!("Bearer {token}"));
+        if let Some(w) = workspace {
+            req = req.header("X-Elyptia-Workspace", &w.to_string());
+        }
+        let mut res = req.send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))?;
         let v: Value = serde_json::from_str(&res.body_mut().read_to_string()?)?;
         v["result"]["tools"].as_array().map(|t| json!(t)).ok_or_else(|| anyhow!("{}", v["error"]))
     })

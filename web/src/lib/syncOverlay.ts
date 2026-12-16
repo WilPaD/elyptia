@@ -17,6 +17,8 @@ export interface PendingOp {
   label: string
   /** Ids provisionales de lo que el servidor crea por su cuenta (los estados de una lista nueva). */
   extra?: { statuses?: number[] }
+  /** Workspace al que pertenece el cambio (para enviarlo con su contexto aunque se cambie de workspace). */
+  workspaceId?: number | null
 }
 
 /** Los ids provisionales son negativos y grandes (no se confunden con otros números negativos). */

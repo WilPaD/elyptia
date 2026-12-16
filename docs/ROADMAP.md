@@ -145,10 +145,10 @@ documentado en [workspaces.md](workspaces.md).
   actuales a un workspace inicial (`0015_workspaces.sql`)
 - [x] Pruebas de migración con copias de bases reales y conservación de la visibilidad actual
 
-### Fase 5.2: selector y aislamiento
+### Fase 5.2: selector y aislamiento ✅
 
-- [ ] Selector de workspace al abrir la app, crear/cambiar/renombrar y recordar el último usado
-- [ ] API, MCP, CLI, búsqueda, bandeja, revisiones y caché offline aislados por workspace
+- [x] Selector de workspace al abrir la app, crear/cambiar/renombrar y recordar el último usado
+- [x] API, MCP, CLI, búsqueda, bandeja y caché offline aislados por workspace
 
 ### Fase 5.3: miembros e invitaciones
 

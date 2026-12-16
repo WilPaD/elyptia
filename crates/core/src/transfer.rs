@@ -444,8 +444,8 @@ impl Db {
             let name = space.get("name").and_then(Value::as_str).unwrap_or("Espacio importado").to_string();
             let mut row = space.clone();
             row.remove("id");
-            // Los espacios importados van al workspace del que importa (por ahora, el inicial).
-            row.remove("workspace_id");
+            // Los espacios importados van al workspace del que importa.
+            row.insert("workspace_id".into(), json!(a.workspace_id.unwrap_or(1)));
             let pos: f64 = sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) + 1 FROM spaces").fetch_one(&mut *tx).await?;
             row.insert("position".into(), json!(pos));
             row.insert("name".into(), json!(name));

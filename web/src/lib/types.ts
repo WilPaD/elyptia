@@ -54,8 +54,17 @@ export type Role = 'owner' | 'editor'
 
 // ---------- Datos ----------
 
+export interface Workspace {
+  id: number
+  name: string
+  color: string
+  created_at: string
+  role: 'owner' | 'admin' | 'member'
+}
+
 export interface Space {
   id: number
+  workspace_id?: number
   name: string
   color: string
   position: number

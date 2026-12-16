@@ -5,6 +5,7 @@
 // `elyptia-ydoc-{id}-{época}`; los docs creados sin conexión, `elyptia-ydoc-{id provisional}-local`.
 
 import { idbGet, idbSet } from './idb'
+import { activeWorkspaceId } from './workspaceContext'
 
 const PREFIX = 'elyptia-ydoc-'
 
@@ -44,14 +45,32 @@ export async function forgetOtherEpochs(id: number, keep: string) {
   for (const n of await names()) if (n.startsWith(`${PREFIX}${id}-`) && n !== keep) await forgetDoc(n)
 }
 
-/** Copias con cambios hechos sin conexión que faltan por enviar: nombre → id del doc. */
-export async function dirtyDocs(): Promise<Record<string, number>> {
-  return (await idbGet<Record<string, number>>('meta', 'ydocDirty')) ?? {}
+/** Copia con cambios hechos sin conexión pendiente de enviar, con su workspace. */
+export interface DirtyDoc {
+  docId: number
+  workspaceId: number | null
 }
 
-export async function markDirty(name: string, docId: number) {
+/** Copias con cambios hechos sin conexión que faltan por enviar: nombre → doc y workspace. */
+export async function dirtyDocs(): Promise<Record<string, DirtyDoc>> {
+  const raw = (await idbGet<Record<string, unknown>>('meta', 'ydocDirty')) ?? {}
+  const out: Record<string, DirtyDoc> = {}
+  for (const [name, v] of Object.entries(raw)) {
+    if (typeof v === 'number') out[name] = { docId: v, workspaceId: null }
+    else if (v && typeof v === 'object' && typeof (v as DirtyDoc).docId === 'number') {
+      const d = v as DirtyDoc
+      out[name] = { docId: d.docId, workspaceId: d.workspaceId ?? null }
+    }
+  }
+  return out
+}
+
+export async function markDirty(name: string, docId: number, workspaceId: number | null = activeWorkspaceId()) {
   const d = await dirtyDocs()
-  if (d[name] !== docId) await idbSet('meta', 'ydocDirty', { ...d, [name]: docId })
+  const cur = d[name]
+  if (!cur || cur.docId !== docId || cur.workspaceId !== workspaceId) {
+    await idbSet('meta', 'ydocDirty', { ...d, [name]: { docId, workspaceId } })
+  }
 }
 
 export async function markClean(name: string) {

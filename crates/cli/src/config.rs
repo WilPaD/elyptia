@@ -18,6 +18,9 @@ pub struct Config {
     /// Lista donde `elyptia add` crea las tareas si no se indica otra (id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_list: Option<i64>,
+    /// Workspace seleccionado para los comandos (id; `None` = el primero del usuario).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<i64>,
 }
 
 pub fn path() -> PathBuf {

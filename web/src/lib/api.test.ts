@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, onUnauthorized, toQuery } from './api'
+import { setActiveWorkspaceId } from './workspaceContext'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  setActiveWorkspaceId(null)
+  vi.unstubAllGlobals()
+})
 
 function mockFetch(status: number, body?: unknown) {
   const fn = vi.fn(async () =>
@@ -54,5 +58,15 @@ describe('api', () => {
   it('204 devuelve undefined', async () => {
     mockFetch(204)
     await expect(api.deleteTask(1)).resolves.toBeUndefined()
+  })
+
+  it('manda el workspace activo en las rutas de datos, no en las de cuenta/workspaces', async () => {
+    setActiveWorkspaceId(7)
+    const fetch = mockFetch(200, [])
+    await api.tree()
+    const calls = fetch.mock.calls as unknown as Array<[string, RequestInit]>
+    expect(calls[0]![1].headers).toMatchObject({ 'X-Elyptia-Workspace': '7' })
+    await api.workspaces()
+    expect(calls[1]![1].headers).not.toHaveProperty('X-Elyptia-Workspace')
   })
 })

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Check,
   ChevronDown,
   Download,
   RefreshCw,
@@ -37,6 +38,7 @@ import { applyUpdate, canInstall, promptInstall, updateReady } from '@/composabl
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
+import { prefetchForOffline } from '@/lib/prefetch'
 import type { Folder, List, SpaceTree } from '@/lib/types'
 import { usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
@@ -140,6 +142,41 @@ async function addSpace() {
   if (list) goToList(list.id)
 }
 
+// ---------- Workspaces ----------
+
+const workspaceMenu = ref(false)
+
+async function switchWorkspace(id: number) {
+  workspaceMenu.value = false
+  if (id === ws.workspaceId) return
+  const ok = await guard(() => ws.switchWorkspace(id, session.user!.id))
+  if (ok) {
+    void router.push({ name: 'home' })
+    setTimeout(() => void prefetchForOffline(ws.tree, ws.docs), 3000)
+  }
+}
+
+async function createWorkspace() {
+  workspaceMenu.value = false
+  const name = await ask('Nuevo espacio de trabajo')
+  if (!name || !session.user) return
+  const created = await guard(() => ws.createWorkspace(name, session.user!.id))
+  if (created) {
+    void router.push({ name: 'home' })
+    setTimeout(() => void prefetchForOffline(ws.tree, ws.docs), 3000)
+  }
+}
+
+async function renameWorkspace() {
+  workspaceMenu.value = false
+  const current = ws.activeWorkspace
+  if (!current) return
+  const name = await ask('Renombrar espacio de trabajo', current.name)
+  if (name) await guard(() => ws.renameWorkspace(current.id, name))
+}
+
+const canManageWorkspace = computed(() => ws.activeWorkspace?.role === 'owner' || ws.activeWorkspace?.role === 'admin')
+
 async function addList(space: SpaceTree, folder: Folder | null = null) {
   addMenu.value = null
   const name = await ask(folder ? `Nueva lista en ${folder.name}` : `Nueva lista en ${space.name}`)
@@ -217,7 +254,43 @@ async function removeList(list: List) {
   <aside id="sidebar">
     <div class="ws">
       <img class="ws-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
-      <span class="ws-name">Elyptia</span>
+      <PopoverMenu v-model:open="workspaceMenu" width="260px">
+        <template #trigger="{ toggle }">
+          <button class="ws-switch" type="button" title="Cambiar de espacio de trabajo" @click="toggle">
+            <span class="ws-pick">
+              <AvatarBadge
+                v-if="ws.activeWorkspace"
+                :name="ws.activeWorkspace.name"
+                :color="ws.activeWorkspace.color"
+                round
+              />
+              <span class="ws-current">{{ ws.activeWorkspace?.name ?? 'Elyptia' }}</span>
+            </span>
+            <ChevronDown :size="14" class="muted" />
+          </button>
+        </template>
+        <div class="menu-list ws-menu">
+          <div class="ws-menu-label">Espacios de trabajo</div>
+          <button
+            v-for="w in ws.workspaces"
+            :key="w.id"
+            class="menu-item ws-item"
+            :class="{ active: w.id === ws.workspaceId }"
+            @click="switchWorkspace(w.id)"
+          >
+            <AvatarBadge :name="w.name" :color="w.color" round />
+            <span class="ws-item-name">{{ w.name }}</span>
+            <Check v-if="w.id === ws.workspaceId" :size="14" />
+          </button>
+          <div class="ws-menu-sep" />
+          <button v-if="canManageWorkspace" class="menu-item" @click="renameWorkspace">
+            <Pencil :size="14" />Renombrar espacio de trabajo
+          </button>
+          <button class="menu-item" @click="createWorkspace">
+            <Plus :size="14" />Crear espacio de trabajo
+          </button>
+        </div>
+      </PopoverMenu>
     </div>
 
     <nav class="side-nav">
