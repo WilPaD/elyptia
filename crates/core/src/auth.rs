@@ -176,6 +176,13 @@ impl Db {
         .fetch_one(&mut *tx)
         .await?;
 
+        // Todo usuario pertenece al workspace inicial: el primero (administrador) como propietario.
+        sqlx::query("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) VALUES (1, ?, ?)")
+            .bind(user.id)
+            .bind(if first { "owner" } else { "member" })
+            .execute(&mut *tx)
+            .await?;
+
         let orphans: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM spaces WHERE id NOT IN (SELECT space_id FROM space_members)",
         )
@@ -531,6 +538,17 @@ impl Db {
             .bind(id)
             .execute(&self.pool)
             .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role)
+             SELECT s.workspace_id, ?, CASE WHEN EXISTS
+                 (SELECT 1 FROM workspace_members w WHERE w.workspace_id = s.workspace_id AND w.role = 'owner')
+                 THEN 'member' ELSE 'owner' END
+             FROM spaces s WHERE s.id = ?",
+        )
+        .bind(id)
+        .bind(space_id)
+        .execute(&self.pool)
+        .await?;
         let u = self.get_user(id).await?;
         Ok(Member { id, username: u.username, name: u.name, role: "editor".into(), can_login: false })
     }

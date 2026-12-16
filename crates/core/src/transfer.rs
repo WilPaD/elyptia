@@ -444,6 +444,8 @@ impl Db {
             let name = space.get("name").and_then(Value::as_str).unwrap_or("Espacio importado").to_string();
             let mut row = space.clone();
             row.remove("id");
+            // Los espacios importados van al workspace del que importa (por ahora, el inicial).
+            row.remove("workspace_id");
             let pos: f64 = sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) + 1 FROM spaces").fetch_one(&mut *tx).await?;
             row.insert("position".into(), json!(pos));
             row.insert("name".into(), json!(name));
@@ -453,6 +455,17 @@ impl Db {
                 .bind(me.id)
                 .execute(&mut *tx)
                 .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role)
+                 SELECT s.workspace_id, ?, CASE WHEN EXISTS
+                     (SELECT 1 FROM workspace_members w WHERE w.workspace_id = s.workspace_id AND w.role = 'owner')
+                     THEN 'member' ELSE 'owner' END
+                 FROM spaces s WHERE s.id = ?",
+            )
+            .bind(me.id)
+            .bind(space_id)
+            .execute(&mut *tx)
+            .await?;
             // Las personas conservadas siguen siendo miembros del espacio.
             for m in entry.get("members").and_then(Value::as_array).into_iter().flatten() {
                 let Some(uid) = m.get("user_id").and_then(as_id).and_then(|old| users.get(&old).copied()) else { continue };

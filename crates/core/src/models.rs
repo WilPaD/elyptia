@@ -115,6 +115,33 @@ impl Role {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkspaceRole {
+    Owner,
+    Admin,
+    Member,
+}
+
+impl WorkspaceRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WorkspaceRole::Owner => "owner",
+            WorkspaceRole::Admin => "admin",
+            WorkspaceRole::Member => "member",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "owner" => Some(WorkspaceRole::Owner),
+            "admin" => Some(WorkspaceRole::Admin),
+            "member" => Some(WorkspaceRole::Member),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewUser {
     pub username: String,
@@ -183,11 +210,23 @@ pub struct CreatedToken {
     pub secret: String,
 }
 
+// ---------- Workspaces ----------
+
+/// Entorno de trabajo de nivel superior: agrupa espacios. Nada se mezcla entre workspaces.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Workspace {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub created_at: String,
+}
+
 // ---------- Espacios, listas, estados ----------
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Space {
     pub id: i64,
+    pub workspace_id: i64,
     pub name: String,
     pub color: String,
     pub position: f64,

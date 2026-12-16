@@ -111,6 +111,31 @@ impl Db {
             .await?)
     }
 
+    // ---------- Workspaces ----------
+
+    /// Workspaces a los que pertenece el usuario, ordenados por id.
+    pub async fn workspaces(&self, user_id: i64) -> Result<Vec<Workspace>> {
+        Ok(sqlx::query_as(
+            "SELECT w.* FROM workspaces w
+             JOIN workspace_members m ON m.workspace_id = w.id
+             WHERE m.user_id = ? ORDER BY w.id",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn workspace_role(&self, user_id: i64, workspace_id: i64) -> Result<Option<WorkspaceRole>> {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?",
+        )
+        .bind(workspace_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(role.as_deref().and_then(WorkspaceRole::parse))
+    }
+
     // ---------- Control de acceso ----------
 
     pub async fn member_role(&self, user_id: i64, space_id: i64) -> Result<Option<Role>> {
@@ -315,6 +340,18 @@ impl Db {
             .bind(a.user_id)
             .execute(&mut *tx)
             .await?;
+        // Quien crea el espacio pertenece también a su workspace (sin duplicar si ya lo era).
+        sqlx::query(
+            "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role)
+             VALUES (?, ?, CASE WHEN EXISTS
+                 (SELECT 1 FROM workspace_members WHERE workspace_id = ? AND role = 'owner')
+                 THEN 'member' ELSE 'owner' END)",
+        )
+        .bind(space.workspace_id)
+        .bind(a.user_id)
+        .bind(space.workspace_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(space)
     }
@@ -1928,5 +1965,94 @@ mod tests {
         assert_eq!(db.list_tasks(&a, f(Some("2026-12-10"), None, None)).await.unwrap().len(), 1);
         assert_eq!(db.list_tasks(&a, f(Some("2026-12-01"), Some("2026-12-31"), None)).await.unwrap().len(), 2);
         assert_eq!(db.list_tasks(&a, f(None, None, Some(a.user_id))).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn workspace_inicial_y_pertenencia() {
+        let db = Db::open_in_memory().await.unwrap();
+        let ws = sqlx::query_as::<_, Workspace>("SELECT * FROM workspaces")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(ws.len(), 1);
+        assert_eq!((ws[0].id, ws[0].name.as_str(), ws[0].color.as_str()), (1, "Mi espacio de trabajo", "#14b8a6"));
+        assert!(db.workspaces(1).await.unwrap().is_empty());
+
+        let ana = db
+            .create_user(NewUser { username: "ana".into(), name: "Ana".into(), password: "contraseña-segura".into() })
+            .await
+            .unwrap();
+        let luis = db
+            .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: "contraseña-segura".into() })
+            .await
+            .unwrap();
+        let a = Actor::user(ana.id);
+
+        assert_eq!(db.workspace_role(ana.id, 1).await.unwrap(), Some(WorkspaceRole::Owner));
+        assert_eq!(db.workspace_role(luis.id, 1).await.unwrap(), Some(WorkspaceRole::Member));
+        assert!(db.workspace_role(ana.id, 99).await.unwrap().is_none());
+        assert_eq!(db.workspaces(ana.id).await.unwrap().len(), 1);
+        assert_eq!(db.workspaces(99).await.unwrap().len(), 0);
+
+        let space = db.tree(&a).await.unwrap().remove(0).space;
+        assert_eq!(space.workspace_id, 1, "los espacios existentes viven en el workspace inicial");
+        let creado = db.create_space(&a, NewSpace { name: "Trabajo".into(), color: None }).await.unwrap();
+        assert_eq!(creado.workspace_id, 1);
+        assert_eq!(db.workspace_role(ana.id, 1).await.unwrap(), Some(WorkspaceRole::Owner), "crear espacios no quita ni duplica el rol");
+        assert_eq!(db.workspaces(ana.id).await.unwrap()[0].id, 1);
+    }
+
+    #[tokio::test]
+    async fn migracion_0015_conserva_datos_de_una_base_antigua() {
+        // Base en memoria con el esquema publicado hasta 0014 y datos de ejemplo.
+        let opts = SqliteConnectOptions::new().in_memory(true).foreign_keys(true);
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+        for sql in [
+            include_str!("../migrations/0001_init.sql"),
+            include_str!("../migrations/0002_users.sql"),
+            include_str!("../migrations/0003_clickup_core.sql"),
+            include_str!("../migrations/0004_advanced.sql"),
+            include_str!("../migrations/0005_token_scopes.sql"),
+            include_str!("../migrations/0006_push.sql"),
+            include_str!("../migrations/0007_sync.sql"),
+            include_str!("../migrations/0008_collab.sql"),
+            include_str!("../migrations/0009_people.sql"),
+            include_str!("../migrations/0010_offline.sql"),
+            include_str!("../migrations/0011_field_scope.sql"),
+            include_str!("../migrations/0012_time_rules.sql"),
+            include_str!("../migrations/0013_doc_tree.sql"),
+            include_str!("../migrations/0014_team.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        }
+        sqlx::query("INSERT INTO users (id, username, name, password_hash, is_admin) VALUES (1, 'ana', 'Ana', 'x', 1), (2, 'luis', 'Luis', 'x', 0)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO spaces (id, name, agent_instructions) VALUES (2, 'Proyecto', 'Revisa las pruebas')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO space_members (space_id, user_id, role) VALUES (1, 1, 'owner'), (2, 1, 'owner'), (2, 2, 'editor')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO lists (id, space_id, name) VALUES (2, 2, 'Sprint')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO statuses (id, list_id, name, is_done) VALUES (4, 2, 'Hecho', 1)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO tasks (id, list_id, status_id, title) VALUES (7, 2, 4, 'Migrar')")
+            .execute(&pool).await.unwrap();
+
+        sqlx::raw_sql(include_str!("../migrations/0015_workspaces.sql")).execute(&pool).await.unwrap();
+
+        let ws: Workspace = sqlx::query_as("SELECT * FROM workspaces WHERE id = 1").fetch_one(&pool).await.unwrap();
+        assert_eq!((ws.name.as_str(), ws.color.as_str()), ("Mi espacio de trabajo", "#14b8a6"));
+        let spaces: Vec<(i64, i64, String)> = sqlx::query_as("SELECT id, workspace_id, agent_instructions FROM spaces ORDER BY id")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(spaces, vec![(1, 1, String::new()), (2, 1, "Revisa las pruebas".into())]);
+        let members: Vec<(i64, i64, String)> = sqlx::query_as("SELECT workspace_id, user_id, role FROM workspace_members ORDER BY user_id")
+            .fetch_all(&pool).await.unwrap();
+        assert_eq!(members, vec![(1, 1, "owner".into()), (1, 2, "member".into())]);
+        let task: String = sqlx::query_scalar("SELECT title FROM tasks WHERE id = 7").fetch_one(&pool).await.unwrap();
+        assert_eq!(task, "Migrar");
+        let space_members: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM space_members").fetch_one(&pool).await.unwrap();
+        assert_eq!(space_members, 3, "la visibilidad por espacio no cambia");
+        let fk: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check").fetch_one(&pool).await.unwrap();
+        assert_eq!(fk, 0);
     }
 }

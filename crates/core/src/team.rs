@@ -104,6 +104,17 @@ impl Db {
             .bind(role.as_str())
             .execute(&self.pool)
             .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role)
+             SELECT s.workspace_id, ?, CASE WHEN EXISTS
+                 (SELECT 1 FROM workspace_members w WHERE w.workspace_id = s.workspace_id AND w.role = 'owner')
+                 THEN 'member' ELSE 'owner' END
+             FROM spaces s WHERE s.id = ?",
+        )
+        .bind(user.id)
+        .bind(space_id)
+        .execute(&self.pool)
+        .await?;
         Ok(Member { id: user.id, username: user.username, name: user.name, role: role.as_str().into(), can_login: user.can_login })
     }
 
@@ -231,6 +242,17 @@ impl Db {
         .bind(role.as_str())
         .execute(&self.pool)
         .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role)
+             SELECT s.workspace_id, ?, CASE WHEN EXISTS
+                 (SELECT 1 FROM workspace_members w WHERE w.workspace_id = s.workspace_id AND w.role = 'owner')
+                 THEN 'member' ELSE 'owner' END
+             FROM spaces s WHERE s.id = ?",
+        )
+        .bind(user_id)
+        .bind(space_id)
+        .execute(&self.pool)
+        .await?;
         sqlx::query("UPDATE invites SET used_by = ?, used_at = ? WHERE id = ?").bind(user_id).bind(ts(Utc::now())).bind(id).execute(&self.pool).await?;
         Ok(())
     }
@@ -285,6 +307,11 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         sqlx::query("INSERT OR IGNORE INTO space_members (space_id, user_id, role) SELECT space_id, ?, role FROM space_members WHERE user_id = ?")
+            .bind(into)
+            .bind(person)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role) SELECT workspace_id, ?, role FROM workspace_members WHERE user_id = ?")
             .bind(into)
             .bind(person)
             .execute(&mut *tx)
