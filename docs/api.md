@@ -11,6 +11,8 @@ los datos de otros workspaces no se ven ni se modifican. La exportación directa
 | Método | Ruta | |
 |---|---|---|
 | GET/POST | `/workspaces` · PATCH `/workspaces/{id}` | Lista, crea (con su espacio inicial) y renombra workspaces |
+| GET/POST | `/workspaces/{id}/members` · PATCH/DELETE `/workspaces/{id}/members/{userId}` | Miembros del workspace, rol (`owner`/`admin`/`member`), acceso a todos o a espacios concretos (`all_spaces`, `space_ids`) |
+| GET/POST | `/workspaces/{id}/invites` · DELETE `/invites/{id}` | Invitaciones por enlace al workspace (rol, todos o espacios concretos) |
 | GET | `/health` · `/auth/status` | Estado del servidor y de la sesión |
 | POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
 | GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |

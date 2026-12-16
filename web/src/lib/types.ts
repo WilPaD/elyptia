@@ -51,6 +51,7 @@ export interface CreatedToken extends TokenInfo {
 }
 
 export type Role = 'owner' | 'editor'
+export type WorkspaceRole = 'owner' | 'admin' | 'member'
 
 // ---------- Datos ----------
 
@@ -59,7 +60,7 @@ export interface Workspace {
   name: string
   color: string
   created_at: string
-  role: 'owner' | 'admin' | 'member'
+  role: WorkspaceRole
 }
 
 export interface Space {
@@ -108,10 +109,23 @@ export interface Member {
   can_login?: boolean
 }
 
+export interface WorkspaceMember {
+  id: number
+  username: string
+  name: string
+  role: WorkspaceRole
+  can_login?: boolean
+  all_spaces: boolean
+  space_ids: number[]
+}
+
 export interface Invite {
   id: number
-  space_id: number
-  role: Role
+  workspace_id: number
+  role: WorkspaceRole
+  all_spaces: boolean
+  space_ids: number[]
+  space_names: string[]
   person_id: number | null
   person_name: string | null
   created_by_name: string | null
@@ -120,8 +134,10 @@ export interface Invite {
 }
 
 export interface InviteInfo {
-  space_name: string
-  role: Role
+  workspace_name: string
+  role: WorkspaceRole
+  all_spaces: boolean
+  space_names: string[]
   invited_by: string | null
   person_name: string | null
   expires_at: string

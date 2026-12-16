@@ -93,7 +93,7 @@ impl Db {
             // Solo miembros actuales del espacio.
             sqlx::query(
                 "INSERT OR IGNORE INTO notifications (user_id, activity_id)
-                 SELECT ?, ? WHERE EXISTS (SELECT 1 FROM space_members WHERE space_id = ? AND user_id = ?)",
+                 SELECT ?, ? WHERE EXISTS (SELECT 1 FROM effective_space_members WHERE space_id = ? AND user_id = ?)",
             )
             .bind(user_id)
             .bind(activity_id)
@@ -130,7 +130,7 @@ impl Db {
              WHERE n.user_id = ",
         );
         qb.push_bind(a.user_id).push(
-            " AND a.space_id IN (SELECT space_id FROM space_members WHERE user_id = ",
+            " AND a.space_id IN (SELECT space_id FROM effective_space_members WHERE user_id = ",
         );
         qb.push_bind(a.user_id)
             .push(")")
@@ -159,7 +159,7 @@ impl Db {
         Ok(sqlx::query_scalar(&format!(
             "SELECT COUNT(*) FROM notifications n JOIN activity a ON a.id = n.activity_id
              WHERE n.user_id = ?1 AND n.read_at IS NULL
-               AND a.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1){}{}",
+               AND a.space_id IN (SELECT space_id FROM effective_space_members WHERE user_id = ?1){}{}",
             a.scope.space_sql("a.space_id"),
             a.workspace_space_sql("a.space_id")
         ))

@@ -252,7 +252,7 @@ impl Db {
 
     pub async fn member_role(&self, user_id: i64, space_id: i64) -> Result<Option<Role>> {
         let role: Option<String> =
-            sqlx::query_scalar("SELECT role FROM space_members WHERE space_id = ? AND user_id = ?")
+            sqlx::query_scalar("SELECT role FROM effective_space_members WHERE space_id = ? AND user_id = ?")
                 .bind(space_id)
                 .bind(user_id)
                 .fetch_optional(&self.pool)
@@ -371,19 +371,19 @@ impl Db {
         let only = a.scope.space_sql("m.space_id");
         let ws_only = a.workspace_id_sql("s.workspace_id");
         let spaces: Vec<Space> = sqlx::query_as(&format!(
-            "SELECT s.* FROM spaces s JOIN space_members m ON m.space_id = s.id
+            "SELECT s.* FROM spaces s JOIN effective_space_members m ON m.space_id = s.id
              WHERE m.user_id = ?{only}{ws_only} ORDER BY s.position, s.id"
         ))
         .bind(a.user_id)
         .fetch_all(&self.pool)
         .await?;
         let roles: Vec<(i64, String)> =
-            sqlx::query_as("SELECT space_id, role FROM space_members WHERE user_id = ?")
+            sqlx::query_as("SELECT space_id, role FROM effective_space_members WHERE user_id = ?")
                 .bind(a.user_id)
                 .fetch_all(&self.pool)
                 .await?;
         let lists: Vec<List> = sqlx::query_as(&format!(
-            "SELECT l.* FROM lists l JOIN space_members m ON m.space_id = l.space_id
+            "SELECT l.* FROM lists l JOIN effective_space_members m ON m.space_id = l.space_id
              WHERE m.user_id = ?{only} ORDER BY l.position, l.id"
         ))
         .bind(a.user_id)
@@ -391,7 +391,7 @@ impl Db {
         .await?;
         let statuses: Vec<Status> = sqlx::query_as(&format!(
             "SELECT st.* FROM statuses st JOIN lists l ON l.id = st.list_id
-             JOIN space_members m ON m.space_id = l.space_id
+             JOIN effective_space_members m ON m.space_id = l.space_id
              WHERE m.user_id = ?{only} ORDER BY st.position, st.id"
         ))
         .bind(a.user_id)
@@ -728,7 +728,7 @@ impl Db {
     pub async fn list_tasks(&self, a: &Actor, f: TaskFilter) -> Result<Vec<Task>> {
         let select = task_select();
         let mut qb = QueryBuilder::<Sqlite>::new(&select);
-        qb.push(" WHERE l.space_id IN (SELECT space_id FROM space_members WHERE user_id = ")
+        qb.push(" WHERE l.space_id IN (SELECT space_id FROM effective_space_members WHERE user_id = ")
             .push_bind(a.user_id)
             .push(")")
             .push(a.scope.space_sql("l.space_id"))
@@ -2123,7 +2123,11 @@ mod tests {
         let a = Actor::user(ana.id);
 
         assert_eq!(db.workspace_role(ana.id, 1).await.unwrap(), Some(WorkspaceRole::Owner));
-        assert_eq!(db.workspace_role(luis.id, 1).await.unwrap(), Some(WorkspaceRole::Member));
+        assert!(db.workspace_role(luis.id, 1).await.unwrap().is_none());
+        let luis_ws = db.workspaces(luis.id).await.unwrap();
+        assert_eq!(luis_ws.len(), 1);
+        assert_ne!(luis_ws[0].id, 1);
+        assert_eq!(db.workspace_role(luis.id, luis_ws[0].id).await.unwrap(), Some(WorkspaceRole::Owner));
         assert!(db.workspace_role(ana.id, 99).await.unwrap().is_none());
         assert_eq!(db.workspaces(ana.id).await.unwrap().len(), 1);
         assert_eq!(db.workspaces(99).await.unwrap().len(), 0);
@@ -2186,6 +2190,72 @@ mod tests {
         assert_eq!(task, "Migrar");
         let space_members: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM space_members").fetch_one(&pool).await.unwrap();
         assert_eq!(space_members, 3, "la visibilidad por espacio no cambia");
+        let fk: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check").fetch_one(&pool).await.unwrap();
+        assert_eq!(fk, 0);
+    }
+
+    #[tokio::test]
+    async fn migracion_0016_conserva_invitaciones_y_acceso() {
+        let opts = SqliteConnectOptions::new().in_memory(true).foreign_keys(true);
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+        for sql in [
+            include_str!("../migrations/0001_init.sql"),
+            include_str!("../migrations/0002_users.sql"),
+            include_str!("../migrations/0003_clickup_core.sql"),
+            include_str!("../migrations/0004_advanced.sql"),
+            include_str!("../migrations/0005_token_scopes.sql"),
+            include_str!("../migrations/0006_push.sql"),
+            include_str!("../migrations/0007_sync.sql"),
+            include_str!("../migrations/0008_collab.sql"),
+            include_str!("../migrations/0009_people.sql"),
+            include_str!("../migrations/0010_offline.sql"),
+            include_str!("../migrations/0011_field_scope.sql"),
+            include_str!("../migrations/0012_time_rules.sql"),
+            include_str!("../migrations/0013_doc_tree.sql"),
+            include_str!("../migrations/0014_team.sql"),
+            include_str!("../migrations/0015_workspaces.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+        }
+        sqlx::query("INSERT INTO users (id, username, name, password_hash, is_admin) VALUES (1, 'ana', 'Ana', 'x', 1), (2, 'luis', 'Luis', 'x', 0)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO spaces (id, name, workspace_id) VALUES (2, 'Proyecto', 1)")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO space_members (space_id, user_id, role) VALUES (1, 1, 'owner'), (2, 1, 'owner'), (2, 2, 'editor')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (1, 1, 'owner'), (1, 2, 'member')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO invites (token_hash, space_id, role, expires_at, person_id) VALUES ('hash', 2, 'editor', '2099-01-01T00:00:00.000Z', 2)")
+            .execute(&pool).await.unwrap();
+
+        sqlx::raw_sql(include_str!("../migrations/0016_workspace_team.sql")).execute(&pool).await.unwrap();
+
+        let inv: (i64, String, bool) = sqlx::query_as("SELECT workspace_id, role, all_spaces FROM workspace_invites WHERE token_hash = 'hash'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(inv, (1, "member".into(), false));
+        let grant: (i64, String) = sqlx::query_as("SELECT space_id, role FROM workspace_invite_spaces")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(grant, (2, "editor".into()));
+        let old_invites: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'invites'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(old_invites, 0);
+        // La vista efectiva: el propietario del workspace ve todos los espacios; luis solo el suyo.
+        let ana_spaces: Vec<i64> = sqlx::query_scalar("SELECT space_id FROM effective_space_members WHERE user_id = 1 ORDER BY space_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ana_spaces, vec![1, 2]);
+        let luis_spaces: Vec<i64> = sqlx::query_scalar("SELECT space_id FROM effective_space_members WHERE user_id = 2")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(luis_spaces, vec![2], "solo el espacio donde era explícitamente miembro");
         let fk: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check").fetch_one(&pool).await.unwrap();
         assert_eq!(fk, 0);
     }

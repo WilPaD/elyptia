@@ -30,6 +30,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const workspaceId = ref<number | null>(null)
   const activeWorkspace = computed(() => workspaces.value.find((w) => w.id === workspaceId.value) ?? null)
   let busyCheck: (() => boolean) | null = null
+  /** Workspace que se debe seleccionar en la próxima carga (p. ej. al aceptar una invitación). */
+  let desiredWorkspace: number | null = null
 
   const current = computed(() => (listId.value === null ? null : findList(listId.value)))
   const firstListId = computed(() => tree.value.find((s) => s.lists.length)?.lists[0]?.id ?? null)
@@ -162,7 +164,12 @@ export const useWorkspace = defineStore('workspace', () => {
     clearData()
     workspaces.value = []
     workspaceId.value = null
+    desiredWorkspace = null
     setActiveWorkspaceId(null)
+  }
+
+  function preferWorkspace(id: number | null) {
+    desiredWorkspace = id
   }
 
   const savedKey = (userId: number) => `elyptia.workspace.${userId}`
@@ -181,10 +188,29 @@ export const useWorkspace = defineStore('workspace', () => {
     } catch {
       saved = null
     }
-    const chosen = workspaces.value.find((w) => w.id === saved) ?? workspaces.value[0] ?? null
+    const preferred = desiredWorkspace
+    desiredWorkspace = null
+    const chosen =
+      workspaces.value.find((w) => w.id === preferred) ??
+      workspaces.value.find((w) => w.id === saved) ??
+      workspaces.value[0] ??
+      null
     workspaceId.value = chosen?.id ?? null
     setActiveWorkspaceId(workspaceId.value)
     if (chosen) saveWorkspace(userId, chosen.id)
+  }
+
+  /** Entra en un workspace tras aceptar una invitación (aunque sea el que ya estaba abierto). */
+  async function enterWorkspace(id: number, userId: number): Promise<boolean> {
+    workspaces.value = await api.workspaces()
+    if (!workspaces.value.some((w) => w.id === id)) return false
+    if (workspaceId.value === id) {
+      setActiveWorkspaceId(id)
+      saveWorkspace(userId, id)
+      await loadWorkspaceData()
+      return true
+    }
+    return switchWorkspace(id, userId)
   }
 
   async function loadWorkspaceData() {
@@ -424,6 +450,8 @@ export const useWorkspace = defineStore('workspace', () => {
     reset,
     initialize,
     switchWorkspace,
+    enterWorkspace,
+    preferWorkspace,
     createWorkspace,
     renameWorkspace,
     createSpace,

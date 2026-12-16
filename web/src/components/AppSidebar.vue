@@ -24,6 +24,7 @@ import {
   Sun,
   Timer,
   Trash2,
+  Users,
 } from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
@@ -283,6 +284,13 @@ async function removeList(list: List) {
             <Check v-if="w.id === ws.workspaceId" :size="14" />
           </button>
           <div class="ws-menu-sep" />
+          <RouterLink
+            :to="{ name: 'settings', params: { section: 'workspace' } }"
+            class="menu-item"
+            @click="workspaceMenu = false; emit('navigate')"
+          >
+            <Users :size="14" />Miembros e invitaciones
+          </RouterLink>
           <button v-if="canManageWorkspace" class="menu-item" @click="renameWorkspace">
             <Pencil :size="14" />Renombrar espacio de trabajo
           </button>

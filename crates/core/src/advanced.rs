@@ -67,7 +67,7 @@ impl Db {
         }
         let pattern = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{q}%"));
         let rows: Vec<DocRow> = sqlx::query_as(&format!(
-            "{DOC_SELECT} WHERE d.space_id IN (SELECT space_id FROM space_members WHERE user_id = ?1){}
+            "{DOC_SELECT} WHERE d.space_id IN (SELECT space_id FROM effective_space_members WHERE user_id = ?1){}
                AND (?2 IS NULL OR d.space_id = ?2)
                AND (?3 IS NULL OR d.title LIKE ?3 OR d.content_text LIKE ?3)
              ORDER BY d.position, d.id",
@@ -573,7 +573,7 @@ impl Db {
             // Solo si el usuario sigue teniendo acceso a la tarea.
             let space: Option<i64> = sqlx::query_scalar(
                 "SELECT l.space_id FROM tasks t JOIN lists l ON l.id = t.list_id
-                 JOIN space_members m ON m.space_id = l.space_id AND m.user_id = ? WHERE t.id = ?",
+                 JOIN effective_space_members m ON m.space_id = l.space_id AND m.user_id = ? WHERE t.id = ?",
             )
             .bind(r.user_id)
             .bind(r.task_id)

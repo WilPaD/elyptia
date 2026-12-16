@@ -150,10 +150,10 @@ documentado en [workspaces.md](workspaces.md).
 - [x] Selector de workspace al abrir la app, crear/cambiar/renombrar y recordar el último usado
 - [x] API, MCP, CLI, búsqueda, bandeja y caché offline aislados por workspace
 
-### Fase 5.3: miembros e invitaciones
+### Fase 5.3: miembros e invitaciones ✅
 
-- [ ] Miembros e invitaciones a nivel de workspace
-- [ ] Acceso por espacio (público/privado) conservando la visibilidad actual
+- [x] Miembros e invitaciones a nivel de workspace (roles, «todos los espacios» o espacios concretos)
+- [x] Acceso por espacio conservando la visibilidad actual; espacios privados de hecho para miembros sin acceso
 
 ### Fase 5.4: roles y permisos
 
