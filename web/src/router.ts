@@ -19,7 +19,7 @@ export const router = createRouter({
     { path: '/l/:listId(-?\\d+)/:view(list|board|table|calendar|gantt)?', name: 'list', component: MainView },
     { path: '/d/:docId(-?\\d+)', name: 'doc', component: () => import('@/views/DocView.vue') },
     {
-      path: '/s/:spaceId(-?\\d+)/:tab(dashboards|docs|sprints|automations|templates|members)?',
+      path: '/s/:spaceId(-?\\d+)/:tab(dashboards|docs|sprints|automations|templates|members|settings)?',
       name: 'space',
       component: () => import('@/views/SpaceView.vue'),
     },

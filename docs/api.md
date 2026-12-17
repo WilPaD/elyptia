@@ -10,7 +10,7 @@ los datos de otros workspaces no se ven ni se modifican. La exportación directa
 
 | Método | Ruta | |
 |---|---|---|
-| GET/POST | `/workspaces` · PATCH `/workspaces/{id}` | Lista, crea (con su espacio inicial) y renombra workspaces |
+| GET/POST | `/workspaces` · PATCH/DELETE `/workspaces/{id}` | Lista, crea (con su espacio inicial), renombra o elimina workspaces (solo propietario y si queda otro) |
 | GET/POST | `/workspaces/{id}/members` · PATCH/DELETE `/workspaces/{id}/members/{userId}` | Miembros del workspace, rol (`owner`/`admin`/`member`), acceso a todos o a espacios concretos (`all_spaces`, `space_ids`) |
 | GET/POST | `/workspaces/{id}/invites` · DELETE `/invites/{id}` | Invitaciones por enlace al workspace (rol, todos o espacios concretos) |
 | GET/POST | `/workspaces/{id}/groups` · PATCH/DELETE `/workspaces/{id}/groups/{groupId}` | Grupos de usuarios del workspace (`name`, `member_ids`) |

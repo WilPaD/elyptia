@@ -428,3 +428,4 @@ dialog.onboarding::backdrop { overflow: hidden; overscroll-behavior: contain; ba
 .ws-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
 .ws-check input { accent-color: var(--accent); margin: 0; }
 .perm-row { align-items: flex-start; }
+button.primary.danger { background: #dc2626; border-color: #dc2626; }
