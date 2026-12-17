@@ -172,6 +172,14 @@ export const useWorkspace = defineStore('workspace', () => {
     desiredWorkspace = id
   }
 
+  /** ¿Tiene el usuario actual este permiso efectivo en el workspace activo? */
+  function can(permission: string): boolean {
+    const w = activeWorkspace.value
+    if (!w) return false
+    if (w.permissions) return w.permissions.includes(permission)
+    return w.role === 'owner' || w.role === 'admin'
+  }
+
   const savedKey = (userId: number) => `elyptia.workspace.${userId}`
 
   function saveWorkspace(userId: number, id: number | null) {
@@ -452,6 +460,7 @@ export const useWorkspace = defineStore('workspace', () => {
     switchWorkspace,
     enterWorkspace,
     preferWorkspace,
+    can,
     createWorkspace,
     renameWorkspace,
     createSpace,

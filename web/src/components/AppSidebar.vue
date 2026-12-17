@@ -176,7 +176,7 @@ async function renameWorkspace() {
   if (name) await guard(() => ws.renameWorkspace(current.id, name))
 }
 
-const canManageWorkspace = computed(() => ws.activeWorkspace?.role === 'owner' || ws.activeWorkspace?.role === 'admin')
+const canManageWorkspace = computed(() => ws.can('workspace.manage'))
 
 async function addList(space: SpaceTree, folder: Folder | null = null) {
   addMenu.value = null
@@ -313,7 +313,7 @@ async function removeList(list: List) {
 
     <div class="side-section">
       <span>Espacios</span>
-      <button class="icon-btn" title="Nuevo espacio" aria-label="Nuevo espacio" @click="addSpace">
+      <button v-if="ws.can('spaces.create')" class="icon-btn" title="Nuevo espacio" aria-label="Nuevo espacio" @click="addSpace">
         <Plus :size="14" />
       </button>
     </div>
@@ -342,8 +342,8 @@ async function removeList(list: List) {
                 <button class="menu-item" @click="addDoc(space)"><FilePlus :size="14" />Nuevo doc</button>
               </div>
             </PopoverMenu>
-            <button class="icon-btn" title="Renombrar" @click="renameSpace(space)"><Pencil :size="13" /></button>
-            <button class="icon-btn danger" title="Eliminar" @click="removeSpace(space)"><Trash2 :size="13" /></button>
+            <button v-if="space.role === 'owner'" class="icon-btn" title="Renombrar" @click="renameSpace(space)"><Pencil :size="13" /></button>
+            <button v-if="space.role === 'owner'" class="icon-btn danger" title="Eliminar" @click="removeSpace(space)"><Trash2 :size="13" /></button>
           </span>
         </div>
         <div class="lists">

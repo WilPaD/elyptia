@@ -61,6 +61,17 @@ export interface Workspace {
   color: string
   created_at: string
   role: WorkspaceRole
+  /** Permisos efectivos del usuario en este workspace. */
+  permissions?: string[]
+}
+
+export interface PermissionState {
+  permission: string
+  label: string
+  description: string
+  grantable: boolean
+  all_members: boolean
+  member_ids: number[]
 }
 
 export interface Space {

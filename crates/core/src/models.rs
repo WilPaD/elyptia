@@ -253,6 +253,8 @@ pub struct WorkspaceInfo {
     pub color: String,
     pub created_at: String,
     pub role: String,
+    /// Permisos efectivos del usuario en este workspace (claves del catálogo).
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -1647,3 +1647,79 @@ async fn equipo_del_workspace_y_acceso_por_espacio() {
     assert_eq!(ana.send("DELETE", &format!("/api/v1/invites/{id}"), None).await.status, StatusCode::NO_CONTENT);
     assert!(ana.get("/api/v1/workspaces/1/invites").await.json.as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn permisos_centralizados_y_concedibles() {
+    let (app, state, mut ana) = logged_in().await;
+    let luis = state
+        .db
+        .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: PASSWORD.into() })
+        .await
+        .unwrap();
+    ana.post(
+        "/api/v1/workspaces/1/members",
+        json!({ "username": "luis", "role": "member", "all_spaces": false, "space_ids": [1] }),
+    )
+    .await;
+    let mut c_luis = Client::new(&app);
+    assert_eq!(
+        c_luis.post("/api/v1/auth/login", json!({ "username": "luis", "password": PASSWORD })).await.status,
+        StatusCode::OK
+    );
+
+    // Un editor no puede renombrar/editar el espacio (corrección de update_space)
+    assert_eq!(
+        c_luis.send("PATCH", "/api/v1/spaces/1", Some(json!({ "name": "Otro" }))).await.status,
+        StatusCode::FORBIDDEN
+    );
+    // Un miembro no crea espacios sin permiso
+    assert_eq!(c_luis.post("/api/v1/spaces", json!({ "name": "X" })).await.status, StatusCode::FORBIDDEN);
+    // Un miembro no gestiona permisos
+    assert_eq!(
+        c_luis
+            .send("PUT", "/api/v1/workspaces/1/permissions/spaces.create", Some(json!({ "all_members": true })))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let states = ana.get("/api/v1/workspaces/1/permissions").await;
+    assert_eq!(states.status, StatusCode::OK, "{}", states.text);
+    let create_state = states.json.as_array().unwrap().iter().find(|p| p["permission"] == "spaces.create").unwrap();
+    assert_eq!((create_state["grantable"].clone(), create_state["all_members"].clone()), (json!(true), json!(false)));
+    // El propietario concede crear espacios a todo el equipo
+    let r = ana
+        .send("PUT", "/api/v1/workspaces/1/permissions/spaces.create", Some(json!({ "all_members": true })))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["all_members"], true);
+    let r = c_luis.post("/api/v1/spaces", json!({ "name": "De Luis" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let ws = c_luis.get("/api/v1/workspaces").await.json;
+    let w1 = ws.as_array().unwrap().iter().find(|w| w["id"] == 1).unwrap();
+    assert!(w1["permissions"].as_array().unwrap().contains(&json!("spaces.create")));
+    // Solo a un miembro concreto, y luego a ninguno
+    let r = ana
+        .send(
+            "PUT",
+            "/api/v1/workspaces/1/permissions/spaces.create",
+            Some(json!({ "all_members": false, "member_ids": [luis.id] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["member_ids"], json!([luis.id]));
+    assert_eq!(c_luis.post("/api/v1/spaces", json!({ "name": "Otro de Luis" })).await.status, StatusCode::OK);
+    ana.send(
+        "PUT",
+        "/api/v1/workspaces/1/permissions/spaces.create",
+        Some(json!({ "all_members": false, "member_ids": [] })),
+    )
+    .await;
+    assert_eq!(c_luis.post("/api/v1/spaces", json!({ "name": "Ya no" })).await.status, StatusCode::FORBIDDEN);
+    // Un permiso no concedible no se puede asignar aparte
+    assert_eq!(
+        ana.send("PUT", "/api/v1/workspaces/1/permissions/workspace.manage", Some(json!({ "all_members": true })))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+}

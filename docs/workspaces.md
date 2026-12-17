@@ -78,6 +78,12 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
   `space_members`. Las invitaciones viven en `workspace_invites` y `workspace_invite_spaces` (las
   antiguas por espacio se migraron conservando enlace y caducidad). Cada cuenta nueva tiene su
   propio workspace personal para aislar sus espacios de los del administrador.
+- **Implementación actual (fase 5.4):** el catálogo de permisos (`workspace.manage`,
+  `members.manage`, `spaces.create`) y las comprobaciones viven en `crates/core/src/permissions.rs`.
+  `permission_grants` guarda concesiones por workspace o miembro (los grupos se añadirán en la
+  fase 5.5); de momento `spaces.create` es el permiso concedible y da la base para permisos como
+  `git.branches`. La API expone `/workspaces/{id}/permissions` y la interfaz oculta las acciones
+  (crear espacio, renombrar/eliminar espacio, gestión del equipo) según los permisos efectivos.
 
 ### Grupos
 

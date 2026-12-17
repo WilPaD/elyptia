@@ -7,7 +7,7 @@ import { confirmDelete } from '@/composables/dialog'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { colorFor, fmtDateTime } from '@/lib/format'
-import type { Invite, WorkspaceMember, WorkspaceRole } from '@/lib/types'
+import type { Invite, PermissionState, WorkspaceMember, WorkspaceRole } from '@/lib/types'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -19,7 +19,9 @@ const isAdmin = computed(() => workspace.value?.role === 'owner' || workspace.va
 const isOwner = computed(() => workspace.value?.role === 'owner')
 const members = ref<WorkspaceMember[]>([])
 const invites = ref<Invite[]>([])
+const permissions = ref<PermissionState[]>([])
 const owners = computed(() => members.value.filter((m) => m.role === 'owner').length)
+const memberCandidates = computed(() => members.value.filter((m) => m.role === 'member'))
 
 const roleLabel = (role: string) =>
   ({ owner: 'Propietario', admin: 'Administrador', member: 'Miembro', editor: 'Editor' })[role] ?? role
@@ -29,6 +31,7 @@ async function load() {
   if (!id) return
   members.value = (await guard(() => api.workspaceMembers(id))) ?? members.value
   invites.value = isAdmin.value ? ((await guard(() => api.workspaceInvites(id))) ?? []) : []
+  permissions.value = isAdmin.value ? ((await guard(() => api.workspacePermissions(id))) ?? []) : []
 }
 watch(() => workspace.value?.id, load, { immediate: true })
 watch(isAdmin, load)
@@ -145,6 +148,29 @@ async function revoke(i: Invite) {
   await load()
 }
 
+// ---------- Permisos funcionales ----------
+
+async function savePermission(p: PermissionState) {
+  const id = workspace.value?.id
+  if (!id) return
+  const updated = await guard(() =>
+    api.setWorkspacePermission(id, p.permission, { all_members: p.all_members, member_ids: p.member_ids }),
+  )
+  if (updated) Object.assign(p, updated)
+}
+
+async function onPermAll(p: PermissionState, e: Event) {
+  p.all_members = (e.target as HTMLInputElement).checked
+  if (p.all_members) p.member_ids = []
+  await savePermission(p)
+}
+
+async function onPermMember(p: PermissionState, userId: number, e: Event) {
+  const checked = (e.target as HTMLInputElement).checked
+  p.member_ids = checked ? [...new Set([...p.member_ids, userId])] : p.member_ids.filter((id) => id !== userId)
+  await savePermission(p)
+}
+
 function accessLabel(i: Invite): string {
   if (i.all_spaces || i.role !== 'member') return 'Todos los espacios'
   if (!i.space_names.length) return 'Sin espacios'
@@ -252,6 +278,40 @@ function roleText(m: WorkspaceMember): string {
             {{ s.name }}
           </label>
         </template>
+      </div>
+    </section>
+
+    <section v-if="isAdmin" class="card-section">
+      <h2>Permisos</h2>
+      <p class="muted small" style="margin-top: 0">
+        Los propietarios y administradores ya tienen estos permisos. Aquí puedes conceder los
+        concedibles a todo el equipo o a miembros concretos.
+      </p>
+      <div v-for="p in permissions" :key="p.permission" class="member-row perm-row">
+        <div class="member-name">
+          <div><strong>{{ p.label }}</strong></div>
+          <div class="muted small">{{ p.description }}</div>
+          <template v-if="p.grantable">
+            <div class="ws-access">
+              <label class="ws-check">
+                <input type="checkbox" :checked="p.all_members" @change="onPermAll(p, $event)" />
+                Todo el equipo
+              </label>
+              <template v-if="!p.all_members">
+                <label v-for="m in memberCandidates" :key="m.id" class="ws-check">
+                  <input
+                    type="checkbox"
+                    :checked="p.member_ids.includes(m.id)"
+                    @change="onPermMember(p, m.id, $event)"
+                  />
+                  {{ m.name }}
+                </label>
+                <span v-if="!memberCandidates.length" class="muted small">No hay miembros sin rol administrativo.</span>
+              </template>
+            </div>
+          </template>
+          <div v-else class="muted small">Incluido en propietarios y administradores.</div>
+        </div>
       </div>
     </section>
 

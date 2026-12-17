@@ -15,11 +15,13 @@ pub mod transfer;
 pub mod csv_import;
 pub mod push_store;
 pub mod collab;
+pub mod permissions;
 pub mod team;
 mod sync;
 mod work;
 
 pub use db::Db;
+pub use permissions::*;
 
 /// Hoy en la zona horaria del servidor: las fechas de las tareas son días del calendario local
 /// (en Docker se fija con la variable `TZ`).
