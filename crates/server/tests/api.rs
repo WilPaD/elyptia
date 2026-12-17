@@ -1723,3 +1723,75 @@ async fn permisos_centralizados_y_concedibles() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn grupos_y_permisos_concedidos_a_grupos() {
+    let (app, state, mut ana) = logged_in().await;
+    let luis = state
+        .db
+        .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: PASSWORD.into() })
+        .await
+        .unwrap();
+    let maria = state
+        .db
+        .create_user(NewUser { username: "maria".into(), name: "María".into(), password: PASSWORD.into() })
+        .await
+        .unwrap();
+    for u in ["luis", "maria"] {
+        ana.post(
+            "/api/v1/workspaces/1/members",
+            json!({ "username": u, "role": "member", "all_spaces": false, "space_ids": [1] }),
+        )
+        .await;
+    }
+    let mut c_luis = Client::new(&app);
+    c_luis.post("/api/v1/auth/login", json!({ "username": "luis", "password": PASSWORD })).await;
+    let mut c_maria = Client::new(&app);
+    c_maria.post("/api/v1/auth/login", json!({ "username": "maria", "password": PASSWORD })).await;
+
+    // Crear grupo solo como administrador
+    assert_eq!(
+        c_luis.post("/api/v1/workspaces/1/groups", json!({ "name": "X", "member_ids": [] })).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let r = ana.post("/api/v1/workspaces/1/groups", json!({ "name": "Desarrollo", "member_ids": [luis.id] })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let gid = r.json["id"].as_i64().unwrap();
+    assert_eq!(r.json["members"][0]["username"], "luis");
+    assert_eq!(ana.get("/api/v1/workspaces/1/groups").await.json.as_array().unwrap().len(), 1);
+    // Conceder crear espacios al grupo
+    let r = ana
+        .send(
+            "PUT",
+            "/api/v1/workspaces/1/permissions/spaces.create",
+            Some(json!({ "all_members": false, "member_ids": [], "group_ids": [gid] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["group_ids"], json!([gid]));
+    assert_eq!(c_luis.post("/api/v1/spaces", json!({ "name": "De Luis" })).await.status, StatusCode::OK);
+    assert_eq!(c_maria.post("/api/v1/spaces", json!({ "name": "No" })).await.status, StatusCode::FORBIDDEN);
+    // Cambiar miembros del grupo
+    let r = ana
+        .send("PATCH", &format!("/api/v1/workspaces/1/groups/{gid}"), Some(json!({ "member_ids": [maria.id] })))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(c_luis.post("/api/v1/spaces", json!({ "name": "Ya no" })).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(c_maria.post("/api/v1/spaces", json!({ "name": "De María" })).await.status, StatusCode::OK);
+    // Borrar grupo quita la concesión
+    assert_eq!(
+        ana.send("DELETE", &format!("/api/v1/workspaces/1/groups/{gid}"), None).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(c_maria.post("/api/v1/spaces", json!({ "name": "Ya no" })).await.status, StatusCode::FORBIDDEN);
+    assert!(ana.get("/api/v1/workspaces/1/groups").await.json.as_array().unwrap().is_empty());
+    // Grupo de otro workspace en una concesión: error
+    let r = ana
+        .send(
+            "PUT",
+            "/api/v1/workspaces/1/permissions/spaces.create",
+            Some(json!({ "all_members": false, "member_ids": [], "group_ids": [9999] })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}

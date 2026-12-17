@@ -80,10 +80,14 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
   propio workspace personal para aislar sus espacios de los del administrador.
 - **Implementación actual (fase 5.4):** el catálogo de permisos (`workspace.manage`,
   `members.manage`, `spaces.create`) y las comprobaciones viven en `crates/core/src/permissions.rs`.
-  `permission_grants` guarda concesiones por workspace o miembro (los grupos se añadirán en la
+  `permission_grants` guarda concesiones por workspace o miembro (los grupos se añadieron en la
   fase 5.5); de momento `spaces.create` es el permiso concedible y da la base para permisos como
   `git.branches`. La API expone `/workspaces/{id}/permissions` y la interfaz oculta las acciones
   (crear espacio, renombrar/eliminar espacio, gestión del equipo) según los permisos efectivos.
+- **Implementación actual (fase 5.5):** los grupos viven en `workspace_groups` y `group_members`
+  (por workspace, nombre único sin distinguir mayúsculas). Cualquier miembro del workspace puede
+  ver los grupos; solo quien tiene `members.manage` los crea, edita o borra. Conceder un permiso a
+  un grupo lo heredan sus miembros automáticamente y al eliminarlo se limpian sus concesiones.
 
 ### Grupos
 

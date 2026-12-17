@@ -13,8 +13,9 @@ los datos de otros workspaces no se ven ni se modifican. La exportación directa
 | GET/POST | `/workspaces` · PATCH `/workspaces/{id}` | Lista, crea (con su espacio inicial) y renombra workspaces |
 | GET/POST | `/workspaces/{id}/members` · PATCH/DELETE `/workspaces/{id}/members/{userId}` | Miembros del workspace, rol (`owner`/`admin`/`member`), acceso a todos o a espacios concretos (`all_spaces`, `space_ids`) |
 | GET/POST | `/workspaces/{id}/invites` · DELETE `/invites/{id}` | Invitaciones por enlace al workspace (rol, todos o espacios concretos) |
+| GET/POST | `/workspaces/{id}/groups` · PATCH/DELETE `/workspaces/{id}/groups/{groupId}` | Grupos de usuarios del workspace (`name`, `member_ids`) |
 | GET | `/workspaces/{id}/permissions` | Catálogo de permisos y concesiones del workspace |
-| PUT | `/workspaces/{id}/permissions/{permission}` | Concede un permiso concedible a todo el equipo o a miembros (`all_members`, `member_ids`) |
+| PUT | `/workspaces/{id}/permissions/{permission}` | Concede un permiso concedible a todo el equipo, a miembros o a grupos (`all_members`, `member_ids`, `group_ids`) |
 | GET | `/health` · `/auth/status` | Estado del servidor y de la sesión |
 | POST | `/auth/setup` · `/auth/login` · `/auth/logout` | Primera cuenta, entrar, salir |
 | GET/PATCH | `/auth/me` · POST `/auth/password` | Cuenta |

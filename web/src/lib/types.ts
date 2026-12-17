@@ -72,6 +72,15 @@ export interface PermissionState {
   grantable: boolean
   all_members: boolean
   member_ids: number[]
+  group_ids: number[]
+}
+
+export interface Group {
+  id: number
+  workspace_id: number
+  name: string
+  created_at: string
+  members: UserRef[]
 }
 
 export interface Space {

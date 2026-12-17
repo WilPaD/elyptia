@@ -163,9 +163,9 @@ documentado en [workspaces.md](workspaces.md).
 - [x] Corrección de permisos de edición de espacio (`update_space` solo propietario/gestor) y
   acciones de la interfaz ocultas según permisos
 
-### Fase 5.5: grupos de usuarios
+### Fase 5.5: grupos de usuarios ✅
 
-- [ ] Grupos por workspace y asignación de permisos a grupos
+- [x] Grupos por workspace (nombre y miembros) y asignación de permisos a grupos
 
 ### Fase 5.6: paneles administrativos
 
