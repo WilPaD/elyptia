@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { clearOffline } from '@/lib/offline'
+import { restoreActiveWorkspace, setActiveWorkspaceId } from '@/lib/workspaceContext'
 import type { User } from '@/lib/types'
 
 /** Sesión del usuario: si hay que configurar el servidor, quién ha entrado, modo local. */
@@ -19,22 +20,27 @@ export const useSession = defineStore('session', () => {
     needsSetup.value = s.needs_setup
     local.value = s.local
     user.value = s.user
+    if (s.user) restoreActiveWorkspace(s.user.id)
+    else setActiveWorkspaceId(null)
     loaded.value = true
   }
 
   async function login(username: string, password: string) {
     user.value = await api.login({ username, password })
+    restoreActiveWorkspace(user.value.id)
     needsSetup.value = false
   }
 
   /** Tras aceptar una invitación creando la cuenta: ya hay sesión. */
   function signedIn(u: User) {
     user.value = u
+    restoreActiveWorkspace(u.id)
     needsSetup.value = false
   }
 
   async function setup(body: { code: string; username: string; name: string; password: string }) {
     user.value = await api.setup(body)
+    restoreActiveWorkspace(user.value.id)
     needsSetup.value = false
   }
 

@@ -48,7 +48,12 @@ const center = (sel, text) => ev(`(() => { const e = [...document.querySelectorA
 await send('Runtime.enable')
 await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
 
-// 1. Calendario semanal
+// 1. Calendario semanal. Fechas relativas al lunes de esta semana para que sea estable cualquier día.
+const now = new Date()
+const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
+const fmtDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+await api('/tasks/2', { method: 'PATCH', body: J({ due_date: fmtDay(monday) }) })
+await api('/tasks/1', { method: 'PATCH', body: J({ due_date: fmtDay(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 8)) }) })
 await send('Page.navigate', { url: base + '/l/1/calendar' }); await sleep(1500)
 await clickText('.cal-mode button', 'Semana'); await sleep(400)
 check('la semana tiene 7 días', (await ev(`document.querySelectorAll('.cal-grid.week .cal-day').length`)) === 7)

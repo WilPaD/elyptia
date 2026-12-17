@@ -10,3 +10,14 @@ export function activeWorkspaceId(): number | null {
 export function setActiveWorkspaceId(id: number | null) {
   current = id
 }
+
+/** Recupera el último workspace guardado de este usuario (antes de montar rutas al recargar). */
+export function restoreActiveWorkspace(userId: number) {
+  try {
+    const raw = localStorage.getItem(`elyptia.workspace.${userId}`)
+    const id = raw === null ? null : Number(JSON.parse(raw))
+    current = id !== null && Number.isInteger(id) && id > 0 ? id : null
+  } catch {
+    current = null
+  }
+}

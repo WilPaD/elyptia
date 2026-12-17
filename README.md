@@ -16,14 +16,14 @@ agentes de código. En tu equipo o en tu propio servidor.
 
 ## Qué hace
 
-- **Organiza** en espacios, carpetas, listas, tareas y subtareas.
+- **Organiza** en espacios de trabajo (workspaces) → espacios → carpetas, listas, tareas y subtareas.
 - **Vistas** de lista, tablero Kanban, tabla, calendario y Gantt, con filtros y vistas guardadas.
 - **Tareas** con responsables, fechas, repetición, campos personalizados, dependencias y control de tiempo.
 - **Docs** con edición en tiempo real y menciones a tareas.
 - **Sprints, paneles, automatizaciones y plantillas.**
 - **Recordatorios** en la app, el escritorio, el móvil (push), ntfy o Telegram.
 - **Sin conexión**: se puede crear y cambiar de todo sin red, y se sincroniza al volver.
-- **Equipo**: invitaciones por enlace a cada espacio, con roles.
+- **Equipo**: varios espacios de trabajo aislados, con miembros, roles, permisos y grupos; invitaciones por enlace al espacio de trabajo y acceso a espacios concretos o a todos.
 - **Agentes de código** (Claude Code, OpenCode, Codex…) trabajan con tus tareas por MCP.
 - **Importar**: por el momento solo puedes importar desde ClickUp.
 

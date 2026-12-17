@@ -29,6 +29,7 @@ carpeta con los registros y las capturas de pantalla.
 | `automatizaciones` | Programadas, por fecha límite y recordatorios relativos |
 | `paneles` | Widgets configurables |
 | `equipo` | Reclamar una cuenta importada, invitación por enlace y roles (tres navegadores) |
+| `workspaces` | Selector de workspace, crear/cambiar, ajustes del workspace (grupos y permisos) y del espacio |
 | `nombre-anterior` | Lo guardado en el navegador con el nombre «Orbita» (preferencias, cola sin conexión, copias de docs) pasa al actual |
 
 Cada script también se puede ejecutar solo: `node web/e2e/equipo.mjs <servidor> <carpeta> <token>`
