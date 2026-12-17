@@ -1795,3 +1795,16 @@ async fn grupos_y_permisos_concedidos_a_grupos() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn eliminar_workspace() {
+    let (_, _, mut c) = logged_in().await;
+    let creado = c.post("/api/v1/workspaces", json!({ "name": "Temporal" })).await;
+    assert_eq!(creado.status, StatusCode::OK, "{}", creado.text);
+    let id = creado.json["id"].as_i64().unwrap();
+    assert_eq!(c.send("DELETE", &format!("/api/v1/workspaces/{id}"), None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get("/api/v1/workspaces").await.json.as_array().unwrap().len(), 1);
+    // El último workspace no se puede borrar
+    let r = c.send("DELETE", "/api/v1/workspaces/1", None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+}

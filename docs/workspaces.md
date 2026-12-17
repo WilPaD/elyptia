@@ -88,6 +88,11 @@ Se añade una migración nueva; las migraciones publicadas no se tocan (hay una 
   (por workspace, nombre único sin distinguir mayúsculas). Cualquier miembro del workspace puede
   ver los grupos; solo quien tiene `members.manage` los crea, edita o borra. Conceder un permiso a
   un grupo lo heredan sus miembros automáticamente y al eliminarlo se limpian sus concesiones.
+- **Implementación actual (fase 5.6):** **Ajustes › Espacio de trabajo** se divide en General,
+  Miembros, Grupos, Roles y permisos, Espacios y Zona peligrosa (eliminar solo el propietario y
+  nunca el último workspace). Cada espacio tiene **Ajustes** con General, Acceso (miembros e
+  invitaciones), Permisos y Desarrollo (próxima integración Git). Editar los ajustes del espacio
+  requiere ser su propietario/gestor.
 
 ### Grupos
 

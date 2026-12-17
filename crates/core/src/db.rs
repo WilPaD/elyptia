@@ -256,6 +256,32 @@ impl Db {
         Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: role.as_str().into(), permissions })
     }
 
+    /// Elimina un workspace (solo su propietario y si le queda otro workspace). Borra sus espacios
+    /// y todos sus datos en cascada.
+    pub async fn delete_workspace(&self, a: &Actor, id: i64) -> Result<()> {
+        let role = self
+            .workspace_role(a.user_id, id)
+            .await?
+            .ok_or_else(|| Error::NotFound(format!("workspace {id}")))?;
+        if role != WorkspaceRole::Owner {
+            return Err(Error::Forbidden("solo un propietario puede eliminar el espacio de trabajo".into()));
+        }
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workspace_members WHERE user_id = ?")
+            .bind(a.user_id)
+            .fetch_one(&self.pool)
+            .await?;
+        if total <= 1 {
+            return Err(Error::Invalid("no puedes eliminar tu único espacio de trabajo".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        // spaces.workspace_id no tiene FK (SQLite no permite añadirla con ALTER), así que se borran
+        // los espacios primero; sus tablas hijas caen en cascada.
+        sqlx::query("DELETE FROM spaces WHERE workspace_id = ?").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM workspaces WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     // ---------- Control de acceso ----------
 
     pub async fn member_role(&self, user_id: i64, space_id: i64) -> Result<Option<Role>> {
@@ -2320,5 +2346,27 @@ mod tests {
         assert_eq!(renombrado.name, "Renombrado");
         assert_eq!(db.workspace_list(a1.user_id).await.unwrap().len(), 2);
         assert_eq!(db.workspace_list(a1.user_id).await.unwrap()[1].name, "Renombrado");
+
+        // Eliminar un workspace: solo su propietario, y nunca el último que le queda
+        let luis = db
+            .create_user(NewUser { username: "luis".into(), name: "Luis".into(), password: "contraseña-segura".into() })
+            .await
+            .unwrap();
+        let a2 = Actor::user(a1.user_id).in_workspace(Some(ws2.id));
+        db.add_workspace_member(
+            &a2,
+            ws2.id,
+            crate::team::AddWorkspaceMember { username: "luis".into(), role: Some("admin".into()), all_spaces: true, space_ids: None },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(db.delete_workspace(&Actor::user(luis.id), ws2.id).await, Err(Error::Forbidden(_))));
+        let list2 = db.tree(&a2).await.unwrap()[0].lists[0].list.id;
+        db.create_task(&a2, NewTask { list_id: Some(list2), title: "Se va".into(), ..Default::default() }).await.unwrap();
+        db.delete_workspace(&a2, ws2.id).await.unwrap();
+        assert!(db.workspaces(a1.user_id).await.unwrap().iter().all(|w| w.id != ws2.id));
+        let spaces_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM spaces WHERE workspace_id = ?").bind(ws2.id).fetch_one(&db.pool).await.unwrap();
+        assert_eq!(spaces_left, 0);
+        assert!(matches!(db.delete_workspace(&a1_none, 1).await, Err(Error::Invalid(_))), "último workspace");
     }
 }

@@ -167,10 +167,10 @@ documentado en [workspaces.md](workspaces.md).
 
 - [x] Grupos por workspace (nombre y miembros) y asignación de permisos a grupos
 
-### Fase 5.6: paneles administrativos
+### Fase 5.6: paneles administrativos ✅
 
-- [ ] Ajustes del workspace (General, Miembros, Grupos, Roles y permisos, Espacios, Zona peligrosa)
-- [ ] Ajustes del espacio (General, Acceso, Permisos y, más adelante, Desarrollo)
+- [x] Ajustes del workspace (General, Miembros, Grupos, Roles y permisos, Espacios, Zona peligrosa)
+- [x] Ajustes del espacio (General, Acceso, Permisos y Desarrollo como próxima fase)
 
 ### Fase 5.7: cierre
 

@@ -250,7 +250,7 @@ fn api_v1() -> Router<AppState> {
         .route("/backup", get(backup))
         // Datos
         .route("/workspaces", get(list_workspaces).post(create_workspace))
-        .route("/workspaces/{id}", patch(update_workspace))
+        .route("/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
         .route("/workspaces/{id}/members", get(list_workspace_members).post(add_workspace_member))
         .route(
             "/workspaces/{id}/members/{user_id}",
@@ -1025,6 +1025,11 @@ async fn create_workspace(State(st): State<AppState>, auth: Auth, Json(b): Json<
 
 async fn update_workspace(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<WorkspacePatch>) -> ApiResult<WorkspaceInfo> {
     Ok(Json(st.db.update_workspace(&auth.actor, id, b).await?))
+}
+
+async fn delete_workspace(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> Empty {
+    st.db.delete_workspace(&auth.actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_workspace_members(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<elyptia_core::team::WorkspaceMember>> {

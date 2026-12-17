@@ -318,6 +318,7 @@ export const api = {
   createWorkspace: (body: { name: string; color?: string }) => request<Workspace>('POST', '/workspaces', body),
   updateWorkspace: (id: number, patch: { name?: string; color?: string }) =>
     request<Workspace>('PATCH', `/workspaces/${id}`, patch),
+  deleteWorkspace: (id: number) => request<void>('DELETE', `/workspaces/${id}`),
   workspaceMembers: (id: number) => request<WorkspaceMember[]>('GET', `/workspaces/${id}/members`),
   addWorkspaceMember: (
     id: number,

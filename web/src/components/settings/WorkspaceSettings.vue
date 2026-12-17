@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Miembros e invitaciones del workspace activo y acceso de cada miembro a los espacios.
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { Copy, Link2, Pencil, Trash2, UserPlus, X } from '@lucide/vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import { ask, confirmDelete } from '@/composables/dialog'
@@ -13,10 +14,73 @@ import { useWorkspace } from '@/stores/workspace'
 
 const ws = useWorkspace()
 const session = useSession()
+const router = useRouter()
 
 const workspace = computed(() => ws.activeWorkspace)
 const isAdmin = computed(() => workspace.value?.role === 'owner' || workspace.value?.role === 'admin')
 const isOwner = computed(() => workspace.value?.role === 'owner')
+
+type Section = 'general' | 'members' | 'groups' | 'permissions' | 'spaces' | 'danger'
+const section = ref<Section>('general')
+const SECTIONS = computed(
+  () =>
+    [
+      { key: 'general' as Section, label: 'General' },
+      { key: 'members' as Section, label: 'Miembros' },
+      { key: 'groups' as Section, label: 'Grupos' },
+      { key: 'permissions' as Section, label: 'Roles y permisos' },
+      { key: 'spaces' as Section, label: 'Espacios' },
+      { key: 'danger' as Section, label: 'Zona peligrosa', onlyOwner: true },
+    ].filter((s) => !s.onlyOwner || isOwner.value),
+)
+watch(isOwner, (owner) => {
+  if (!owner && section.value === 'danger') section.value = 'general'
+})
+
+// ---------- General y zona peligrosa ----------
+
+const gsName = ref('')
+const gsColor = ref('#14b8a6')
+watch(
+  workspace,
+  (w) => {
+    if (!w) return
+    gsName.value = w.name
+    gsColor.value = w.color
+  },
+  { immediate: true },
+)
+
+async function saveGeneral() {
+  if (!workspace.value || !gsName.value.trim() || !ws.can('workspace.manage')) return
+  const res = await guard(() =>
+    ws.editWorkspace(workspace.value!.id, { name: gsName.value.trim(), color: gsColor.value }),
+  )
+  if (res) toast('Espacio de trabajo guardado')
+}
+
+async function deleteCurrentWorkspace() {
+  const w = workspace.value
+  if (!w || !session.user) return
+  if (ws.workspaces.length <= 1) {
+    toast('No puedes eliminar tu único espacio de trabajo', 'error')
+    return
+  }
+  const ok = await confirmDelete(
+    `¿Eliminar el espacio de trabajo «${w.name}»?`,
+    'Se borrarán todos sus espacios, tareas, docs, paneles, miembros y permisos. Esta acción no se puede deshacer.',
+  )
+  if (!ok) return
+  try {
+    await api.deleteWorkspace(w.id)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+    return
+  }
+  toast(`Espacio de trabajo «${w.name}» eliminado`)
+  await ws.initialize(session.user.id, () => false)
+  void router.push({ name: 'home' })
+}
 const members = ref<WorkspaceMember[]>([])
 const invites = ref<Invite[]>([])
 const permissions = ref<PermissionState[]>([])
@@ -249,13 +313,75 @@ function roleText(m: WorkspaceMember): string {
 
 <template>
   <div class="page" style="max-width: 840px">
-    <p class="muted" style="margin-top: 0">
-      Gestiona los miembros del <strong>espacio de trabajo</strong> «{{ workspace?.name }}» y a qué espacios
-      tienen acceso. Los propietarios y administradores ven todos los espacios; los miembros solo los que
-      tengan asignados o si marcas «todos los espacios».
-    </p>
+    <div class="tabs-row" style="padding: 0; margin-bottom: 12px">
+      <div class="tabs" role="tablist">
+        <button
+          v-for="t in SECTIONS"
+          :key="t.key"
+          role="tab"
+          :class="{ active: section === t.key }"
+          @click="section = t.key"
+        >
+          {{ t.label }}
+        </button>
+      </div>
+    </div>
 
-    <section class="card-section">
+    <section v-if="section === 'general'" class="card-section">
+      <h2>General</h2>
+      <p v-if="!ws.can('workspace.manage')" class="muted">
+        Solo los propietarios y administradores pueden cambiar los ajustes del espacio de trabajo.
+      </p>
+      <form class="form-grid" @submit.prevent="saveGeneral">
+        <label>Nombre</label>
+        <input v-model="gsName" required :disabled="!ws.can('workspace.manage')" />
+        <label>Color</label>
+        <input v-model="gsColor" type="color" :disabled="!ws.can('workspace.manage')" />
+        <div />
+        <div>
+          <button class="primary" :disabled="!gsName.trim() || !ws.can('workspace.manage')">Guardar</button>
+        </div>
+      </form>
+    </section>
+
+    <section v-if="section === 'spaces'" class="card-section">
+      <h2>Espacios</h2>
+      <p class="muted small" style="margin-top: 0">
+        Espacios incluidos en «{{ workspace?.name }}». Cada uno puede tener sus propios miembros y ajustes.
+      </p>
+      <div v-if="!ws.tree.length" class="muted small">Este espacio de trabajo todavía no tiene espacios.</div>
+      <div v-for="s in ws.tree" :key="s.id" class="member-row">
+        <AvatarBadge :name="s.name" :color="s.color" />
+        <div class="member-name">
+          <div><strong>{{ s.name }}</strong></div>
+          <div class="muted small">{{ s.role === 'owner' ? 'Propietario' : 'Editor' }} · {{ s.lists.length }} lista(s)</div>
+        </div>
+        <RouterLink class="ghost" :to="{ name: 'space', params: { spaceId: s.id, tab: 'settings' } }">
+          Ajustes del espacio
+        </RouterLink>
+      </div>
+    </section>
+
+    <section v-if="section === 'danger' && isOwner" class="card-section">
+      <h2>Zona peligrosa</h2>
+      <p class="muted">
+        Eliminar el espacio de trabajo borra todos sus espacios, tareas, docs, paneles, miembros y
+        permisos. No se puede deshacer.
+      </p>
+      <button
+        class="primary danger"
+        :disabled="ws.workspaces.length <= 1"
+        :title="ws.workspaces.length <= 1 ? 'No puedes eliminar tu único espacio de trabajo' : undefined"
+        @click="deleteCurrentWorkspace"
+      >
+        <Trash2 :size="14" />Eliminar «{{ workspace?.name }}»
+      </button>
+      <p v-if="ws.workspaces.length <= 1" class="muted small">
+        Es tu único espacio de trabajo; crea otro antes de poder eliminar este.
+      </p>
+    </section>
+
+    <section v-if="section === 'members'" class="card-section">
       <h2>Miembros</h2>
       <div v-for="m in members" :key="m.id" class="member-row ws-member">
         <AvatarBadge :name="m.name" :color="colorFor(m.username)" round />
@@ -312,7 +438,7 @@ function roleText(m: WorkspaceMember): string {
       </div>
     </section>
 
-    <section v-if="isAdmin" class="card-section">
+    <section v-if="section === 'members' && isAdmin" class="card-section">
       <h2>Añadir miembro</h2>
       <div class="member-add">
         <input
@@ -344,7 +470,7 @@ function roleText(m: WorkspaceMember): string {
       </div>
     </section>
 
-    <section class="card-section">
+    <section v-if="section === 'groups'" class="card-section">
       <h2>Grupos</h2>
       <p class="muted small" style="margin-top: 0">
         Agrupa miembros para conceder permisos por equipo (por ejemplo, «Desarrollo»). Los grupos no
@@ -395,8 +521,20 @@ function roleText(m: WorkspaceMember): string {
       </template>
     </section>
 
-    <section v-if="isAdmin" class="card-section">
-      <h2>Permisos</h2>
+    <section v-if="section === 'permissions'" class="card-section">
+      <h2>Roles del espacio de trabajo</h2>
+      <p class="muted small" style="margin-top: 0">
+        El rol de cada miembro se cambia en la pestaña <strong>Miembros</strong>.
+      </p>
+      <ul class="muted small">
+        <li><strong>Propietario:</strong> todo el espacio de trabajo, incluidos ajustes, miembros, permisos y borrado.</li>
+        <li><strong>Administrador:</strong> gestiona miembros, grupos, invitaciones, permisos y espacios.</li>
+        <li><strong>Miembro:</strong> usa los espacios a los que tiene acceso; puede recibir permisos concretos abajo.</li>
+      </ul>
+    </section>
+
+    <section v-if="section === 'permissions' && isAdmin" class="card-section">
+      <h2>Permisos concedibles</h2>
       <p class="muted small" style="margin-top: 0">
         Los propietarios y administradores ya tienen estos permisos. Aquí puedes conceder los
         concedibles a todo el equipo o a miembros concretos.
@@ -440,7 +578,7 @@ function roleText(m: WorkspaceMember): string {
       </div>
     </section>
 
-    <section v-if="isAdmin" class="card-section">
+    <section v-if="section === 'members' && isAdmin" class="card-section">
       <h2>Invitar</h2>
       <div class="member-add">
         <select v-model="invRole" aria-label="Rol de quien entra">

@@ -256,10 +256,14 @@ export const useWorkspace = defineStore('workspace', () => {
     return ws
   }
 
-  async function renameWorkspace(id: number, name: string) {
-    const ws = await api.updateWorkspace(id, { name })
+  async function editWorkspace(id: number, patch: { name?: string; color?: string }) {
+    const ws = await api.updateWorkspace(id, patch)
     workspaces.value = workspaces.value.map((w) => (w.id === id ? ws : w))
     return ws
+  }
+
+  async function renameWorkspace(id: number, name: string) {
+    return editWorkspace(id, { name })
   }
 
   /** Tras un cambio propio: actualiza el contador para no recargar dos veces. */
@@ -294,6 +298,13 @@ export const useWorkspace = defineStore('workspace', () => {
   async function renameSpace(id: number, name: string) {
     await api.updateSpace(id, { name })
     await mutated()
+  }
+
+  /** Edita un espacio (nombre/color/instrucciones) y recarga el árbol. */
+  async function editSpace(id: number, patch: { name?: string; color?: string; agent_instructions?: string }) {
+    const space = await api.updateSpace(id, patch)
+    await mutated()
+    return space
   }
 
   async function deleteSpace(id: number) {
@@ -462,8 +473,10 @@ export const useWorkspace = defineStore('workspace', () => {
     preferWorkspace,
     can,
     createWorkspace,
+    editWorkspace,
     renameWorkspace,
     createSpace,
+    editSpace,
     createList,
     renameSpace,
     deleteSpace,
