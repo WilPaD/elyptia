@@ -172,9 +172,10 @@ documentado en [workspaces.md](workspaces.md).
 - [x] Ajustes del workspace (General, Miembros, Grupos, Roles y permisos, Espacios, Zona peligrosa)
 - [x] Ajustes del espacio (General, Acceso, Permisos y Desarrollo como próxima fase)
 
-### Fase 5.7: cierre
+### Fase 5.7: cierre ✅
 
-- [ ] Pruebas completas, documentación y publicación como `0.2.0`
+- [x] Pruebas completas (incluidas las 13 suites de extremo a extremo en Chrome), documentación y
+  publicación como `0.2.0`
 
 ## Mejoras menores
 

@@ -1,6 +1,9 @@
 App de escritorio de Elyptia. Elige el archivo de tu sistema: el **instalador**, o la versión
 **portable**, que se abre sin instalar nada.
 
+Incluye espacios de trabajo aislados, miembros, roles, permisos concedibles, grupos de usuarios y
+paneles de administración del workspace y de cada espacio.
+
 | Sistema | Instalador | Portable (sin instalar) |
 |---|---|---|
 | **Windows** (64 bits) | `…_x64-setup.exe` o `…_x64_es-ES.msi` | `…_windows_x64_portable.exe` |

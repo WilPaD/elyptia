@@ -60,7 +60,15 @@ await ev(`navigator.serviceWorker.ready.then(() => true)`)
 // Precarga en segundo plano (a los 3 s)
 await sleep(6000)
 const keys0 = await cacheKeys()
-check('precarga: el doc «Plan» (nunca abierto) y las tareas de las listas quedan guardados', keys0.includes('/docs/1') && keys0.some((k) => k.startsWith('/tasks?list_id=2')), J(keys0))
+const activeKeys = await ev(`Object.keys(localStorage).filter(k => k.startsWith('elyptia.workspace.')).map(k => JSON.parse(localStorage.getItem(k)))`)
+const wsPrefix = activeKeys.length ? `ws:${activeKeys[0]}:` : ''
+const cacheKeyFor = (path) => wsPrefix + path
+check(
+  'precarga: el doc «Plan» (nunca abierto) y las tareas de las listas quedan guardados',
+  (keys0.includes(cacheKeyFor('/docs/1')) || keys0.includes('/docs/1')) &&
+    keys0.some((k) => k.startsWith(cacheKeyFor('/tasks?list_id=2')) || k.startsWith('/tasks?list_id=2')),
+  J(keys0),
+)
 
 // 1. Sin conexión: espacio nuevo (con su lista «Tareas»), tarea y completarla
 await goOffline(true)
