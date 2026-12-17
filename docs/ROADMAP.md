@@ -155,12 +155,13 @@ documentado en [workspaces.md](workspaces.md).
 - [x] Miembros e invitaciones a nivel de workspace (roles, «todos los espacios» o espacios concretos)
 - [x] Acceso por espacio conservando la visibilidad actual; espacios privados de hecho para miembros sin acceso
 
-### Fase 5.4: roles y permisos
+### Fase 5.4: roles y permisos ✅
 
-- [ ] Roles de workspace y de espacio; catálogo de permisos y comprobaciones centralizadas en el
-  servidor
-- [ ] Corrección de permisos de edición de espacio (`update_space`) y acciones según permisos en la
-  interfaz
+- [x] Roles de workspace (`owner`/`admin`/`member`) y de espacio (`owner`/`editor`); catálogo de
+  permisos y comprobaciones centralizadas en el servidor (`require_permission`, `has_permission`)
+- [x] Permisos concedibles por workspace o miembro (`permission_grants`, p. ej. `spaces.create`)
+- [x] Corrección de permisos de edición de espacio (`update_space` solo propietario/gestor) y
+  acciones de la interfaz ocultas según permisos
 
 ### Fase 5.5: grupos de usuarios
 

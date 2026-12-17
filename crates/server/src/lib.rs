@@ -21,7 +21,7 @@ use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use elyptia_core::*;
 use rust_embed::RustEmbed;
@@ -257,6 +257,8 @@ fn api_v1() -> Router<AppState> {
             patch(update_workspace_member).delete(remove_workspace_member),
         )
         .route("/workspaces/{id}/invites", get(list_workspace_invites).post(create_workspace_invite))
+        .route("/workspaces/{id}/permissions", get(list_workspace_permissions))
+        .route("/workspaces/{id}/permissions/{permission}", put(set_workspace_permission))
         .route("/rev", get(revision))
         .route("/tree", get(tree))
         .route("/spaces", post(create_space))
@@ -1061,6 +1063,27 @@ async fn create_workspace_invite(
     Json(b): Json<elyptia_core::team::NewWorkspaceInvite>,
 ) -> ApiResult<elyptia_core::team::CreatedInvite> {
     Ok(Json(st.db.create_workspace_invite(&auth.actor, id, b).await?))
+}
+
+async fn list_workspace_permissions(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<PermissionState>> {
+    Ok(Json(st.db.permission_states(&auth.actor, id).await?))
+}
+
+#[derive(Deserialize)]
+struct PermissionBody {
+    #[serde(default)]
+    all_members: bool,
+    #[serde(default)]
+    member_ids: Vec<i64>,
+}
+
+async fn set_workspace_permission(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, permission)): Path<(i64, String)>,
+    Json(b): Json<PermissionBody>,
+) -> ApiResult<PermissionState> {
+    Ok(Json(st.db.set_permission(&auth.actor, id, &permission, b.all_members, &b.member_ids).await?))
 }
 
 async fn revision(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {

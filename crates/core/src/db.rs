@@ -7,6 +7,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::models::*;
+use crate::permissions::Permission;
 use crate::automations::AutomationEvent;
 use crate::recurrence;
 use crate::{Error, Result};
@@ -136,16 +137,23 @@ impl Db {
         Ok(role.as_deref().and_then(WorkspaceRole::parse))
     }
 
-    /// Workspaces del usuario con su rol (para el selector y la API).
+    /// Workspaces del usuario con su rol y permisos efectivos (para el selector y la API).
     pub async fn workspace_list(&self, user_id: i64) -> Result<Vec<WorkspaceInfo>> {
-        Ok(sqlx::query_as(
+        let rows: Vec<(i64, String, String, String, String)> = sqlx::query_as(
             "SELECT w.id, w.name, w.color, w.created_at, m.role
              FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
              WHERE m.user_id = ? ORDER BY w.id",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
-        .await?)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (id, name, color, created_at, role) in rows {
+            let role_enum = WorkspaceRole::parse(&role).unwrap_or(WorkspaceRole::Member);
+            let permissions = self.effective_permissions(user_id, id, role_enum).await?;
+            out.push(WorkspaceInfo { id, name, color, created_at, role, permissions });
+        }
+        Ok(out)
     }
 
     /// Workspace a usar en una petición: el pedido (si es miembro) o el primero del usuario.
@@ -216,18 +224,17 @@ impl Db {
                 .await?;
         }
         tx.commit().await?;
-        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: "owner".into() })
+        let permissions = self.effective_permissions(a.user_id, ws.id, WorkspaceRole::Owner).await?;
+        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: "owner".into(), permissions })
     }
 
-    /// Renombra o cambia el color de un workspace (solo owner/admin).
+    /// Renombra o cambia el color de un workspace (permiso workspace.manage).
     pub async fn update_workspace(&self, a: &Actor, id: i64, patch: WorkspacePatch) -> Result<WorkspaceInfo> {
+        self.require_permission(a, id, Permission::WorkspaceManage).await?;
         let role = self
             .workspace_role(a.user_id, id)
             .await?
             .ok_or_else(|| Error::NotFound(format!("workspace {id}")))?;
-        if role == WorkspaceRole::Member {
-            return Err(Error::Forbidden("solo los administradores del workspace pueden cambiarlo".into()));
-        }
         let cur: Workspace = sqlx::query_as("SELECT * FROM workspaces WHERE id = ?")
             .bind(id)
             .fetch_one(&self.pool)
@@ -245,7 +252,8 @@ impl Db {
         .bind(id)
         .fetch_one(&self.pool)
         .await?;
-        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: role.as_str().into() })
+        let permissions = self.effective_permissions(a.user_id, id, role).await?;
+        Ok(WorkspaceInfo { id: ws.id, name: ws.name, color: ws.color, created_at: ws.created_at, role: role.as_str().into(), permissions })
     }
 
     // ---------- Control de acceso ----------
@@ -453,9 +461,7 @@ impl Db {
         let name = required_name(&new.name)?;
         let color = new.color.unwrap_or_else(|| "#14b8a6".into());
         let workspace_id = a.workspace_id.unwrap_or(1);
-        if self.workspace_role(a.user_id, workspace_id).await?.is_none() {
-            return Err(Error::NotFound(format!("workspace {workspace_id}")));
-        }
+        self.require_permission(a, workspace_id, Permission::SpacesCreate).await?;
         let mut tx = self.pool.begin().await?;
         let space: Space = sqlx::query_as(
             "INSERT INTO spaces (workspace_id, name, color, position)
@@ -491,6 +497,7 @@ impl Db {
 
     pub async fn update_space(&self, a: &Actor, id: i64, patch: SpacePatch) -> Result<Space> {
         let cur = self.get_space(a, id).await?;
+        self.require_owner(a, id).await?;
         let name = match patch.name {
             Some(n) => required_name(&n)?,
             None => cur.name,

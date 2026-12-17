@@ -47,6 +47,7 @@ import type {
   User,
   Workspace,
   WorkspaceMember,
+  PermissionState,
 } from './types'
 
 import { activeWorkspaceId } from './workspaceContext'
@@ -333,6 +334,12 @@ export const api = {
     id: number,
     body: { role?: string; days?: number; person_id?: number; all_spaces?: boolean; space_ids?: number[] },
   ) => request<Invite & { token: string }>('POST', `/workspaces/${id}/invites`, body),
+  workspacePermissions: (id: number) => request<PermissionState[]>('GET', `/workspaces/${id}/permissions`),
+  setWorkspacePermission: (
+    id: number,
+    permission: string,
+    body: { all_members: boolean; member_ids: number[] },
+  ) => request<PermissionState>('PUT', `/workspaces/${id}/permissions/${encodeURIComponent(permission)}`, body),
 
   // Datos
   revision: () => request<{ rev: number }>('GET', '/rev'),

@@ -15,6 +15,7 @@ use sqlx::FromRow;
 
 use crate::auth::{random_secret, sha256_hex, ts};
 use crate::models::*;
+use crate::permissions::Permission;
 use crate::{Db, Error, Result};
 
 // ---------- Invitaciones antiguas por espacio (compatibilidad de la API) ----------
@@ -194,14 +195,10 @@ impl Db {
     }
 
     async fn require_workspace_admin(&self, a: &Actor, workspace_id: i64) -> Result<WorkspaceRole> {
-        let role = self
-            .workspace_role(a.user_id, workspace_id)
+        self.require_permission(a, workspace_id, Permission::MembersManage).await?;
+        self.workspace_role(a.user_id, workspace_id)
             .await?
-            .ok_or_else(|| Error::NotFound(format!("workspace {workspace_id}")))?;
-        if role == WorkspaceRole::Member {
-            return Err(Error::Forbidden("solo los administradores del workspace pueden gestionar el equipo".into()));
-        }
-        Ok(role)
+            .ok_or_else(|| Error::NotFound(format!("workspace {workspace_id}")))
     }
 
     async fn validate_workspace_spaces(&self, workspace_id: i64, ids: &[i64]) -> Result<Vec<i64>> {
