@@ -257,6 +257,8 @@ fn api_v1() -> Router<AppState> {
             patch(update_workspace_member).delete(remove_workspace_member),
         )
         .route("/workspaces/{id}/invites", get(list_workspace_invites).post(create_workspace_invite))
+        .route("/workspaces/{id}/groups", get(list_groups).post(create_group))
+        .route("/workspaces/{id}/groups/{group_id}", patch(update_group).delete(delete_group))
         .route("/workspaces/{id}/permissions", get(list_workspace_permissions))
         .route("/workspaces/{id}/permissions/{permission}", put(set_workspace_permission))
         .route("/rev", get(revision))
@@ -1069,12 +1071,36 @@ async fn list_workspace_permissions(State(st): State<AppState>, auth: Auth, Path
     Ok(Json(st.db.permission_states(&auth.actor, id).await?))
 }
 
+async fn list_groups(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Group>> {
+    Ok(Json(st.db.list_groups(&auth.actor, id).await?))
+}
+
+async fn create_group(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>, Json(b): Json<NewGroup>) -> ApiResult<Group> {
+    Ok(Json(st.db.create_group(&auth.actor, id, b).await?))
+}
+
+async fn update_group(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, group_id)): Path<(i64, i64)>,
+    Json(b): Json<GroupPatch>,
+) -> ApiResult<Group> {
+    Ok(Json(st.db.update_group(&auth.actor, id, group_id, b).await?))
+}
+
+async fn delete_group(State(st): State<AppState>, auth: Auth, Path((id, group_id)): Path<(i64, i64)>) -> Empty {
+    st.db.delete_group(&auth.actor, id, group_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 struct PermissionBody {
     #[serde(default)]
     all_members: bool,
     #[serde(default)]
     member_ids: Vec<i64>,
+    #[serde(default)]
+    group_ids: Vec<i64>,
 }
 
 async fn set_workspace_permission(
@@ -1083,7 +1109,7 @@ async fn set_workspace_permission(
     Path((id, permission)): Path<(i64, String)>,
     Json(b): Json<PermissionBody>,
 ) -> ApiResult<PermissionState> {
-    Ok(Json(st.db.set_permission(&auth.actor, id, &permission, b.all_members, &b.member_ids).await?))
+    Ok(Json(st.db.set_permission(&auth.actor, id, &permission, b.all_members, &b.member_ids, &b.group_ids).await?))
 }
 
 async fn revision(State(st): State<AppState>, _auth: Auth) -> ApiResult<Value> {

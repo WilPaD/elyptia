@@ -48,6 +48,7 @@ import type {
   Workspace,
   WorkspaceMember,
   PermissionState,
+  Group,
 } from './types'
 
 import { activeWorkspaceId } from './workspaceContext'
@@ -338,8 +339,14 @@ export const api = {
   setWorkspacePermission: (
     id: number,
     permission: string,
-    body: { all_members: boolean; member_ids: number[] },
+    body: { all_members: boolean; member_ids: number[]; group_ids: number[] },
   ) => request<PermissionState>('PUT', `/workspaces/${id}/permissions/${encodeURIComponent(permission)}`, body),
+  workspaceGroups: (id: number) => request<Group[]>('GET', `/workspaces/${id}/groups`),
+  createGroup: (id: number, body: { name: string; member_ids: number[] }) =>
+    request<Group>('POST', `/workspaces/${id}/groups`, body),
+  updateGroup: (id: number, groupId: number, patch: { name?: string; member_ids?: number[] }) =>
+    request<Group>('PATCH', `/workspaces/${id}/groups/${groupId}`, patch),
+  deleteGroup: (id: number, groupId: number) => request<void>('DELETE', `/workspaces/${id}/groups/${groupId}`),
 
   // Datos
   revision: () => request<{ rev: number }>('GET', '/rev'),
