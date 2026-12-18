@@ -51,7 +51,7 @@ async function saveGeneral() {
   <div class="page" style="max-width: 840px">
     <div v-if="ws.loaded && !space" class="empty"><h2>No se encuentra el espacio</h2></div>
     <template v-else-if="space">
-      <div class="tabs-row" style="padding: 0; margin-bottom: 12px">
+      <div class="tabs-row" style="padding: 0; margin-bottom: 20px">
         <div class="tabs" role="tablist">
           <button
             v-for="t in SECTIONS"

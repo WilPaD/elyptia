@@ -328,12 +328,13 @@ input, select, textarea { accent-color: var(--accent); }
 #crumbs .sep { color: var(--faint); }
 #crumbs .avatar { width: 22px; height: 22px; border-radius: 7px; font-size: 11px; }
 .tabs-row { padding: 0 30px; border-bottom: 1px solid var(--border); }
-.tabs { gap: 8px; }
+.tabs { gap: 4px; }
 .tabs button, .tabs a {
-  padding: 12px 3px 11px; margin-bottom: -1px; gap: 7px; color: var(--muted);
-  border-bottom: 2px solid transparent; font-weight: 600; font-size: 13.5px; border-radius: 0;
+  padding: 12px 8px 11px; margin-bottom: -1px; gap: 7px; color: var(--muted);
+  border-bottom: 2px solid transparent; font-weight: 600; font-size: 13.5px; border-radius: 8px 8px 0 0;
   transition: color .15s ease, border-color .15s ease;
 }
+.tabs button:focus-visible, .tabs a:focus-visible { outline-offset: -4px; border-radius: 8px 8px 2px 2px; }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
 .tabs button.active, .tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
 .tabs-sep { background: var(--border); height: 16px; margin: 0 4px; }
@@ -556,6 +557,8 @@ kbd { font-family: var(--font-ui); background: var(--panel); border-color: var(-
 
 /* ---------- Ajustes y formularios ---------- */
 .settings { max-width: 900px; gap: 22px; }
+/* Ajustes con subpestañas (espacio de trabajo y espacio): las tarjetas van apiladas en un .page, sin flex. */
+.page .card-section + .card-section { margin-top: 22px; }
 .card-section {
   background: var(--panel); border: 1px solid var(--border); border-radius: 18px;
   padding: 22px 26px; gap: 15px; box-shadow: var(--shadow-card);
