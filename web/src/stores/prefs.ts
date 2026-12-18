@@ -22,6 +22,8 @@ export const usePrefs = defineStore('prefs', () => {
   const showClosed = ref(load('elyptia.showClosed', true))
   const collapsedSpaces = ref<number[]>(load('elyptia.collapsedSpaces', []))
   const collapsedFolders = ref<number[]>(load('elyptia.collapsedFolders', []))
+  /** Listas con sus tareas desplegadas en la barra lateral (por defecto, plegadas). */
+  const expandedLists = ref<number[]>(load('elyptia.expandedLists', []))
   const lastListId = ref<number | null>(load('elyptia.lastList', null))
 
   watch(
@@ -40,6 +42,7 @@ export const usePrefs = defineStore('prefs', () => {
   watch(collapsedFolders, (v) => localStorage.setItem('elyptia.collapsedFolders', JSON.stringify(v)), {
     deep: true,
   })
+  watch(expandedLists, (v) => localStorage.setItem('elyptia.expandedLists', JSON.stringify(v)), { deep: true })
   watch(lastListId, (v) => localStorage.setItem('elyptia.lastList', JSON.stringify(v)))
 
   function toggleTheme() {
@@ -58,6 +61,12 @@ export const usePrefs = defineStore('prefs', () => {
     else collapsedFolders.value.push(id)
   }
 
+  function toggleList(id: number) {
+    const i = expandedLists.value.indexOf(id)
+    if (i >= 0) expandedLists.value.splice(i, 1)
+    else expandedLists.value.push(id)
+  }
+
   function expandSpace(id: number) {
     const i = collapsedSpaces.value.indexOf(id)
     if (i >= 0) collapsedSpaces.value.splice(i, 1)
@@ -69,10 +78,12 @@ export const usePrefs = defineStore('prefs', () => {
     showClosed,
     collapsedSpaces,
     collapsedFolders,
+    expandedLists,
     lastListId,
     toggleTheme,
     toggleSpace,
     toggleFolder,
+    toggleList,
     expandSpace,
   }
 })

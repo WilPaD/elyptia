@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Check,
@@ -10,9 +10,10 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   Folder as FolderIcon,
+  FolderKanban,
+  FolderOpen,
   FolderPlus,
   Inbox,
-  List as ListIcon,
   ListPlus,
   LogOut,
   Moon,
@@ -40,7 +41,7 @@ import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
 import { prefetchForOffline } from '@/lib/prefetch'
-import type { Folder, List, SpaceTree } from '@/lib/types'
+import type { Folder, List, SpaceTree, Task } from '@/lib/types'
 import { usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
@@ -52,7 +53,7 @@ const prefs = usePrefs()
 const session = useSession()
 const router = useRouter()
 const route = useRoute()
-const { goToList, openTask } = useTaskNav()
+const { goToList, openTask, openTaskId } = useTaskNav()
 const addMenu = ref<number | null>(null)
 
 // Cronómetro del temporizador en marcha
@@ -65,6 +66,75 @@ const elapsed = computed(() => (ws.timer ? (now.value - Date.parse(ws.timer.star
 function listsOf(space: SpaceTree, folderId: number | null): List[] {
   return space.lists.filter((l) => l.folder_id === folderId)
 }
+
+// ---------- Tareas desplegables de cada lista en el árbol ----------
+const listTasks = ref<Record<number, Task[]>>({})
+const loadingTasks = ref<Record<number, boolean>>({})
+const isListExpanded = (listId: number) => prefs.expandedLists.includes(listId)
+const tasksOf = (listId: number): Task[] => listTasks.value[listId] ?? []
+
+async function fetchListTasks(listId: number) {
+  if (loadingTasks.value[listId]) return
+  const silent = listId in listTasks.value
+  if (!silent) loadingTasks.value = { ...loadingTasks.value, [listId]: true }
+  try {
+    const tasks = await api.tasks({ list_id: listId, top_level: true })
+    listTasks.value = { ...listTasks.value, [listId]: tasks }
+  } catch {
+    // Sin conexión o sin acceso: se conserva lo que ya hubiera.
+  } finally {
+    if (!silent) {
+      const next = { ...loadingTasks.value }
+      delete next[listId]
+      loadingTasks.value = next
+    }
+  }
+}
+
+function toggleListTasks(listId: number) {
+  const opening = !prefs.expandedLists.includes(listId)
+  prefs.toggleList(listId)
+  if (opening) void fetchListTasks(listId)
+}
+
+function openSideTask(task: Task) {
+  if (route.name === 'list' && ws.listId === task.list_id) openTask(task.id)
+  else
+    void router.push({
+      name: 'list',
+      params: { listId: String(task.list_id) },
+      query: { task: String(task.id) },
+    })
+  emit('navigate')
+}
+
+function refreshExpandedTasks() {
+  if (!ws.loaded) return
+  const ids = new Set(ws.tree.flatMap((s) => s.lists.map((l) => l.id)))
+  for (const id of prefs.expandedLists) {
+    if (ids.has(id)) void fetchListTasks(id)
+  }
+}
+
+watch(
+  () => [ws.workspaceId, ws.loaded] as const,
+  ([workspaceId, loaded], old) => {
+    if (old && old[0] !== workspaceId) {
+      listTasks.value = {}
+      loadingTasks.value = {}
+    }
+    if (loaded) refreshExpandedTasks()
+  },
+  { immediate: true },
+)
+watch(
+  () => ws.remoteTick,
+  () => refreshExpandedTasks(),
+)
+watch(
+  () => ws.tasks,
+  () => refreshExpandedTasks(),
+)
 
 async function logout() {
   await guard(() => session.logout())
@@ -85,7 +155,7 @@ function dropAt(x: number, y: number): string | null {
 
 function onListPointerDown(e: PointerEvent, list: List) {
   // Con el dedo, deslizar es desplazar la barra.
-  if (e.button !== 0 || e.pointerType === 'touch' || (e.target as HTMLElement).closest('.row-actions')) return
+  if (e.button !== 0 || e.pointerType === 'touch' || (e.target as HTMLElement).closest('.row-actions, .caret')) return
   listDrag.value = { list, x: e.clientX, y: e.clientY, moved: false }
   document.addEventListener('pointermove', onListPointerMove)
   document.addEventListener('pointerup', onListPointerUp, { once: true })
@@ -125,6 +195,7 @@ async function onListPointerUp(e: PointerEvent) {
 
 /** Tras arrastrar, el clic que sigue no abre la lista. */
 function onListClick(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('.caret')) return
   if (suppressClick) {
     suppressClick = false
     e.preventDefault()
@@ -377,51 +448,119 @@ async function removeList(list: List) {
               </span>
             </div>
             <div class="folder-lists">
-              <template v-for="list in listsOf(space, folder.id)" :key="list.id">
-              <RouterLink
-                :to="{ name: 'list', params: { listId: list.id } }"
-                class="list-row in-folder"
-                :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
-                title="Arrastra para moverla a otra carpeta o espacio"
-                draggable="false"
-                @pointerdown="onListPointerDown($event, list)"
-                @click.capture="onListClick"
+              <div
+                v-for="list in listsOf(space, folder.id)"
+                :key="list.id"
+                class="list-node"
+                :class="{ collapsed: !isListExpanded(list.id) }"
               >
-                <ListIcon :size="14" />
-                <span class="name">{{ list.name }}</span>
-                <span class="row-actions" @click.prevent.stop>
-                  <button class="icon-btn" title="Nuevo doc en esta lista" @click="addDoc(space, list)"><FilePlus :size="13" /></button>
-                  <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
-                  <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
-                  <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
-                </span>
-              </RouterLink>
-              <DocTree :space-id="space.id" :list="list.id" :base="62" @navigate="emit('navigate')" />
-              </template>
+                <RouterLink
+                  :to="{ name: 'list', params: { listId: list.id } }"
+                  class="list-row in-folder"
+                  :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+                  title="Arrastra para moverla a otra carpeta o espacio"
+                  draggable="false"
+                  @pointerdown="onListPointerDown($event, list)"
+                  @click.capture="onListClick"
+                >
+                  <button
+                    type="button"
+                    class="caret"
+                    :aria-label="isListExpanded(list.id) ? 'Plegar tareas' : 'Desplegar tareas'"
+                    :aria-expanded="isListExpanded(list.id)"
+                    @click.prevent.stop="toggleListTasks(list.id)"
+                    @pointerdown.stop
+                  >
+                    <ChevronDown :size="13" />
+                  </button>
+                  <FolderOpen v-if="isListExpanded(list.id)" :size="14" />
+                  <FolderKanban v-else :size="14" />
+                  <span class="name">{{ list.name }}</span>
+                  <span class="row-actions" @click.prevent.stop>
+                    <button class="icon-btn" title="Nuevo doc en esta lista" @click="addDoc(space, list)"><FilePlus :size="13" /></button>
+                    <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
+                    <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
+                    <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
+                  </span>
+                </RouterLink>
+                <div v-if="isListExpanded(list.id)" class="list-tasks in-folder">
+                  <div v-if="loadingTasks[list.id] && !tasksOf(list.id).length" class="side-task-empty">Cargando…</div>
+                  <template v-else>
+                    <button
+                      v-for="t in tasksOf(list.id)"
+                      :key="t.id"
+                      type="button"
+                      class="side-task"
+                      :class="{ done: t.is_done, active: openTaskId === t.id }"
+                      :title="t.title"
+                      @click="openSideTask(t)"
+                    >
+                      <span class="side-task-dot" :style="{ '--c': t.status_color }" />
+                      <span class="side-task-name">{{ t.title }}</span>
+                    </button>
+                    <div v-if="!tasksOf(list.id).length" class="side-task-empty">Sin tareas</div>
+                  </template>
+                </div>
+                <DocTree :space-id="space.id" :list="list.id" :base="62" @navigate="emit('navigate')" />
+              </div>
               <div v-if="!listsOf(space, folder.id).length" class="muted small empty-lists in-folder">Carpeta vacía</div>
             </div>
           </div>
-          <template v-for="list in listsOf(space, null)" :key="list.id">
-          <RouterLink
-            :to="{ name: 'list', params: { listId: list.id } }"
-            class="list-row"
-            :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
-            title="Arrastra para moverla a otra carpeta o espacio"
-                draggable="false"
-            @pointerdown="onListPointerDown($event, list)"
-            @click.capture="onListClick"
+          <div
+            v-for="list in listsOf(space, null)"
+            :key="list.id"
+            class="list-node"
+            :class="{ collapsed: !isListExpanded(list.id) }"
           >
-            <ListIcon :size="14" />
-            <span class="name">{{ list.name }}</span>
-            <span class="row-actions" @click.prevent.stop>
-              <button class="icon-btn" title="Nuevo doc en esta lista" @click="addDoc(space, list)"><FilePlus :size="13" /></button>
-              <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
-              <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
-              <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
-            </span>
-          </RouterLink>
-          <DocTree :space-id="space.id" :list="list.id" @navigate="emit('navigate')" />
-          </template>
+            <RouterLink
+              :to="{ name: 'list', params: { listId: list.id } }"
+              class="list-row"
+              :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+              title="Arrastra para moverla a otra carpeta o espacio"
+              draggable="false"
+              @pointerdown="onListPointerDown($event, list)"
+              @click.capture="onListClick"
+            >
+              <button
+                type="button"
+                class="caret"
+                :aria-label="isListExpanded(list.id) ? 'Plegar tareas' : 'Desplegar tareas'"
+                :aria-expanded="isListExpanded(list.id)"
+                @click.prevent.stop="toggleListTasks(list.id)"
+                @pointerdown.stop
+              >
+                <ChevronDown :size="13" />
+              </button>
+              <FolderOpen v-if="isListExpanded(list.id)" :size="14" />
+              <FolderKanban v-else :size="14" />
+              <span class="name">{{ list.name }}</span>
+              <span class="row-actions" @click.prevent.stop>
+                <button class="icon-btn" title="Nuevo doc en esta lista" @click="addDoc(space, list)"><FilePlus :size="13" /></button>
+                <button class="icon-btn" title="Guardar como plantilla" @click="saveListTemplate(list)"><LayoutTemplate :size="13" /></button>
+                <button class="icon-btn" title="Renombrar" @click="renameList(list)"><Pencil :size="13" /></button>
+                <button class="icon-btn danger" title="Eliminar" @click="removeList(list)"><Trash2 :size="13" /></button>
+              </span>
+            </RouterLink>
+            <div v-if="isListExpanded(list.id)" class="list-tasks">
+              <div v-if="loadingTasks[list.id] && !tasksOf(list.id).length" class="side-task-empty">Cargando…</div>
+              <template v-else>
+                <button
+                  v-for="t in tasksOf(list.id)"
+                  :key="t.id"
+                  type="button"
+                  class="side-task"
+                  :class="{ done: t.is_done, active: openTaskId === t.id }"
+                  :title="t.title"
+                  @click="openSideTask(t)"
+                >
+                  <span class="side-task-dot" :style="{ '--c': t.status_color }" />
+                  <span class="side-task-name">{{ t.title }}</span>
+                </button>
+                <div v-if="!tasksOf(list.id).length" class="side-task-empty">Sin tareas</div>
+              </template>
+            </div>
+            <DocTree :space-id="space.id" :list="list.id" @navigate="emit('navigate')" />
+          </div>
           <div v-if="!space.lists.length && !space.folders.length" class="muted small empty-lists">Sin listas</div>
           <DocTree :space-id="space.id" @navigate="emit('navigate')" />
         </div>
@@ -429,7 +568,7 @@ async function removeList(list: List) {
       <div v-if="ws.loaded && !ws.tree.length" class="muted small empty-lists">Crea tu primer espacio con +</div>
     </nav>
     <div v-if="listDrag?.moved" class="list-ghost" :style="{ left: listDrag.x + 10 + 'px', top: listDrag.y + 6 + 'px' }">
-      <ListIcon :size="13" />{{ listDrag.list.name }}
+      <FolderKanban :size="13" />{{ listDrag.list.name }}
     </div>
 
     <div class="side-footer">

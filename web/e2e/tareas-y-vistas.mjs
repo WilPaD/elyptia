@@ -125,5 +125,13 @@ check('al completarla queda hecha y aparece la copia', copies.length === 2 && co
 await send('Page.navigate', { url: base + '/l/2/list?task=3' }); await sleep(1500)
 check('en otra lista el campo no aparece', !(await ev(`document.querySelector('.modal').textContent`)).includes('Contrato'))
 
+// 4. Desplegar una lista en la barra lateral para ver sus tareas
+await key('Escape'); await sleep(250)
+await send('Page.navigate', { url: base + '/l/1/list' }); await sleep(1400)
+await ev(`document.querySelector('.list-node .list-row .caret').click()`); await sleep(900)
+check('la barra lateral despliega las tareas de la lista', (await ev(`document.querySelector('.list-tasks')?.textContent ?? ''`)).includes('Preparar propuesta'))
+await ev(`document.querySelector('.list-tasks .side-task').click()`); await sleep(900)
+check('abre la tarea desde la barra lateral', await ev(`!!document.querySelector('.modal')`))
+
 console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
 ws.close(); chrome.kill()
