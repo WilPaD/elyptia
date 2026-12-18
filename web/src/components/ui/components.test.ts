@@ -49,3 +49,64 @@ describe('QuickAdd', () => {
     expect(w.find('input').exists()).toBe(false)
   })
 })
+
+import SelectMenu from './SelectMenu.vue'
+import TagsPicker from './TagsPicker.vue'
+
+describe('SelectMenu', () => {
+  const opts = [
+    { value: 0, label: 'Sin prioridad' },
+    { value: 1, label: 'Urgente' },
+  ]
+  it('abre el menú y emite el valor de la opción elegida', async () => {
+    const w = mount(SelectMenu, {
+      props: { modelValue: 0, options: opts, label: 'Prioridad' },
+      global: { stubs: { teleport: true } },
+    })
+    await w.find('button[aria-label="Prioridad"]').trigger('click')
+    expect(w.findAll('[role="option"]')).toHaveLength(2)
+    await w.find('[role="option"][data-value="1"]').trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([1])
+    w.unmount()
+  })
+  it('filtra opciones si es buscable', async () => {
+    const w = mount(SelectMenu, {
+      props: { modelValue: 0, options: opts, label: 'Prioridad', searchable: true },
+      global: { stubs: { teleport: true } },
+    })
+    await w.find('button[aria-label="Prioridad"]').trigger('click')
+    await w.find('.select-search input').setValue('urg')
+    expect(w.findAll('[role="option"]')).toHaveLength(1)
+    expect(w.find('[role="option"]').text()).toContain('Urgente')
+    w.unmount()
+  })
+})
+
+describe('TagsPicker', () => {
+  it('marca una etiqueta existente y crea una nueva con Enter', async () => {
+    const w = mount(TagsPicker, {
+      props: { modelValue: [], suggestions: ['docs'], label: 'Etiquetas' },
+      global: { stubs: { teleport: true } },
+    })
+    await w.find('button[aria-label="Etiquetas"]').trigger('click')
+    const input = w.find('.select-search input')
+    await input.setValue('nueva')
+    expect(w.find('[data-create]').text()).toContain('Crear «nueva»')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([['nueva']])
+    await w.find('[data-tag="docs"]').trigger('click')
+    expect(w.emitted('update:modelValue')?.[1]).toEqual([['nueva', 'docs']])
+    w.unmount()
+  })
+  it('quita una etiqueta ya marcada', async () => {
+    const w = mount(TagsPicker, {
+      props: { modelValue: ['docs'], suggestions: ['docs'], label: 'Etiquetas' },
+      global: { stubs: { teleport: true } },
+    })
+    await w.find('button[aria-label="Etiquetas"]').trigger('click')
+    expect(w.find('[data-tag="docs"]').classes()).toContain('selected')
+    await w.find('[data-tag="docs"]').trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([[]])
+    w.unmount()
+  })
+})

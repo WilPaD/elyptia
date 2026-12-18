@@ -31,15 +31,18 @@ import {
 import AssigneePicker from '@/components/ui/AssigneePicker.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
 import FieldInput from '@/components/ui/FieldInput.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
+import TagsPicker from '@/components/ui/TagsPicker.vue'
 import FieldCreator from './FieldCreator.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete, dialogState } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard, toast } from '@/composables/toast'
 import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
-import { colorFor, fmtClock, fmtDateTime, fmtDuration, parseTags, PRIORITIES } from '@/lib/format'
+import { colorFor, fmtClock, fmtDateTime, fmtDuration, PRIORITIES } from '@/lib/format'
 import { fieldsForList } from '@/lib/types'
 import type { Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
 import { reminderPresets, toIsoWithZone } from '@/lib/reminders'
@@ -64,7 +67,6 @@ const space = computed(() => (task.value ? ws.findSpace(task.value.space_id) : n
 const taskList = computed(() => space.value?.lists.find((l) => l.id === task.value?.list_id) ?? null)
 /** Campos de la lista de la tarea (los del espacio, los de su carpeta y los suyos). */
 const taskFields = computed(() => (space.value ? fieldsForList(space.value.fields, taskList.value) : []))
-const status = computed(() => task.value?.statuses.find((s) => s.id === task.value!.status_id))
 const timing = computed(() => ws.timer?.task_id === task.value?.id)
 
 // Cronómetro en vivo
@@ -101,15 +103,58 @@ async function load() {
 
 watch(() => props.taskId, load, { immediate: true })
 
-// Sprints del espacio de la tarea
+// Sprints y etiquetas del espacio de la tarea
 const sprints = ref<Sprint[]>([])
+const spaceTags = ref<string[]>([])
 watch(
   () => task.value?.space_id,
   async (sid) => {
-    sprints.value = sid ? ((await guard(() => api.sprints(sid))) ?? []) : []
+    if (!sid) {
+      sprints.value = []
+      spaceTags.value = []
+      return
+    }
+    sprints.value = (await guard(() => api.sprints(sid))) ?? []
+    const rows = (await guard(() => api.tasks({ space_id: sid, include_done: true, limit: 500 }))) ?? []
+    spaceTags.value = [...new Set(rows.flatMap((t) => t.tags))]
   },
   { immediate: true },
 )
+
+const statusOptions = computed<SelectOption[]>(() =>
+  (task.value?.statuses ?? []).map((s) => ({ value: s.id, label: s.name, color: s.color })),
+)
+const priorityOptions = computed<SelectOption[]>(() =>
+  PRIORITIES.map((p) => ({
+    value: p.value,
+    label: p.label,
+    ...(p.value ? { icon: Flag, color: p.color } : {}),
+  })),
+)
+const recurrenceOptions: SelectOption[] = [
+  { value: '', label: 'No se repite' },
+  { value: 'daily', label: 'Diaria' },
+  { value: 'weekly', label: 'Semanal' },
+  { value: 'monthly', label: 'Mensual' },
+  { value: 'yearly', label: 'Anual' },
+]
+const recurrenceModeOptions: SelectOption[] = [
+  { value: 'reopen', label: 'Al completarla: reabrir' },
+  { value: 'copy', label: 'Al completarla: copiar' },
+]
+const listOptions = computed<SelectOption[]>(() =>
+  ws.tree.flatMap((s) => s.lists.map((l) => ({ value: l.id, label: listLabel(s, l), group: s.name }))),
+)
+const sprintOptions = computed<SelectOption[]>(() => [
+  { value: '', label: 'Sin sprint' },
+  ...sprints.value.map((sp) => ({ value: sp.id, label: sp.name })),
+])
+const allTags = computed(() => {
+  const set = new Set<string>(spaceTags.value)
+  if (task.value) for (const t of task.value.tags) set.add(t)
+  for (const t of ws.tasks) for (const tag of t.tags) set.add(tag)
+  return [...set].sort((a, b) => a.localeCompare(b, 'es'))
+})
 
 function onPoints(e: Event) {
   const raw = (e.target as HTMLInputElement).value.trim().replace(',', '.')
@@ -355,15 +400,14 @@ onBeforeUnmount(() => {
       <div class="modal-body">
         <div class="modal-main">
           <div class="status-row">
-            <select
-              class="status-select"
-              :style="{ '--c': status?.color }"
-              aria-label="Estado"
-              :value="task.status_id"
-              @change="save({ status_id: Number(($event.target as HTMLSelectElement).value) })"
-            >
-              <option v-for="s in task.statuses" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
+            <SelectMenu
+              class="status-menu"
+              :model-value="task.status_id"
+              :options="statusOptions"
+              label="Estado"
+              variant="status"
+              @update:model-value="save({ status_id: Number($event) })"
+            />
             <button class="ghost" @click="toggle(task)">
               <Check :size="14" />{{ task.is_done ? 'Reabrir' : 'Completar' }}
             </button>
@@ -417,64 +461,66 @@ onBeforeUnmount(() => {
             </div>
             <div class="field">
               <span class="flabel"><Flag :size="15" />Prioridad</span>
-              <select
-                :value="task.priority"
-                @change="save({ priority: Number(($event.target as HTMLSelectElement).value) as Priority })"
-              >
-                <option v-for="p in PRIORITIES" :key="p.value" :value="p.value">{{ p.label }}</option>
-              </select>
+              <SelectMenu
+                :model-value="task.priority"
+                :options="priorityOptions"
+                label="Prioridad"
+                @update:model-value="save({ priority: Number($event) as Priority })"
+              />
             </div>
             <div class="field">
               <span class="flabel"><Repeat :size="15" />Repetir</span>
               <span class="recurrence">
-                <select :value="task.recurrence?.freq ?? ''" @change="onRecurrence(($event.target as HTMLSelectElement).value)">
-                  <option value="">No se repite</option>
-                  <option value="daily">Diaria</option>
-                  <option value="weekly">Semanal</option>
-                  <option value="monthly">Mensual</option>
-                  <option value="yearly">Anual</option>
-                </select>
+                <SelectMenu
+                  class="recur-freq"
+                  :model-value="task.recurrence?.freq ?? ''"
+                  :options="recurrenceOptions"
+                  label="Repetir"
+                  @update:model-value="onRecurrence(String($event))"
+                />
                 <label v-if="task.recurrence" class="interval" title="Cada cuántos">
                   cada <input type="number" min="1" max="365" :value="task.recurrence.interval" @change="onInterval" />
                 </label>
-                <select
+                <SelectMenu
                   v-if="task.recurrence"
                   class="recur-mode"
-                  :value="task.recurrence.mode ?? 'reopen'"
-                  aria-label="Al completarla"
+                  :model-value="task.recurrence.mode ?? 'reopen'"
+                  :options="recurrenceModeOptions"
+                  label="Al completarla"
                   title="Reabrir: la misma tarea vuelve a quedar pendiente con las fechas siguientes. Copiar: esta queda terminada en el historial y aparece una nueva (con sus subtareas)."
-                  @change="onRecurMode(($event.target as HTMLSelectElement).value)"
-                >
-                  <option value="reopen">Al completarla: reabrir</option>
-                  <option value="copy">Al completarla: copiar</option>
-                </select>
+                  @update:model-value="onRecurMode(String($event))"
+                />
               </span>
             </div>
             <div class="field">
               <span class="flabel"><ListIcon :size="15" />Lista</span>
-              <select :value="task.list_id" @change="save({ list_id: Number(($event.target as HTMLSelectElement).value) })">
-                <optgroup v-for="s in ws.tree" :key="s.id" :label="s.name">
-                  <option v-for="l in s.lists" :key="l.id" :value="l.id">{{ listLabel(s, l) }}</option>
-                </optgroup>
-              </select>
+              <SelectMenu
+                :model-value="task.list_id"
+                :options="listOptions"
+                label="Lista"
+                searchable
+                @update:model-value="save({ list_id: Number($event) })"
+              />
             </div>
             <div class="field">
               <span class="flabel"><Tag :size="15" />Etiquetas</span>
-              <input
-                :value="task.tags.join(', ')"
-                placeholder="Vacío (separa con comas)"
-                @change="save({ tags: parseTags(($event.target as HTMLInputElement).value) })"
+              <TagsPicker
+                :model-value="task.tags"
+                :suggestions="allTags"
+                label="Etiquetas"
+                placeholder="Vacío"
+                @update:model-value="save({ tags: $event })"
               />
             </div>
             <div class="field">
               <span class="flabel"><Rocket :size="15" />Sprint</span>
-              <select
-                :value="task.sprint_id ?? ''"
-                @change="save({ sprint_id: Number(($event.target as HTMLSelectElement).value) || null })"
-              >
-                <option value="">Sin sprint</option>
-                <option v-for="sp in sprints" :key="sp.id" :value="sp.id">{{ sp.name }}</option>
-              </select>
+              <SelectMenu
+                :model-value="task.sprint_id ?? ''"
+                :options="sprintOptions"
+                label="Sprint"
+                searchable
+                @update:model-value="save({ sprint_id: Number($event) || null })"
+              />
             </div>
             <div class="field">
               <span class="flabel"><Gauge :size="15" />Puntos</span>
@@ -575,7 +621,7 @@ onBeforeUnmount(() => {
               <button v-for="p in presets" :key="p.label" class="chip" @click="addReminder(p.at)">{{ p.label }}</button>
               <input v-model="reminderAt" type="datetime-local" aria-label="Fecha y hora del recordatorio" />
               <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
-              <button class="ghost" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
+              <button class="ghost reminder-btn" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
             </div>
             <div v-if="task.due_date" class="reminder-add">
               <span class="muted small">Antes de la fecha límite:</span>
@@ -585,7 +631,7 @@ onBeforeUnmount(() => {
               <input v-model.number="relDays" type="number" min="0" max="365" style="width: 64px" aria-label="Días antes" />
               <span class="muted small">días antes, a las</span>
               <input v-model="relTime" type="time" aria-label="Hora" />
-              <button class="ghost" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
+              <button class="ghost reminder-btn" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
             </div>
             <p class="muted small" style="margin: 0">
               Llegan a tu bandeja y, si los configuras en Ajustes → Notificaciones, a ntfy, Telegram o el escritorio. Los

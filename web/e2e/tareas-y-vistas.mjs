@@ -88,8 +88,10 @@ check('y sale de la carpeta', (await api('/tree'))[0].lists.find((l) => l.id ===
 
 // 3. Repetición con copia y campo de una lista, desde la tarea
 await send('Page.navigate', { url: base + '/l/1/list?task=2' }); await sleep(1500)
-await ev(`(() => { const s = [...document.querySelectorAll('.modal select')].find(s => [...s.options].some(o => o.value === 'weekly')); s.value = 'weekly'; s.dispatchEvent(new Event('change')) })()`); await sleep(800)
-await ev(`(() => { const s = document.querySelector('.modal select[aria-label="Al completarla"]'); s.value = 'copy'; s.dispatchEvent(new Event('change')) })()`); await sleep(800)
+await ev(`document.querySelector('.modal button[aria-label="Repetir"]').click()`); await sleep(250)
+await ev(`document.querySelector('.select-pop [role=option][data-value="weekly"]').click()`); await sleep(800)
+await ev(`document.querySelector('.modal button[aria-label="Al completarla"]').click()`); await sleep(250)
+await ev(`document.querySelector('.select-pop [role=option][data-value="copy"]').click()`); await sleep(800)
 check('la tarea guarda la repetición con copia', (await api('/tasks/2')).recurrence?.mode === 'copy', J((await api('/tasks/2')).recurrence))
 await clickText('.modal .add-inline', 'Añadir campo'); await sleep(300)
 await typeInto('.stack-form input[required]', 'Contrato')

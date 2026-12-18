@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // Tabla editable: cada celda guarda al cambiar.
 import { computed, nextTick, ref } from 'vue'
-import { Ban, ChevronDown, Maximize2, Plus } from '@lucide/vue'
+import { Ban, ChevronDown, Flag, Maximize2, Plus } from '@lucide/vue'
 import AssigneePicker from '@/components/ui/AssigneePicker.vue'
 import FieldInput from '@/components/ui/FieldInput.vue'
 import QuickAdd from '@/components/ui/QuickAdd.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
+import TagsPicker from '@/components/ui/TagsPicker.vue'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
-import { dueState, fmtDuration, parseTags, PRIORITIES, priorityInfo } from '@/lib/format'
+import { dueState, fmtDuration, PRIORITIES, priorityInfo } from '@/lib/format'
 import type { List, Priority, Task, TaskPatch } from '@/lib/types'
 import { columnLabel, groupDefaults, groupTasks, type Group } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
@@ -22,6 +24,17 @@ const { openTask } = useTaskNav()
 
 const collapsed = ref(new Set<string>())
 const adders = ref<Record<string, InstanceType<typeof QuickAdd> | null>>({})
+
+const statusOptions = computed(() => props.list.statuses.map((s) => ({ value: s.id, label: s.name, color: s.color })))
+const priorityOptions = computed(() =>
+  PRIORITIES.map((p) => ({
+    value: p.value,
+    label: p.label,
+    ...(p.value ? { icon: Flag, color: priorityInfo(p.value).color } : {}),
+  })),
+)
+/** Sugerencias de etiquetas: las que ya se usan en las tareas de esta lista. */
+const allTags = computed(() => [...new Set(ws.tasks.flatMap((t) => t.tags))].sort((a, b) => a.localeCompare(b, 'es')))
 
 const groups = computed(() => groupTasks(view.tasks, view.config.group, view.ctx, view.config.showClosed))
 const columns = computed(() =>
@@ -91,15 +104,14 @@ function create(g: Group, title: string) {
               <button class="icon-btn open-btn" title="Abrir tarea" @click="openTask(task.id)"><Maximize2 :size="13" /></button>
             </div>
             <div v-for="c in columns" :key="c" class="tcell">
-              <select
+              <SelectMenu
                 v-if="c === 'status'"
-                class="cell-status"
-                :style="{ '--c': task.status_color }"
-                :value="task.status_id"
-                @change="save(task, { status_id: Number(($event.target as HTMLSelectElement).value) })"
-              >
-                <option v-for="s in list.statuses" :key="s.id" :value="s.id">{{ s.name }}</option>
-              </select>
+                :model-value="task.status_id"
+                :options="statusOptions"
+                label="Estado"
+                variant="status"
+                @update:model-value="save(task, { status_id: Number($event) })"
+              />
               <AssigneePicker
                 v-else-if="c === 'assignees'"
                 :users="task.assignees"
@@ -121,21 +133,22 @@ function create(g: Group, title: string) {
                 :value="task.start_date ?? ''"
                 @change="save(task, { start_date: ($event.target as HTMLInputElement).value || null })"
               />
-              <select
+              <SelectMenu
                 v-else-if="c === 'priority'"
-                class="cell-select"
-                :style="{ color: task.priority ? priorityInfo(task.priority).color : undefined }"
-                :value="task.priority"
-                @change="save(task, { priority: Number(($event.target as HTMLSelectElement).value) as Priority })"
-              >
-                <option v-for="p in PRIORITIES" :key="p.value" :value="p.value">{{ p.value ? '⚑ ' : '' }}{{ p.label }}</option>
-              </select>
-              <input
+                :model-value="task.priority"
+                :options="priorityOptions"
+                label="Prioridad"
+                variant="cell"
+                @update:model-value="save(task, { priority: Number($event) as Priority })"
+              />
+              <TagsPicker
                 v-else-if="c === 'tags'"
-                class="cell-text"
-                :value="task.tags.join(', ')"
+                :model-value="task.tags"
+                :suggestions="allTags"
+                label="Etiquetas"
+                variant="cell"
                 placeholder="—"
-                @change="save(task, { tags: parseTags(($event.target as HTMLInputElement).value) })"
+                @update:model-value="save(task, { tags: $event })"
               />
               <span v-else-if="c === 'time'" class="muted">{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
               <FieldInput
@@ -143,6 +156,7 @@ function create(g: Group, title: string) {
                 :field="fieldFor(c)!"
                 :value="task.fields[String(fieldFor(c)!.id)]"
                 :members="view.ctx.members"
+                variant="cell"
                 @change="save(task, { fields: { [String(fieldFor(c)!.id)]: $event } })"
               />
             </div>
