@@ -6,27 +6,27 @@
   <title>Elyptia</title>
   <style>
     :root {
-      --bg: #ffffff; --panel: #ffffff; --border: #e7e9ed; --text: #2a2e34; --muted: #6b7280;
-      --accent: #6d5dfc; --accent-hover: #5a49f0; --hover: #f1f2f5; --danger: #e5484d;
+      --bg: #edf2ed; --panel: #fcfdfb; --border: #cfdcd4; --text: #152823; --muted: #536a62;
+      --accent: #0e756c; --accent-hover: #0a5f58; --hover: #e4ede7; --danger: #b8403a; --on-accent: #ffffff;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       font-size: 14px; color-scheme: light;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #1e1f22; --panel: #26272b; --border: #33353a; --text: #e5e6e8; --muted: #9ba1a9;
-              --accent: #8576ff; --accent-hover: #998cff; --hover: #2e3034; color-scheme: dark; }
+      :root { --bg: #0b1513; --panel: #12211d; --border: #263d35; --text: #e6f2ec; --muted: #9bb4aa;
+              --accent: #64d7bf; --accent-hover: #86e5d1; --hover: #1a3029; --on-accent: #05201a; color-scheme: dark; }
       .logo-light { display: none; }
     }
     @media (prefers-color-scheme: light) { .logo-dark { display: none; } }
     * { box-sizing: border-box; }
     body {
       margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--text);
-      background: radial-gradient(circle at 20% 15%, color-mix(in srgb, #22d3ee 12%, transparent), transparent 45%),
-                  radial-gradient(circle at 85% 90%, color-mix(in srgb, #8b5cf6 16%, transparent), transparent 50%), var(--bg);
+      background: radial-gradient(circle at 20% 15%, color-mix(in srgb, #64d7bf 16%, transparent), transparent 50%),
+                  radial-gradient(circle at 85% 90%, color-mix(in srgb, #f0a867 13%, transparent), transparent 52%), var(--bg);
     }
     main { width: min(560px, 100%); display: flex; flex-direction: column; gap: 18px; }
     header { text-align: center; }
     header img { height: 64px; }
-    h1 { margin: 10px 0 4px; font-size: 24px; }
+    h1 { margin: 10px 0 4px; font-size: 28px; font-family: Georgia, 'Times New Roman', serif; letter-spacing: -.02em; }
     p { margin: 0; color: var(--muted); line-height: 1.5; }
     .option {
       background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
@@ -37,7 +37,7 @@
     .tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
     button {
       font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
-      background: var(--accent); color: #fff; align-self: flex-start;
+      background: var(--accent); color: var(--on-accent); align-self: flex-start;
     }
     button:hover { background: var(--accent-hover); }
     button:disabled { opacity: .6; cursor: default; }
