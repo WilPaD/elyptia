@@ -44,24 +44,19 @@
 :root {
   --bg: #edf2ed;
   --sidebar: #e3ece6;
-  /* Rail lateral: claro y mineral en tema diurno; tinta profunda en nocturno */
-  --rail: #e4eee8;
-  --rail-deep: #d2e3da;
+  /* Barra lateral: plana y clara en tema diurno; verde profundo en nocturno */
+  --rail: #e3ece6;
+  --rail-image: none;
   --rail-text: #152823;
-  --rail-muted: #4d655d;
-  --rail-faint: #7b9188;
-  --rail-hover: rgba(15, 42, 37, .07);
-  --rail-hover-strong: rgba(15, 42, 37, .11);
-  --rail-border: rgba(15, 42, 37, .12);
-  --rail-active-bg: #cfe9e1;
+  --rail-muted: #4a6159;
+  --rail-faint: #74897f;
+  --rail-hover: rgba(14, 117, 108, .08);
+  --rail-hover-strong: rgba(14, 117, 108, .13);
+  --rail-border: #cbd9d0;
+  --rail-active-bg: #cbe6dc;
   --rail-active-text: #0a5f58;
   --rail-active-bar: #0e756c;
   --rail-badge-fg: #211005;
-  --rail-glow-1: rgba(14, 117, 108, .12);
-  --rail-glow-2: rgba(198, 107, 43, .10);
-  --rail-orbit: rgba(14, 117, 108, .16);
-  --rail-orbit-soft: rgba(14, 117, 108, .05);
-  --rail-orbit-soft2: rgba(14, 117, 108, .028);
   --rail-focus: #0e756c;
   --rail-danger-hover: #b8403a;
   --rail-update: #a8540f;
@@ -102,23 +97,20 @@
 :root[data-theme='dark'] {
   --bg: #0b1513;
   --sidebar: #0f1e1a;
-  --rail: #0f2a25;
-  --rail-deep: #0a1f1b;
+  --rail: #0c211d;
+  --rail-image:
+    radial-gradient(120% 45% at 10% 0%, rgba(100, 215, 191, .12), transparent 62%),
+    linear-gradient(180deg, #0f2a25 0%, #0a1c18 100%);
   --rail-text: #edf6f1;
   --rail-muted: #9bb8ad;
   --rail-faint: #6f8d82;
-  --rail-hover: rgba(224, 247, 238, .08);
-  --rail-hover-strong: rgba(224, 247, 238, .12);
-  --rail-border: rgba(224, 247, 238, .10);
+  --rail-hover: rgba(224, 247, 238, .07);
+  --rail-hover-strong: rgba(224, 247, 238, .11);
+  --rail-border: rgba(224, 247, 238, .09);
   --rail-active-bg: rgba(100, 215, 191, .15);
   --rail-active-text: #bdf3e5;
   --rail-active-bar: #7ee5cd;
   --rail-badge-fg: #211005;
-  --rail-glow-1: rgba(100, 215, 191, .17);
-  --rail-glow-2: rgba(240, 168, 103, .10);
-  --rail-orbit: rgba(148, 238, 216, .16);
-  --rail-orbit-soft: rgba(148, 238, 216, .045);
-  --rail-orbit-soft2: rgba(148, 238, 216, .028);
   --rail-focus: #9df2df;
   --rail-danger-hover: #ff9d94;
   --rail-update: #f0b474;
@@ -165,10 +157,11 @@ button, input, select, textarea { font-family: inherit; }
 }
 .skip-link {
   position: fixed; top: 8px; left: 12px; z-index: 200; padding: 8px 12px; border-radius: 8px;
-  background: var(--panel); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow-modal);
+  background: var(--panel); color: var(--text); border: 1px solid var(--border);
   transform: translateY(-150%); transition: transform .15s ease;
 }
-.skip-link:focus-visible { transform: translateY(0); }
+/* La sombra solo al mostrarse: oculto, su difuminado se veía como una mancha arriba. */
+.skip-link:focus-visible { transform: translateY(0); box-shadow: var(--shadow-modal); }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .mono, code { font-family: var(--font-mono); font-size: 12.5px; }
@@ -249,33 +242,20 @@ input, select, textarea { accent-color: var(--accent); }
 
 /* ---------- Estructura: rail claro/oscuro según tema + papel mineral ---------- */
 .shell { grid-template-columns: 288px minmax(0, 1fr); background: var(--bg); }
+/* Sin overflow ni capas propias: los menús emergentes (workspace, «Añadir») deben poder salir
+   de la barra y quedar por encima del resto. */
 #sidebar {
-  position: relative; overflow: hidden;
-  background: linear-gradient(168deg, var(--rail) 0%, var(--rail-deep) 100%);
+  background-color: var(--rail); background-image: var(--rail-image);
   color: var(--rail-text); border-right: 1px solid var(--rail-border);
-  box-shadow: 8px 0 30px -22px rgba(0, 0, 0, .5);
 }
-#sidebar::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(120% 55% at 15% 0%, var(--rail-glow-1), transparent 55%),
-    radial-gradient(90% 45% at 100% 100%, var(--rail-glow-2), transparent 60%);
-}
-#sidebar::after {
-  content: ''; position: absolute; width: 330px; height: 330px; left: -185px; bottom: -195px; border-radius: 50%;
-  border: 1px solid var(--rail-orbit);
-  box-shadow: 0 0 0 34px var(--rail-orbit-soft), 0 0 0 76px var(--rail-orbit-soft2);
-  pointer-events: none;
-}
-#sidebar > * { position: relative; z-index: 1; }
-.ws { padding: 17px 12px 14px 14px; border-bottom: 1px solid var(--rail-border); gap: 9px; }
-.ws-logo { height: 32px; }
+.ws { padding: 16px 12px 14px 14px; border-bottom: 1px solid var(--rail-border); gap: 6px; }
+.ws-logo { height: 30px; }
 .ws-switch { padding: 5px 6px; border-radius: 10px; color: var(--rail-text); }
 .ws-switch:hover { background: var(--rail-hover); }
 .ws-pick { gap: 8px; }
 .ws-current { font-family: var(--font-display); font-weight: 650; font-size: 15px; letter-spacing: -.015em; color: var(--rail-text); }
-.ws-switch > .lucide { color: var(--rail-muted); }
-.ws .avatar.round { width: 28px; height: 28px; box-shadow: inset 0 0 0 1px var(--rail-border); }
+.ws-switch > .lucide { color: var(--rail-muted); flex: none; }
+.ws .avatar.round { width: 24px; height: 24px; font-size: 11px; flex: none; }
 
 .side-nav { padding: 10px 10px 2px; gap: 2px; }
 .side-link {
@@ -300,10 +280,7 @@ input, select, textarea { accent-color: var(--accent); }
 .space-row .caret:hover, .folder-row .caret:hover { color: var(--rail-text); background: var(--rail-hover); }
 .list-row { color: var(--rail-muted); padding-left: 30px; border-radius: 9px; }
 .list-row:hover { color: var(--rail-text); background: var(--rail-hover); }
-.list-row.active {
-  color: var(--rail-active-text); background: var(--rail-active-bg); font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--rail-active-bar);
-}
+.list-row.active { color: var(--rail-active-text); background: var(--rail-active-bg); font-weight: 600; }
 .list-row.in-folder, .empty-lists.in-folder { padding-left: 46px; }
 .folder-row { color: var(--rail-muted); padding-left: 14px; }
 .folder-row:hover { background: var(--rail-hover); }
@@ -381,9 +358,10 @@ input, select, textarea { accent-color: var(--accent); }
   background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
   box-shadow: var(--shadow-modal); padding: 4px; top: calc(100% + 8px);
 }
-.popover.right { left: auto; right: 0; }
+/* La utilidad genérica `.right` (flex + alineado a la derecha) no debe afectar a los menús. */
+.popover.right { left: auto; right: 0; display: block; text-align: left; }
 .menu-list { padding: 4px; gap: 1px; }
-.menu-radio, .menu-item { padding: 8px 10px; border-radius: 8px; color: var(--text); font-size: 13.5px; gap: 9px; }
+.menu-radio, .menu-item { padding: 8px 10px; border-radius: 8px; color: var(--text); font-size: 13.5px; gap: 9px; text-decoration: none; }
 .menu-radio:hover, .menu-item:hover { background: var(--hover); }
 .menu-sep { border-top-color: var(--border); margin-top: 5px; padding-top: 5px; }
 .ws-menu-label { color: var(--muted); font-size: 11.5px; font-weight: 650; padding: 8px 10px 5px; letter-spacing: .02em; text-transform: none; }
