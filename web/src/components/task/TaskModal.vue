@@ -61,6 +61,7 @@ const task = ref<TaskDetail | null>(null)
 const comment = ref('')
 const editingCommentId = ref<number | null>(null)
 const editCommentBody = ref('')
+const sideTab = ref<'comments' | 'activity'>('comments')
 const newSubtask = ref('')
 const feed = ref<HTMLElement | null>(null)
 const subInput = ref<HTMLInputElement | null>(null)
@@ -77,14 +78,52 @@ const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
 const elapsed = computed(() => (ws.timer && timing.value ? (now.value - Date.parse(ws.timer.started_at)) / 1000 : 0))
 
-/** Comentarios y actividad en orden cronológico (los comentarios ya se ven completos). */
-const timeline = computed(() => {
+/** Hora corta para el chat; la fecha completa va en el título y en el separador del día. */
+function fmtTime(iso: string): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function dayLabel(iso: string): string {
+  const d = new Date(iso)
+  const today = new Date()
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((start(today) - start(d)) / 86_400_000)
+  if (diff === 0) return 'Hoy'
+  if (diff === 1) return 'Ayer'
+  const sameYear = d.getFullYear() === today.getFullYear()
+  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
+}
+
+type ChatItem =
+  | { type: 'day'; key: string; label: string }
+  | { type: 'comment'; key: string; comment: Comment; mine: boolean }
+
+/** Comentarios del más antiguo al más reciente, separados por día: vista de chat ordenada. */
+const chatItems = computed<ChatItem[]>(() => {
   if (!task.value) return []
-  const events = task.value.activity
+  const comments = [...task.value.comments].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
+  const out: ChatItem[] = []
+  let lastDay = ''
+  for (const c of comments) {
+    const d = new Date(c.created_at)
+    const day = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    if (day !== lastDay) {
+      out.push({ type: 'day', key: `day-${day}`, label: dayLabel(c.created_at) })
+      lastDay = day
+    }
+    out.push({ type: 'comment', key: `c${c.id}`, comment: c, mine: c.user_id === session.user?.id })
+  }
+  return out
+})
+
+/** Actividad del sistema, sin mezclarla con los comentarios. */
+const activityEvents = computed(() => {
+  if (!task.value) return []
+  return task.value.activity
     .filter((a) => a.kind !== 'comment_added')
-    .map((a) => ({ type: 'event' as const, at: a.created_at, key: `a${a.id}`, activity: a }))
-  const comments = task.value.comments.map((c) => ({ type: 'comment' as const, at: c.created_at, key: `c${c.id}`, comment: c }))
-  return [...events, ...comments].sort((a, b) => a.at.localeCompare(b.at))
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
 })
 
 /** "Carpeta / Lista" o solo "Lista". */
@@ -101,17 +140,22 @@ async function load() {
     return
   }
   await nextTick()
-  if (feed.value) feed.value.scrollTop = feed.value.scrollHeight
+  if (feed.value) feed.value.scrollTop = sideTab.value === 'comments' ? feed.value.scrollHeight : 0
 }
 
 watch(
   () => props.taskId,
   () => {
     cancelEdit()
+    sideTab.value = 'comments'
     void load()
   },
   { immediate: true },
 )
+watch(sideTab, async (tab) => {
+  await nextTick()
+  if (feed.value) feed.value.scrollTop = tab === 'comments' ? feed.value.scrollHeight : 0
+})
 
 // Sprints y etiquetas del espacio de la tarea
 const sprints = ref<Sprint[]>([])
@@ -727,78 +771,109 @@ onBeforeUnmount(() => {
         </div>
 
         <aside class="activity">
-          <div class="activity-head">Actividad</div>
-          <div ref="feed" class="feed">
-            <template v-for="item in timeline" :key="item.key">
-              <div v-if="item.type === 'event'" class="event">
-                <span>
-                  <strong>{{ item.activity.user_name ?? 'Alguien' }}</strong>
-                  <span v-if="item.activity.via" class="via">vía {{ item.activity.via }}</span>
-                  {{ describeActivity(item.activity) }} · {{ fmtDateTime(item.activity.created_at) }}
-                </span>
-              </div>
-              <div v-else class="comment">
-                <AvatarBadge :name="item.comment.author" :color="colorFor(item.comment.author)" round />
-                <div class="comment-main">
-                  <div class="comment-head">
-                    <strong>{{ item.comment.author }}</strong>
-                    <span v-if="item.comment.via" class="via">vía {{ item.comment.via }}</span>
-                    <span class="muted small">
-                      {{ fmtDateTime(item.comment.created_at) }}
-                      <template v-if="item.comment.edited_at">
-                        · <span :title="`Editado ${fmtDateTime(item.comment.edited_at)}`">editado</span>
-                      </template>
-                    </span>
-                    <span
-                      v-if="item.comment.user_id === session.user?.id && editingCommentId !== item.comment.id"
-                      class="comment-actions"
-                    >
-                      <button
-                        class="icon-btn"
-                        title="Editar comentario"
-                        aria-label="Editar comentario"
-                        @click="startEdit(item.comment)"
-                      >
-                        <Pencil :size="12" />
-                      </button>
-                      <button
-                        class="icon-btn danger"
-                        title="Borrar comentario"
-                        aria-label="Borrar comentario"
-                        @click="removeComment(item.comment)"
-                      >
-                        <Trash2 :size="12" />
-                      </button>
-                    </span>
-                  </div>
-                  <div v-if="editingCommentId === item.comment.id" class="comment-edit">
-                    <textarea
-                      v-model="editCommentBody"
-                      class="comment-edit-input"
-                      rows="3"
-                      aria-label="Editar comentario"
-                      @keydown.esc.prevent="cancelEdit"
-                      @keydown.enter.ctrl.prevent="saveEdit(item.comment)"
-                      @keydown.enter.meta.prevent="saveEdit(item.comment)"
-                    />
-                    <div class="comment-edit-actions">
-                      <button class="ghost" @click="cancelEdit">Cancelar</button>
-                      <button class="primary" :disabled="!editCommentBody.trim()" @click="saveEdit(item.comment)">Guardar</button>
+          <div class="activity-head">
+            <div class="activity-tabs" role="tablist" aria-label="Comentarios y actividad">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="sideTab === 'comments'"
+                :class="{ active: sideTab === 'comments' }"
+                @click="sideTab = 'comments'"
+              >
+                Comentarios <span v-if="task.comments.length" class="activity-count">{{ task.comments.length }}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="sideTab === 'activity'"
+                :class="{ active: sideTab === 'activity' }"
+                @click="sideTab = 'activity'"
+              >
+                Actividad
+              </button>
+            </div>
+          </div>
+          <div ref="feed" class="feed" :class="sideTab === 'comments' ? 'feed-chat' : 'feed-events'">
+            <template v-if="sideTab === 'comments'">
+              <p v-if="!chatItems.length" class="chat-empty">Todavía no hay comentarios. Escribe el primero abajo.</p>
+              <template v-for="item in chatItems" :key="item.key">
+                <div v-if="item.type === 'day'" class="chat-day"><span>{{ item.label }}</span></div>
+                <div
+                  v-else
+                  class="comment"
+                  :class="{ mine: item.mine, editing: editingCommentId === item.comment.id }"
+                >
+                  <AvatarBadge :name="item.comment.author" :color="colorFor(item.comment.author)" round />
+                  <div class="comment-main">
+                    <div class="comment-head">
+                      <strong>{{ item.comment.author }}</strong>
+                      <span v-if="item.comment.via" class="via">vía {{ item.comment.via }}</span>
+                      <span class="comment-time" :title="fmtDateTime(item.comment.created_at)">
+                        {{ fmtTime(item.comment.created_at) }}
+                        <template v-if="item.comment.edited_at">
+                          · <span :title="`Editado ${fmtDateTime(item.comment.edited_at)}`">editado</span>
+                        </template>
+                      </span>
+                      <span v-if="item.mine && editingCommentId !== item.comment.id" class="comment-actions">
+                        <button
+                          class="icon-btn"
+                          title="Editar comentario"
+                          aria-label="Editar comentario"
+                          @click="startEdit(item.comment)"
+                        >
+                          <Pencil :size="12" />
+                        </button>
+                        <button
+                          class="icon-btn danger"
+                          title="Borrar comentario"
+                          aria-label="Borrar comentario"
+                          @click="removeComment(item.comment)"
+                        >
+                          <Trash2 :size="12" />
+                        </button>
+                      </span>
                     </div>
+                    <div v-if="editingCommentId === item.comment.id" class="comment-edit">
+                      <textarea
+                        v-model="editCommentBody"
+                        class="comment-edit-input"
+                        rows="3"
+                        aria-label="Editar comentario"
+                        @keydown.esc.prevent="cancelEdit"
+                        @keydown.enter.ctrl.prevent="saveEdit(item.comment)"
+                        @keydown.enter.meta.prevent="saveEdit(item.comment)"
+                      />
+                      <div class="comment-edit-actions">
+                        <button class="ghost" @click="cancelEdit">Cancelar</button>
+                        <button class="primary" :disabled="!editCommentBody.trim()" @click="saveEdit(item.comment)">
+                          Guardar
+                        </button>
+                      </div>
+                    </div>
+                    <div v-else class="comment-body">{{ item.comment.body }}</div>
                   </div>
-                  <div v-else class="comment-body">{{ item.comment.body }}</div>
                 </div>
+              </template>
+            </template>
+            <template v-else>
+              <p v-if="!activityEvents.length" class="chat-empty">Todavía no hay actividad en esta tarea.</p>
+              <div v-for="a in activityEvents" :key="`a${a.id}`" class="event">
+                <span>
+                  <strong>{{ a.user_name ?? 'Alguien' }}</strong>
+                  <span v-if="a.via" class="via">vía {{ a.via }}</span>
+                  {{ describeActivity(a) }} · {{ fmtDateTime(a.created_at) }}
+                </span>
               </div>
             </template>
           </div>
-          <div class="composer">
+          <div v-if="sideTab === 'comments'" class="composer">
             <textarea
               v-model="comment"
-              placeholder="Escribe un comentario… (Ctrl+Enter)"
+              placeholder="Escribe un mensaje… (Ctrl+Enter)"
               @keydown.enter.ctrl.prevent="sendComment"
               @keydown.enter.meta.prevent="sendComment"
             />
-            <button class="primary" @click="sendComment">Comentar</button>
+            <button class="primary" @click="sendComment">Enviar</button>
           </div>
         </aside>
       </div>
