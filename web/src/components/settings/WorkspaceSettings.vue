@@ -313,7 +313,7 @@ function roleText(m: WorkspaceMember): string {
 
 <template>
   <div class="page" style="max-width: 840px">
-    <div class="tabs-row" style="padding: 0; margin-bottom: 12px">
+    <div class="tabs-row" style="padding: 0; margin-bottom: 20px">
       <div class="tabs" role="tablist">
         <button
           v-for="t in SECTIONS"
