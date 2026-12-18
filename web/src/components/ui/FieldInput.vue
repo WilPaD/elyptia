@@ -1,9 +1,14 @@
 <script setup lang="ts">
 // Editor del valor de un campo personalizado según su tipo. Emite `null` para borrarlo.
+import { computed } from 'vue'
 import { ExternalLink } from '@lucide/vue'
 import type { CustomField, Member } from '@/lib/types'
+import SelectMenu from './SelectMenu.vue'
+import type { SelectOption } from './select'
 
-const props = defineProps<{ field: CustomField; value: unknown; members: Member[] }>()
+const props = withDefaults(defineProps<{ field: CustomField; value: unknown; members: Member[]; variant?: 'field' | 'cell' }>(), {
+  variant: 'field',
+})
 const emit = defineEmits<{ change: [value: unknown] }>()
 
 function onInput(e: Event) {
@@ -29,36 +34,42 @@ function onInput(e: Event) {
   }
 }
 
-function relationText(v: unknown): string {
-  return Array.isArray(v) ? v.map((x) => `#${x}`).join(', ') : ''
+const selectOptions = computed<SelectOption[]>(() => {
+  const empty: SelectOption = { value: '', label: '—' }
+  if (props.field.kind === 'select') {
+    return [empty, ...props.field.options.map((o) => ({ value: o.id, label: o.name, color: o.color ?? undefined }))]
+  }
+  return [empty, ...props.members.map((m) => ({ value: m.id, label: m.name }))]
+})
+const selectedValue = computed(() =>
+  props.value === null || props.value === undefined ? '' : (props.value as string | number),
+)
+function onSelect(v: string | number) {
+  if (v === '') emit('change', null)
+  else emit('change', typeof v === 'number' ? v : Number(v))
 }
 
-function optionColor(v: unknown): string | undefined {
-  return props.field.options.find((o) => o.id === v)?.color ?? undefined
+function relationText(v: unknown): string {
+  return Array.isArray(v) ? v.map((x) => `#${x}`).join(', ') : ''
 }
 </script>
 
 <template>
   <span class="field-input">
-    <select
-      v-if="field.kind === 'select'"
-      :value="value ?? ''"
-      :style="optionColor(value) ? { color: optionColor(value) } : {}"
-      @change="onInput"
-    >
-      <option value="">—</option>
-      <option v-for="o in field.options" :key="o.id" :value="o.id">{{ o.name }}</option>
-    </select>
+    <SelectMenu
+      v-if="field.kind === 'select' || field.kind === 'person'"
+      :model-value="selectedValue"
+      :options="selectOptions"
+      :label="field.name"
+      :variant="variant"
+      @update:model-value="onSelect"
+    />
     <input
       v-else-if="field.kind === 'checkbox'"
       type="checkbox"
       :checked="value === true"
       @change="emit('change', ($event.target as HTMLInputElement).checked ? true : null)"
     />
-    <select v-else-if="field.kind === 'person'" :value="value ?? ''" @change="onInput">
-      <option value="">—</option>
-      <option v-for="m in members" :key="m.id" :value="m.id">{{ m.name }}</option>
-    </select>
     <input v-else-if="field.kind === 'date'" type="date" :value="value ?? ''" @change="onInput" />
     <input v-else-if="field.kind === 'number'" type="number" step="any" :value="value ?? ''" placeholder="—" @change="onInput" />
     <input

@@ -681,6 +681,172 @@ dialog.onboarding { border-radius: 22px; border-color: var(--border); background
 .sync-status.offline .sync-pill { background: var(--accent-warm-soft); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
 .sync-status.warn .sync-pill { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
 
+/* ---------- Selectores propios y etiquetas ---------- */
+.select-menu, .tags-picker { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.select-menu.variant-field, .tags-picker.variant-field,
+.select-menu.variant-cell, .tags-picker.variant-cell { display: flex; width: 100%; }
+.select-menu.variant-status { width: auto; }
+
+.select-trigger, .tags-trigger {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-width: 0; height: 34px; padding: 0 8px 0 10px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--input-bg); color: var(--text);
+  font-family: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.select-trigger:hover, .tags-trigger:hover { border-color: var(--border-strong); }
+.select-menu.open .select-trigger, .tags-picker.open .tags-trigger,
+.select-trigger:focus-visible, .tags-trigger:focus-visible {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); outline: none;
+}
+.select-trigger:disabled { opacity: .55; cursor: default; }
+.select-value { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+.select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-ico { flex: none; }
+.select-caret { flex: none; color: var(--muted); transition: transform .15s ease, color .15s ease; }
+.select-menu.open .select-caret, .tags-picker.open .select-caret { transform: rotate(180deg); color: var(--accent); }
+
+/* En la tabla: discreto hasta pasar el ratón o enfocar */
+.variant-cell .select-trigger, .variant-cell .tags-trigger {
+  height: 30px; padding: 0 6px 0 8px; border-color: transparent; background: transparent; border-radius: 8px; font-size: 13px;
+}
+.variant-cell .select-trigger:hover, .variant-cell .tags-trigger:hover {
+  border-color: var(--border); background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+.variant-cell.open .select-trigger, .variant-cell.open .tags-trigger,
+.variant-cell .select-trigger:focus-visible, .variant-cell .tags-trigger:focus-visible {
+  border-color: var(--accent); background: var(--input-bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Estado: misma pastilla que StatusPill */
+.variant-status .select-trigger {
+  width: auto; max-width: 100%; height: 30px; padding: 0 8px 0 11px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c, var(--faint)) 15%, var(--panel));
+  color: color-mix(in srgb, var(--c, var(--faint)) 66%, var(--text));
+  border-color: color-mix(in srgb, var(--c, var(--faint)) 34%, transparent);
+  font-size: 11.5px; font-weight: 700; letter-spacing: .01em; gap: 5px;
+}
+.variant-status .select-trigger:hover {
+  border-color: color-mix(in srgb, var(--c, var(--faint)) 55%, var(--border));
+  background: color-mix(in srgb, var(--c, var(--faint)) 20%, var(--panel));
+}
+.variant-status .select-caret { color: currentColor; opacity: .75; }
+.variant-status.open .select-trigger { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 18%, transparent); }
+.status-row .variant-status .select-trigger { height: 33px; padding: 0 10px 0 13px; font-size: 12px; }
+
+/* Menú flotante (se teleporta al body) */
+.select-pop {
+  position: fixed; z-index: 130; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-modal); padding: 5px; color: var(--text);
+  animation: select-in .12s ease-out;
+}
+@keyframes select-in { from { opacity: 0; transform: translateY(-3px); } }
+.select-search {
+  display: flex; align-items: center; gap: 7px; flex: none; padding: 5px 7px 7px; margin: 1px 2px 4px;
+  border-bottom: 1px solid var(--border); color: var(--muted);
+}
+.select-search:focus-within { color: var(--accent); }
+.select-search input {
+  flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text);
+  font-family: inherit; font-size: 13px; padding: 2px 0;
+}
+.select-search input:focus-visible { outline: none; }
+.select-list { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+.select-group-label { padding: 7px 9px 3px; font-size: 11px; font-weight: 650; color: var(--muted); letter-spacing: .02em; }
+.select-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 9px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font-family: inherit;
+  font-size: 13px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.select-option.highlight, .select-option:hover { background: var(--hover); }
+.select-option.selected { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.select-option.selected.highlight { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.select-option.create { color: var(--accent); }
+.select-option-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.select-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-option-hint { font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.select-check { margin-left: auto; flex: none; color: var(--accent); }
+.select-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.select-empty { margin: 0; padding: 12px 9px; color: var(--muted); font-size: 12.5px; text-align: center; }
+
+/* Etiquetas */
+.tags-trigger { min-height: 34px; height: auto; padding: 4px 8px 4px 9px; }
+.variant-cell .tags-trigger { min-height: 30px; height: 30px; padding: 2px 5px 2px 7px; overflow: hidden; }
+.tags-values { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; flex: 1; }
+.variant-cell .tags-values { flex-wrap: nowrap; overflow: hidden; }
+.tags-placeholder { color: var(--faint); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-chip {
+  --c: #64748b; display: inline-flex; align-items: center; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+  background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 72%, var(--text));
+}
+.variant-cell .tag-chip { max-width: 82px; padding: 1px 6px; font-size: 11px; flex: none; }
+.tag-more { font-size: 11px; color: var(--muted); font-weight: 600; padding: 0 2px; flex: none; }
+.tags-pop .select-option .tag-chip { max-width: 100%; }
+.tags-pop .select-option.create { gap: 6px; }
+
+/* Campos del modal de tarea: mismo lenguaje en inputs, fechas, selectores y etiquetas */
+.field .select-menu, .field .tags-picker, .field .field-input .select-menu { width: 100%; }
+.field input:not([type='checkbox']), .field select {
+  height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px;
+  background: color-mix(in srgb, var(--input-bg) 72%, transparent); color: var(--text); font-size: 13.5px;
+}
+.field input:not([type='checkbox']):hover, .field select:hover {
+  border-color: var(--border-strong); background: var(--input-bg);
+}
+.field input:not([type='checkbox']):focus, .field select:focus {
+  border-color: var(--accent); background: var(--input-bg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); outline: none;
+}
+.field .select-trigger, .field .tags-trigger {
+  border-color: var(--border); background: color-mix(in srgb, var(--input-bg) 72%, transparent);
+}
+.field .select-trigger:hover, .field .tags-trigger:hover { border-color: var(--border-strong); background: var(--input-bg); }
+.field .tags-trigger { height: auto; min-height: 34px; padding: 4px 8px 4px 9px; }
+.field .recurrence { gap: 8px; }
+.field .recurrence .select-menu { flex: 1; width: auto; min-width: 0; }
+.field .recurrence .select-menu.recur-mode { flex-basis: 100%; width: 100%; }
+.field input[type='number'], .reminder-add input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+.field input[type='number']::-webkit-inner-spin-button, .reminder-add input[type='number']::-webkit-inner-spin-button,
+.field input[type='number']::-webkit-outer-spin-button, .reminder-add input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none; margin: 0;
+}
+
+/* Recordatorios: controles y botón «Añadir» con el mismo tratamiento que el resto */
+.reminders { gap: 10px; }
+.reminder {
+  align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--sidebar) 36%, var(--panel));
+}
+.reminder-add { gap: 8px; }
+.reminder-add .chip {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 11px; font-size: 12.5px; font-weight: 550;
+  border-color: var(--border); background: color-mix(in srgb, var(--panel) 60%, transparent); color: var(--muted);
+}
+.reminder-add .chip:hover {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft);
+}
+.reminder-add input {
+  height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--input-bg); color: var(--text); font-family: inherit; font-size: 13px;
+}
+.reminder-add input:not([type]) { flex: 1 1 200px; min-width: 150px; }
+.reminder-add input:hover { border-color: var(--border-strong); }
+.reminder-add input:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); outline: none;
+}
+.reminder-add .ghost, .reminder-add .reminder-btn {
+  height: 34px; padding: 0 12px; border-radius: 9px; gap: 5px; font-size: 13px; font-weight: 650;
+  background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  color: var(--accent); box-shadow: none;
+}
+.reminder-add .ghost:hover:not(:disabled) {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+.reminder-add .ghost:disabled { opacity: .5; box-shadow: none; }
+.reminder-add .muted.small { line-height: 1.4; }
+
 /* ---------- Foco visible y movimiento reducido ---------- */
 .ob-dot:focus-visible, .ob-footer button:focus-visible, .file-btn:has(input:focus-visible), .token-spaces .chip:has(input:focus-visible) {
   outline: 2px solid var(--focus-ring); outline-offset: 2px;
