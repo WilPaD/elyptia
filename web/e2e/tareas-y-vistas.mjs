@@ -101,6 +101,12 @@ await clickText('.stack-form button', 'Crear campo'); await sleep(1200)
 const fields = (await api('/tree'))[0].fields
 check('el campo es solo de la lista de la tarea', fields.find((f) => f.name === 'Contrato')?.list_id === 1, J(fields))
 check('aparece en la tarea', (await ev(`document.querySelector('.modal').textContent`)).includes('Contrato'))
+// Los comentarios van en su pestaña de chat, separados de la actividad del sistema
+check('el chat no mezcla los eventos del sistema', !(await ev(`document.querySelector('.feed').textContent`)).includes('creó la tarea'))
+await clickText('.activity-tabs button', 'Actividad'); await sleep(250)
+const activityText = await ev(`document.querySelector('.feed').textContent`)
+check('la pestaña Actividad muestra los cambios del sistema', activityText.includes('creó la tarea') && !activityText.includes('Comentario original'), activityText.slice(0, 120))
+await clickText('.activity-tabs button', 'Comentarios'); await sleep(250)
 // Editar y borrar un comentario propio
 await ev(`document.querySelector('.modal button[aria-label="Editar comentario"]').click()`); await sleep(250)
 await typeInto('.modal .comment-edit-input', 'Comentario editado')
