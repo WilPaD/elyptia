@@ -110,6 +110,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 </script>
 
 <template>
+  <a v-if="session.authenticated && !route.meta.bare" class="skip-link" href="#content">Saltar al contenido</a>
   <div v-if="session.authenticated && !route.meta.bare" class="shell" :class="{ 'sidebar-open': sidebarOpen }">
     <AppSidebar @navigate="sidebarOpen = false" />
     <div class="sidebar-backdrop" @click="sidebarOpen = false" />

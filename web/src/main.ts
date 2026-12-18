@@ -6,6 +6,7 @@ import { setupPwa } from './composables/pwa'
 import { migrateLegacyStorage } from './lib/legacyStorage'
 import './styles.css'
 import './styles-advanced.css'
+import './redesign.css'
 
 // Ya mismo: el service worker se registra en el evento «load», que no espera a la migración.
 setupPwa()

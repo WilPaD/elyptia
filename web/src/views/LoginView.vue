@@ -42,6 +42,7 @@ async function submit() {
     <form class="auth-card" @submit.prevent="submit">
       <img class="auth-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
       <h1>Entrar en Elyptia</h1>
+      <p class="hint center">Proyectos, tareas y agentes en un mismo lugar.</p>
       <label>
         Usuario
         <input v-model="username" required autocomplete="username" autofocus />
