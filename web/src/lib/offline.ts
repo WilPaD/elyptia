@@ -223,6 +223,8 @@ export function queueable(method: string, path: string, body: unknown): string |
   if (method === 'PATCH' && /^\/tasks\/-?\d+$/.test(p)) return 'cambiar una tarea'
   if (method === 'DELETE' && /^\/tasks\/-?\d+$/.test(p)) return 'eliminar una tarea'
   if (method === 'POST' && /\/comments$/.test(p)) return 'comentar'
+  if (method === 'PATCH' && /\/tasks\/-?\d+\/comments\/-?\d+$/.test(p)) return 'editar un comentario'
+  if (method === 'DELETE' && /\/tasks\/-?\d+\/comments\/-?\d+$/.test(p)) return 'eliminar un comentario'
   if (/\/complete$/.test(p)) return 'completar una tarea'
   if (/\/timer$/.test(p)) return 'iniciar el temporizador'
   if (p === '/timer/stop') return 'parar el temporizador'

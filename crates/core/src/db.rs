@@ -1367,7 +1367,7 @@ impl Db {
 
     async fn comments_raw(&self, task_id: i64) -> Result<Vec<Comment>> {
         Ok(sqlx::query_as(
-            "SELECT id, task_id, author, user_id, via, body, created_at
+            "SELECT id, task_id, author, user_id, via, body, created_at, edited_at
              FROM comments WHERE task_id = ? ORDER BY id",
         )
         .bind(task_id)
@@ -1389,7 +1389,7 @@ impl Db {
             .unwrap_or_else(|| "?".into());
         let comment: Comment = sqlx::query_as(
             "INSERT INTO comments (task_id, author, user_id, via, body) VALUES (?, ?, ?, ?, ?)
-             RETURNING id, task_id, author, user_id, via, body, created_at",
+             RETURNING id, task_id, author, user_id, via, body, created_at, edited_at",
         )
         .bind(task_id)
         .bind(author)
@@ -1403,6 +1403,54 @@ impl Db {
             .await?;
         self.run_automations(a, AutomationEvent::CommentAdded, &task, None).await?;
         Ok(comment)
+    }
+
+    /// Comentario propio de la tarea, comprobando antes que el usuario tenga acceso a ella.
+    async fn own_comment(&self, a: &Actor, task_id: i64, comment_id: i64) -> Result<Comment> {
+        self.get_task(a, task_id).await?;
+        let comment: Option<Comment> = sqlx::query_as(
+            "SELECT id, task_id, author, user_id, via, body, created_at, edited_at
+             FROM comments WHERE id = ? AND task_id = ?",
+        )
+        .bind(comment_id)
+        .bind(task_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let comment = comment.ok_or_else(|| Error::NotFound(format!("comentario {comment_id}")))?;
+        if comment.user_id != Some(a.user_id) {
+            return Err(Error::Forbidden("solo puedes editar o borrar tus propios comentarios".into()));
+        }
+        Ok(comment)
+    }
+
+    /// Edita el texto de un comentario propio y marca la fecha de edición.
+    pub async fn edit_comment(&self, a: &Actor, task_id: i64, comment_id: i64, new: NewComment) -> Result<Comment> {
+        let body = new.body.trim();
+        if body.is_empty() {
+            return Err(Error::Invalid("el comentario está vacío".into()));
+        }
+        self.own_comment(a, task_id, comment_id).await?;
+        let comment: Comment = sqlx::query_as(&format!(
+            "UPDATE comments SET body = ?, edited_at = {NOW} WHERE id = ? AND task_id = ?
+             RETURNING id, task_id, author, user_id, via, body, created_at, edited_at"
+        ))
+        .bind(body)
+        .bind(comment_id)
+        .bind(task_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(comment)
+    }
+
+    /// Borra un comentario propio.
+    pub async fn delete_comment(&self, a: &Actor, task_id: i64, comment_id: i64) -> Result<()> {
+        self.own_comment(a, task_id, comment_id).await?;
+        sqlx::query("DELETE FROM comments WHERE id = ? AND task_id = ?")
+            .bind(comment_id)
+            .bind(task_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     // ---------- Copias de seguridad ----------
@@ -2368,5 +2416,37 @@ mod tests {
         let spaces_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM spaces WHERE workspace_id = ?").bind(ws2.id).fetch_one(&db.pool).await.unwrap();
         assert_eq!(spaces_left, 0);
         assert!(matches!(db.delete_workspace(&a1_none, 1).await, Err(Error::Invalid(_))), "último workspace");
+    }
+
+    #[tokio::test]
+    async fn editar_y_borrar_comentarios() {
+        let (db, a) = setup().await;
+        let t = db
+            .create_task(&a, NewTask { list_id: Some(1), title: "Con comentarios".into(), ..Default::default() })
+            .await
+            .unwrap();
+        let c = db.add_comment(&a, t.id, NewComment { body: "Original".into() }).await.unwrap();
+        assert!(c.edited_at.is_none());
+        let edited = db
+            .edit_comment(&a, t.id, c.id, NewComment { body: "  Corregido  ".into() })
+            .await
+            .unwrap();
+        assert_eq!(edited.body, "Corregido");
+        assert!(edited.edited_at.is_some());
+        assert!(matches!(
+            db.edit_comment(&a, t.id, c.id, NewComment { body: "   ".into() }).await,
+            Err(Error::Invalid(_))
+        ));
+        // Otro usuario sin acceso a la tarea no puede tocar el comentario.
+        let otro = db
+            .create_user(NewUser { username: "otro".into(), name: "Otro".into(), password: "contraseña-segura".into() })
+            .await
+            .unwrap();
+        assert!(matches!(
+            db.edit_comment(&Actor::user(otro.id), t.id, c.id, NewComment { body: "x".into() }).await,
+            Err(Error::NotFound(_))
+        ));
+        db.delete_comment(&a, t.id, c.id).await.unwrap();
+        assert!(db.task_detail(&a, t.id).await.unwrap().comments.is_empty());
     }
 }

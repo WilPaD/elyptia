@@ -273,6 +273,7 @@ fn api_v1() -> Router<AppState> {
         .route("/tasks/{id}", get(task_detail).patch(update_task).delete(delete_task))
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/comments", get(list_comments).post(add_comment))
+        .route("/tasks/{id}/comments/{comment_id}", patch(edit_comment).delete(delete_comment))
         // Fase 2
         .route("/spaces/{id}/members", get(list_members).post(add_member))
         .route("/spaces/{id}/members/{user_id}", patch(set_member_role).delete(remove_member))
@@ -1262,6 +1263,24 @@ async fn delete_task(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>
 
 async fn list_comments(State(st): State<AppState>, auth: Auth, Path(id): Path<i64>) -> ApiResult<Vec<Comment>> {
     Ok(Json(st.db.comments(&auth.actor, id).await?))
+}
+
+async fn edit_comment(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, comment_id)): Path<(i64, i64)>,
+    Json(b): Json<NewComment>,
+) -> ApiResult<Comment> {
+    Ok(Json(st.db.edit_comment(&auth.actor, id, comment_id, b).await?))
+}
+
+async fn delete_comment(
+    State(st): State<AppState>,
+    auth: Auth,
+    Path((id, comment_id)): Path<(i64, i64)>,
+) -> Empty {
+    st.db.delete_comment(&auth.actor, id, comment_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn add_comment(

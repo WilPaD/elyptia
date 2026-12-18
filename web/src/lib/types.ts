@@ -261,6 +261,8 @@ export interface Comment {
   via: string | null
   body: string
   created_at: string
+  /** Cuándo se editó por última vez (`null` si no se ha editado). */
+  edited_at: string | null
 }
 
 export interface TaskRef {

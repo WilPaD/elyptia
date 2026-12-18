@@ -213,6 +213,21 @@ export function overlayTaskDetail(id: number, detail: TaskDetail | null, ops: Pe
       if (item && sub[2] === 'reminders') out = { ...out, reminders: [...out.reminders, item as unknown as TaskDetail['reminders'][number]] }
       continue
     }
+    const commentPath = /^\/tasks\/(-?\d+)\/comments\/(-?\d+)$/.exec(op.path)
+    if (commentPath && Number(commentPath[1]) === id) {
+      const cid = Number(commentPath[2])
+      if (op.method === 'PATCH') {
+        out = {
+          ...out,
+          comments: out.comments.map((c) =>
+            c.id === cid ? { ...c, body: String(op.body?.body ?? c.body), edited_at: iso(op.at) } : c,
+          ),
+        }
+      } else if (op.method === 'DELETE') {
+        out = { ...out, comments: out.comments.filter((c) => c.id !== cid) }
+      }
+      continue
+    }
     const target = taskIdOf(op.path)
     if (!target) continue
     if (target.id === id && target.comments && op.method === 'POST') {
@@ -224,6 +239,7 @@ export function overlayTaskDetail(id: number, detail: TaskDetail | null, ops: Pe
         via: null,
         body: String(op.body?.body ?? ''),
         created_at: iso(op.at),
+        edited_at: null,
       }
       out = { ...out, comments: [...out.comments, c] }
     } else if (target.id === id && op.method === 'PATCH') {
