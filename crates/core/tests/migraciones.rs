@@ -24,6 +24,7 @@ const PUBLICADAS: &[(&str, &str)] = &[
     ("0016_workspace_team.sql", "0fe1bea35088566a4fb4aa0cb73c00c043e67c9edcd8ce67a27cf49c6f35ede9080ee2aade82f34121d3ecd5ebdb09fe"),
     ("0017_permissions.sql", "e383dbc2e8f308c1f67c6c2d6911df93245c00e5a9129553d53e4b11fd020928bb82f16e5a370cff6a67e7cf6d03fe23"),
     ("0018_groups.sql", "b95bc3cd35fbad1c92621110158f31f4bca653faa009693d9190e9016eff94d8a105bbd03f8b129db1de8005df04d292"),
+    ("0019_comment_edit.sql", "64017971df545c25805625b89ee746cd4941414695a7f55feba8bde7ee4afed10170f4fafee478676ab0ce38c181ff97"),
 ];
 
 #[test]

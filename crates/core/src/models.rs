@@ -627,6 +627,8 @@ pub struct Comment {
     pub via: Option<String>,
     pub body: String,
     pub created_at: String,
+    /// Cuándo se editó por última vez (`None` si no se ha editado).
+    pub edited_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

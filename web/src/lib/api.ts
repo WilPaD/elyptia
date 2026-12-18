@@ -386,6 +386,10 @@ export const api = {
 
   addComment: (taskId: number, body: { body: string }) =>
     request<Comment>('POST', `/tasks/${taskId}/comments`, body),
+  updateComment: (taskId: number, commentId: number, body: { body: string }) =>
+    request<Comment>('PATCH', `/tasks/${taskId}/comments/${commentId}`, body),
+  deleteComment: (taskId: number, commentId: number) =>
+    request<void>('DELETE', `/tasks/${taskId}/comments/${commentId}`),
 
   // Carpetas
   createFolder: (body: { space_id: number; name: string }) => request<Folder>('POST', '/folders', body),

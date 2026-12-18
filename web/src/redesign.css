@@ -476,7 +476,30 @@ kbd { font-family: var(--font-ui); background: var(--panel); border-color: var(-
 .activity { background: color-mix(in srgb, var(--sidebar) 56%, var(--panel)); border-left-color: var(--border); }
 .activity-head { padding: 15px 20px; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .feed { padding: 16px 20px; gap: 15px; }
-.comment-body { border-radius: 10px; background: var(--panel); padding: 9px 12px; }
+.comment { align-items: start; }
+.comment-main { min-width: 0; }
+.comment-head { gap: 7px; margin-bottom: 2px; }
+.comment-body {
+  background: transparent; border: 0; border-radius: 0; padding: 0;
+  line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word;
+}
+.comment-actions {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 1px; opacity: .45; transition: opacity .15s ease;
+}
+.comment:hover .comment-actions, .comment:focus-within .comment-actions { opacity: 1; }
+.comment-actions .icon-btn { width: 25px; height: 25px; border-radius: 7px; }
+.comment-actions .icon-btn:hover { background: var(--hover); color: var(--accent); }
+.comment-actions .icon-btn.danger:hover { color: var(--danger); }
+.comment-edit { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
+.comment-edit-input {
+  width: 100%; min-height: 64px; resize: vertical; padding: 8px 10px; line-height: 1.55;
+  border: 1px solid var(--accent); border-radius: 10px; background: var(--input-bg); color: var(--text);
+  font-family: inherit; font-size: 13.5px; outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.comment-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.comment-edit-actions button { height: 30px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; box-shadow: none; }
+@media (hover: none) { .comment-actions { opacity: 1; } }
 .composer { padding: 14px 20px; border-top-color: var(--border); }
 .composer textarea { border-radius: 10px; padding: 10px 12px; }
 .local-doc-placeholder { color: var(--muted); }

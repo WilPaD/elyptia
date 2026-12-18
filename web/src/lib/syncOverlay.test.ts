@@ -66,6 +66,31 @@ describe('overlayTaskDetail', () => {
     expect(d.comments[0]).toMatchObject({ author: 'Yo', body: 'Hola', task_id: -5 })
   })
 
+  it('edita y borra comentarios pendientes', () => {
+    const base = {
+      ...makeTask({ id: 1, title: 'Uno' }),
+      subtasks: [],
+      comments: [
+        { id: 4, task_id: 1, author: 'Yo', user_id: 7, via: null, body: 'Antes', created_at: '2026-12-01T10:00:00.000Z', edited_at: null },
+        { id: 5, task_id: 1, author: 'Yo', user_id: 7, via: null, body: 'Se borra', created_at: '2026-12-01T11:00:00.000Z', edited_at: null },
+      ],
+      statuses: [],
+      blocked_by: [],
+      blocking: [],
+      time_entries: [],
+      activity: [],
+      mentioned_in: [],
+      reminders: [],
+    } as TaskDetail
+    const d = overlayTaskDetail(1, base, [
+      op({ method: 'PATCH', path: '/tasks/1/comments/4', body: { body: 'Después' } }),
+      op({ method: 'DELETE', path: '/tasks/1/comments/5' }),
+    ], ctx)!
+    expect(d.comments).toHaveLength(1)
+    expect(d.comments[0]).toMatchObject({ id: 4, body: 'Después' })
+    expect(d.comments[0]!.edited_at).toBeTruthy()
+  })
+
   it('aplica cambios a la tarea y a sus subtareas', () => {
     const base = { ...makeTask({ id: 1, title: 'Uno' }), subtasks: [makeTask({ id: 3, title: 'Sub' })], comments: [], statuses: [], blocked_by: [], blocking: [], time_entries: [], activity: [], mentioned_in: [], reminders: [] } as TaskDetail
     const d = overlayTaskDetail(1, base, [op({ body: { due_date: '2026-12-20' } }), op({ path: '/tasks/3', body: { title: 'Sub bis' } })], ctx)!

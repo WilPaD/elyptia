@@ -1165,6 +1165,28 @@ async fn fase4_sin_conexion_ultimo_cambio_e_idempotencia() {
 }
 
 #[tokio::test]
+async fn comentarios_se_editan_y_borran() {
+    let (_, _, mut c) = logged_in().await;
+    let id = c
+        .post("/api/v1/tasks", json!({ "list_id": 1, "title": "Comentarios" }))
+        .await
+        .json["id"]
+        .as_i64()
+        .unwrap();
+    let comment = c.post(&format!("/api/v1/tasks/{id}/comments"), json!({ "body": "Hola" })).await.json;
+    let cid = comment["id"].as_i64().unwrap();
+    let r = c
+        .send("PATCH", &format!("/api/v1/tasks/{id}/comments/{cid}"), Some(json!({ "body": "Hola, editado" })))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["body"], "Hola, editado");
+    assert!(r.json["edited_at"].is_string(), "{}", r.text);
+    let r = c.send("DELETE", &format!("/api/v1/tasks/{id}/comments/{cid}"), None).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert!(c.get(&format!("/api/v1/tasks/{id}")).await.json["comments"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn fase4_docs_colaborativos_por_websocket() {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};

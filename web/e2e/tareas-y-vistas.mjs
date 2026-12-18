@@ -86,7 +86,8 @@ for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', x2 + (x3 - x2) * i / 8,
 await mouse('mouseReleased', x3, y3); await sleep(1200)
 check('y sale de la carpeta', (await api('/tree'))[0].lists.find((l) => l.id === 1).folder_id === null)
 
-// 3. Repetición con copia y campo de una lista, desde la tarea
+// 3. Repetición con copia, campo de una lista y comentarios, desde la tarea
+await api('/tasks/2/comments', { method: 'POST', body: J({ body: 'Comentario original' }) })
 await send('Page.navigate', { url: base + '/l/1/list?task=2' }); await sleep(1500)
 await ev(`document.querySelector('.modal button[aria-label="Repetir"]').click()`); await sleep(250)
 await ev(`document.querySelector('.select-pop [role=option][data-value="weekly"]').click()`); await sleep(800)
@@ -100,6 +101,16 @@ await clickText('.stack-form button', 'Crear campo'); await sleep(1200)
 const fields = (await api('/tree'))[0].fields
 check('el campo es solo de la lista de la tarea', fields.find((f) => f.name === 'Contrato')?.list_id === 1, J(fields))
 check('aparece en la tarea', (await ev(`document.querySelector('.modal').textContent`)).includes('Contrato'))
+// Editar y borrar un comentario propio
+await ev(`document.querySelector('.modal button[aria-label="Editar comentario"]').click()`); await sleep(250)
+await typeInto('.modal .comment-edit-input', 'Comentario editado')
+await clickText('.modal .comment-edit-actions button', 'Guardar'); await sleep(900)
+const editedComment = (await api('/tasks/2')).comments[0]
+check('el comentario se edita', editedComment?.body === 'Comentario editado' && !!editedComment?.edited_at, J(editedComment))
+check('se indica que está editado', (await ev(`document.querySelector('.modal .comment').textContent`)).includes('editado'))
+await ev(`document.querySelector('.modal button[aria-label="Borrar comentario"]').click()`); await sleep(300)
+await clickText('dialog button', 'Eliminar'); await sleep(900)
+check('el comentario se borra', (await api('/tasks/2')).comments.length === 0)
 await shot('men-3-tarea')
 await key('Escape'); await sleep(300)
 await api('/tasks/2/complete', { method: 'POST' })

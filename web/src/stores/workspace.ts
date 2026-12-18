@@ -418,6 +418,17 @@ export const useWorkspace = defineStore('workspace', () => {
     void settle()
   }
 
+  async function editComment(taskId: number, commentId: number, body: string) {
+    const c = await api.updateComment(taskId, commentId, { body })
+    void settle()
+    return c
+  }
+
+  async function deleteComment(taskId: number, commentId: number) {
+    await api.deleteComment(taskId, commentId)
+    void settle()
+  }
+
   async function mutated() {
     await refresh()
     void settle()
@@ -491,5 +502,7 @@ export const useWorkspace = defineStore('workspace', () => {
     moveTask,
     deleteTask,
     addComment,
+    editComment,
+    deleteComment,
   }
 })

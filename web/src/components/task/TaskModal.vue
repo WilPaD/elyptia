@@ -17,6 +17,7 @@ import {
   List as ListIcon,
   LayoutTemplate,
   ListTree,
+  Pencil,
   Play,
   Plus,
   Repeat,
@@ -44,7 +45,7 @@ import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
 import { colorFor, fmtClock, fmtDateTime, fmtDuration, PRIORITIES } from '@/lib/format'
 import { fieldsForList } from '@/lib/types'
-import type { Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
+import type { Comment, Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
 import { reminderPresets, toIsoWithZone } from '@/lib/reminders'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
@@ -58,6 +59,8 @@ const { openTask } = useTaskNav()
 
 const task = ref<TaskDetail | null>(null)
 const comment = ref('')
+const editingCommentId = ref<number | null>(null)
+const editCommentBody = ref('')
 const newSubtask = ref('')
 const feed = ref<HTMLElement | null>(null)
 const subInput = ref<HTMLInputElement | null>(null)
@@ -101,7 +104,14 @@ async function load() {
   if (feed.value) feed.value.scrollTop = feed.value.scrollHeight
 }
 
-watch(() => props.taskId, load, { immediate: true })
+watch(
+  () => props.taskId,
+  () => {
+    cancelEdit()
+    void load()
+  },
+  { immediate: true },
+)
 
 // Sprints y etiquetas del espacio de la tarea
 const sprints = ref<Sprint[]>([])
@@ -270,6 +280,44 @@ async function sendComment() {
   if (!body || !task.value) return
   comment.value = ''
   await guard(() => ws.addComment(task.value!.id, body))
+  await load()
+}
+
+// Edición y borrado de comentarios propios
+async function startEdit(c: Comment) {
+  editingCommentId.value = c.id
+  editCommentBody.value = c.body
+  await nextTick()
+  const el = document.querySelector<HTMLTextAreaElement>('.modal .comment-edit-input')
+  el?.focus()
+  el?.setSelectionRange(el.value.length, el.value.length)
+}
+
+function cancelEdit() {
+  editingCommentId.value = null
+  editCommentBody.value = ''
+}
+
+async function saveEdit(c: Comment) {
+  if (!task.value) return
+  const body = editCommentBody.value.trim()
+  if (!body) return
+  if (body === c.body) {
+    cancelEdit()
+    return
+  }
+  const updated = await guard(() => ws.editComment(task.value!.id, c.id, body))
+  if (updated) {
+    cancelEdit()
+    await load()
+  }
+}
+
+async function removeComment(c: Comment) {
+  if (!task.value) return
+  if (!(await confirmDelete('¿Eliminar comentario?', 'Se borrará este comentario de la tarea.'))) return
+  await guard(() => ws.deleteComment(task.value!.id, c.id))
+  if (editingCommentId.value === c.id) cancelEdit()
   await load()
 }
 
@@ -691,13 +739,54 @@ onBeforeUnmount(() => {
               </div>
               <div v-else class="comment">
                 <AvatarBadge :name="item.comment.author" :color="colorFor(item.comment.author)" round />
-                <div>
+                <div class="comment-main">
                   <div class="comment-head">
                     <strong>{{ item.comment.author }}</strong>
                     <span v-if="item.comment.via" class="via">vía {{ item.comment.via }}</span>
-                    <span class="muted small">{{ fmtDateTime(item.comment.created_at) }}</span>
+                    <span class="muted small">
+                      {{ fmtDateTime(item.comment.created_at) }}
+                      <template v-if="item.comment.edited_at">
+                        · <span :title="`Editado ${fmtDateTime(item.comment.edited_at)}`">editado</span>
+                      </template>
+                    </span>
+                    <span
+                      v-if="item.comment.user_id === session.user?.id && editingCommentId !== item.comment.id"
+                      class="comment-actions"
+                    >
+                      <button
+                        class="icon-btn"
+                        title="Editar comentario"
+                        aria-label="Editar comentario"
+                        @click="startEdit(item.comment)"
+                      >
+                        <Pencil :size="12" />
+                      </button>
+                      <button
+                        class="icon-btn danger"
+                        title="Borrar comentario"
+                        aria-label="Borrar comentario"
+                        @click="removeComment(item.comment)"
+                      >
+                        <Trash2 :size="12" />
+                      </button>
+                    </span>
                   </div>
-                  <div class="comment-body">{{ item.comment.body }}</div>
+                  <div v-if="editingCommentId === item.comment.id" class="comment-edit">
+                    <textarea
+                      v-model="editCommentBody"
+                      class="comment-edit-input"
+                      rows="3"
+                      aria-label="Editar comentario"
+                      @keydown.esc.prevent="cancelEdit"
+                      @keydown.enter.ctrl.prevent="saveEdit(item.comment)"
+                      @keydown.enter.meta.prevent="saveEdit(item.comment)"
+                    />
+                    <div class="comment-edit-actions">
+                      <button class="ghost" @click="cancelEdit">Cancelar</button>
+                      <button class="primary" :disabled="!editCommentBody.trim()" @click="saveEdit(item.comment)">Guardar</button>
+                    </div>
+                  </div>
+                  <div v-else class="comment-body">{{ item.comment.body }}</div>
                 </div>
               </div>
             </template>
