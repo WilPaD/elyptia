@@ -153,12 +153,14 @@ check('el calendario propio se abre', await ev(`!!document.querySelector('.dt-po
 await ev(`document.querySelector('.dt-pop .dt-day.today').click()`); await sleep(900)
 check('elegir un día guarda la fecha', (await api('/tasks/1')).due_date === fmtDay(now), J((await api('/tasks/1')).due_date))
 
-// 7. Selector de temas (cuatro temas)
+// 7. Selector de temas (familias con versión clara y oscura)
 await send('Page.navigate', { url: base + '/l/1/list' }); await sleep(1200)
 await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
 const themeMenu = await ev(`document.querySelector('.theme-menu')?.textContent ?? ''`)
-const themeNames = ['Elyptia', 'Menta', 'Ocaso', 'Marea', 'Cerezo', 'Bosque', 'Pizarra', 'Ámbar']
-check('el menú de tema muestra los ocho temas', themeNames.every((t) => themeMenu.includes(t)), themeMenu.slice(0, 120))
+const themeNames = ['Elyptia', 'Menta', 'Ocaso', 'Marea', 'Cerezo', 'Bosque', 'Pizarra', 'Ámbar', 'Default']
+check('el menú de tema muestra los nueve temas', themeNames.every((t) => themeMenu.includes(t)), themeMenu.slice(0, 120))
+const themeOrder = await ev(`[...document.querySelectorAll('.theme-choice .theme-choice-name')].map((e) => e.textContent.trim())`)
+check('Default es el primer tema', themeOrder[0] === 'Default', J(themeOrder))
 await ev(`[...document.querySelectorAll('.theme-mode-btn')].find(b => b.textContent.includes('Oscuro')).click()`); await sleep(250)
 check('cambia a modo oscuro', (await ev(`document.documentElement.dataset.theme`)) === 'dark' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'dark')
 await ev(`[...document.querySelectorAll('.theme-choice')].find(b => b.textContent.includes('Ocaso')).click()`); await sleep(300)
@@ -171,6 +173,12 @@ check('aplica Marea clara', (await ev(`document.documentElement.dataset.theme`))
 await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
 await ev(`[...document.querySelectorAll('.theme-mode-btn')].find(b => b.textContent.includes('Oscuro')).click()`); await sleep(300)
 check('Marea también tiene versión oscura', (await ev(`document.documentElement.dataset.theme`)) === 'marea-dark' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'marea-dark')
+// El menú sigue abierto tras cambiar el modo
+await ev(`[...document.querySelectorAll('.theme-choice')].find(b => b.textContent.includes('Default')).click()`); await sleep(300)
+check('aplica Default en su versión oscura', (await ev(`document.documentElement.dataset.theme`)) === 'default-dark' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'default-dark')
+await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
+await ev(`[...document.querySelectorAll('.theme-mode-btn')].find(b => b.textContent.includes('Claro')).click()`); await sleep(300)
+check('Default también tiene versión clara', (await ev(`document.documentElement.dataset.theme`)) === 'default-light' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'default-light')
 
 console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
 ws.close(); chrome.kill()

@@ -32,7 +32,7 @@ const current = computed(() => {
 </script>
 
 <template>
-  <header id="header">
+  <header id="header" data-tauri-drag-region="deep">
     <div id="crumbs"><span class="list-name">Ajustes</span></div>
     <div class="tabs-row">
       <nav class="tabs">

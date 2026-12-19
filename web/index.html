@@ -15,8 +15,9 @@
   <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-light.svg" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-dark.svg" media="(prefers-color-scheme: dark)">
-  <!-- Aplica el tema antes de pintar para evitar un parpadeo -->
-  <script>(function(){var t=localStorage.getItem('elyptia.theme')||localStorage.getItem('orbita.theme')||'light';if(t==='ocaso')t='ocaso-dark';if(t==='marea')t='marea-light';if(t==='cobalto-light')t='light';if(t==='cobalto-dark')t='dark';var ok=['light','dark','menta-light','menta-dark','ocaso-light','ocaso-dark','marea-light','marea-dark','cerezo-light','cerezo-dark','bosque-light','bosque-dark','pizarra-light','pizarra-dark','ambar-light','ambar-dark'];if(ok.indexOf(t)<0)t='light';document.documentElement.dataset.theme=t;})();</script>
+  <!-- Aplica el tema y el marco de escritorio antes de pintar para evitar un parpadeo -->
+  <style>html.is-desktop,html.is-desktop body{background:transparent!important}</style>
+  <script>(function(){var t=localStorage.getItem('elyptia.theme')||localStorage.getItem('orbita.theme')||'light';if(t==='ocaso')t='ocaso-dark';if(t==='marea')t='marea-light';if(t==='cobalto-light')t='light';if(t==='cobalto-dark')t='dark';var ok=['light','dark','menta-light','menta-dark','ocaso-light','ocaso-dark','marea-light','marea-dark','cerezo-light','cerezo-dark','bosque-light','bosque-dark','pizarra-light','pizarra-dark','ambar-light','ambar-dark','default-light','default-dark'];if(ok.indexOf(t)<0)t='light';document.documentElement.dataset.theme=t;try{if(window.__TAURI_INTERNALS__&&window.__TAURI_INTERNALS__.metadata&&window.__TAURI_INTERNALS__.metadata.currentWindow&&window.__TAURI_INTERNALS__.metadata.currentWindow.label==='main')document.documentElement.classList.add('is-desktop')}catch(e){}})();</script>
 </head>
 <body>
   <div id="app"></div>

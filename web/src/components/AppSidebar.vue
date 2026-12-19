@@ -2,9 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Camera,
   Check,
   ChevronDown,
+  CircleDot,
   Download,
+  Ellipsis,
+  Power,
   RefreshCw,
   FilePlus,
   LayoutDashboard,
@@ -20,6 +24,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Server,
   Settings,
   Square,
   Sun,
@@ -40,6 +45,7 @@ import { applyUpdate, canInstall, promptInstall, updateReady } from '@/composabl
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
+import { desktopInvoke, mainDesktopWindow, type DesktopState } from '@/lib/desktop'
 import { prefetchForOffline } from '@/lib/prefetch'
 import type { Folder, List, SpaceTree, Task } from '@/lib/types'
 import { THEMES, usePrefs, type PaletteId } from '@/stores/prefs'
@@ -56,12 +62,66 @@ const route = useRoute()
 const { goToList, openTask, openTaskId } = useTaskNav()
 const addMenu = ref<number | null>(null)
 const themeMenu = ref(false)
+const appMenu = ref(false)
 const themeIcon = computed(() => (prefs.mode === 'dark' ? Moon : Sun))
+const desktopWin = mainDesktopWindow()
+const desktopMode = ref<string | null>(null)
+const quitOnClose = ref(false)
+const trayIcon = ref<'auto' | 'light' | 'dark'>('auto')
 
 function choosePalette(id: PaletteId) {
   prefs.setPalette(id)
   themeMenu.value = false
 }
+
+// ---------- Menú de la app de escritorio (sustituye la barra nativa) ----------
+async function loadDesktopState() {
+  if (!desktopWin) return
+  try {
+    const st = await desktopInvoke<DesktopState>('desktop_state')
+    desktopMode.value = st.mode
+    quitOnClose.value = st.quitOnClose
+    trayIcon.value = st.trayIcon
+  } catch {
+    // Sin estado disponible se muestran los valores por defecto.
+  }
+}
+
+async function desktopAction(action: string, value?: string) {
+  if (!desktopWin) return
+  appMenu.value = false
+  try {
+    await desktopInvoke('desktop_action', { action, value: value ?? null })
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+async function toggleKeepRunning() {
+  if (!desktopWin) return
+  const next = !quitOnClose.value
+  try {
+    await desktopInvoke('desktop_action', { action: 'set-quit-on-close', value: String(next) })
+    quitOnClose.value = next
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+async function chooseTrayIcon(choice: 'auto' | 'light' | 'dark') {
+  if (!desktopWin) return
+  try {
+    await desktopInvoke('desktop_action', { action: 'set-tray-icon', value: choice })
+    trayIcon.value = choice
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+watch(appMenu, (open) => {
+  if (open) void loadDesktopState()
+})
+if (desktopWin) onMounted(() => void loadDesktopState())
 
 // Cronómetro del temporizador en marcha
 const now = ref(Date.now())
@@ -331,7 +391,7 @@ async function removeList(list: List) {
 
 <template>
   <aside id="sidebar">
-    <div class="ws">
+    <div class="ws" data-tauri-drag-region="deep">
       <img class="ws-logo" :src="prefs.isDark ? markDark : markLight" alt="" />
       <PopoverMenu v-model:open="workspaceMenu" width="260px">
         <template #trigger="{ toggle }">
@@ -663,6 +723,50 @@ async function removeList(list: List) {
               </span>
               <span class="theme-choice-name">{{ t.label }}</span>
               <Check v-if="prefs.palette === t.id" :size="14" />
+            </button>
+          </div>
+        </PopoverMenu>
+        <PopoverMenu v-if="desktopWin" v-model:open="appMenu" class="app-menu-popover" width="272px" align="right">
+          <template #trigger="{ toggle }">
+            <button class="side-btn narrow" type="button" title="Menú de Elyptia" aria-label="Menú de Elyptia" @click="toggle">
+              <Ellipsis :size="16" />
+            </button>
+          </template>
+          <div class="menu-list desktop-menu">
+            <div class="ws-menu-label">Elyptia</div>
+            <button type="button" class="menu-item" @click="desktopAction('capture')">
+              <Camera :size="14" />Captura rápida<kbd>Ctrl+Shift+Espacio</kbd>
+            </button>
+            <button type="button" class="menu-item" @click="desktopAction('change-server')">
+              <Server :size="14" />Cambiar de servidor…
+            </button>
+            <button v-if="desktopMode === 'local'" type="button" class="menu-item" @click="desktopAction('move-data')">
+              <Download :size="14" />Mover mis datos a un servidor…
+            </button>
+            <button type="button" class="menu-item" @click="desktopAction('reload')">
+              <RefreshCw :size="14" />Recargar<kbd>Ctrl+R</kbd>
+            </button>
+            <div class="ws-menu-sep" />
+            <button type="button" class="menu-item" :aria-pressed="!quitOnClose" @click="toggleKeepRunning">
+              <Check :size="14" :class="{ invisible: quitOnClose }" />Seguir en segundo plano al cerrar
+            </button>
+            <div class="ws-menu-label">Icono de la bandeja</div>
+            <div class="tray-options" role="group" aria-label="Icono de la bandeja">
+              <button
+                v-for="opt in (['auto', 'light', 'dark'] as const)"
+                :key="opt"
+                type="button"
+                class="tray-option"
+                :class="{ active: trayIcon === opt }"
+                :aria-pressed="trayIcon === opt"
+                @click="chooseTrayIcon(opt)"
+              >
+                <CircleDot v-if="trayIcon === opt" :size="12" />{{ opt === 'auto' ? 'Automático' : opt === 'light' ? 'Claro' : 'Oscuro' }}
+              </button>
+            </div>
+            <div class="ws-menu-sep" />
+            <button type="button" class="menu-item danger" @click="desktopAction('quit')">
+              <Power :size="14" />Salir
             </button>
           </div>
         </PopoverMenu>

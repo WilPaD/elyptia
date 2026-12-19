@@ -88,7 +88,7 @@ async function markAll() {
 </script>
 
 <template>
-  <header id="header">
+  <header id="header" data-tauri-drag-region="deep">
     <div id="crumbs"><span class="list-name"><Inbox :size="16" />Bandeja de entrada</span></div>
     <div class="toolbar">
       <div class="tabs compact-tabs">

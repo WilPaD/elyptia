@@ -1078,6 +1078,134 @@
   --toast-text: var(--text);
 }
 
+:root[data-theme='default-light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --sidebar: #f8f9fb;
+  --rail: #f8f9fb;
+  --rail-image: none;
+  --rail-text: #2a2e34;
+  --rail-muted: #6b7280;
+  --rail-faint: #a1a7b0;
+  --rail-hover: color-mix(in srgb, var(--rail-text) 6%, transparent);
+  --rail-hover-strong: color-mix(in srgb, var(--rail-text) 10%, transparent);
+  --rail-border: color-mix(in srgb, var(--rail-text) 10%, transparent);
+  --rail-active-bg: color-mix(in srgb, var(--accent) 14%, var(--rail));
+  --rail-active-text: var(--accent);
+  --rail-active-bar: var(--accent);
+  --rail-badge-fg: #ffffff;
+  --rail-focus: var(--accent);
+  --rail-danger-hover: var(--danger);
+  --rail-update: var(--accent-warm);
+  --rail-warn-bg: var(--accent-warm-soft);
+  --rail-warn-border: color-mix(in srgb, var(--accent-warm) 40%, var(--border));
+  --rail-warn-text: var(--warning);
+  --panel: #ffffff;
+  --hover: #f1f2f5;
+  --border: #e7e9ed;
+  --border-strong: #d4d8de;
+  --text: #2a2e34;
+  --muted: #6b7280;
+  --faint: #a1a7b0;
+  --accent: #6d5dfc;
+  --accent-hover: #5a49f0;
+  --accent-soft: #efedff;
+  --accent-contrast: #ffffff;
+  --accent-warm: #b45309;
+  --accent-warm-soft: #fef3c7;
+  --danger: #e5484d;
+  --danger-solid: #e5484d;
+  --danger-contrast: #ffffff;
+  --success: #16a34a;
+  --warning: #d97706;
+  --focus-ring: var(--accent);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .08);
+  --shadow-modal: 0 24px 60px rgba(16, 24, 40, .25);
+  --input-bg: #ffffff;
+  --backdrop: rgba(17, 19, 24, .45);
+  --auth-bg: linear-gradient(155deg, #2a2e34 0%, #18191b 58%, #26272b 100%);
+  --auth-glow-1: rgba(109, 93, 252, .22);
+  --auth-glow-2: rgba(133, 118, 255, .16);
+  --auth-ring: rgba(255, 255, 255, .14);
+  --auth-ring-soft: color-mix(in srgb, var(--auth-ring) 24%, transparent);
+  --auth-ring-soft2: color-mix(in srgb, var(--auth-ring) 15%, transparent);
+  --auth-orb: rgba(255, 255, 255, .22);
+  --auth-orb-soft: color-mix(in srgb, var(--auth-orb) 38%, transparent);
+  --auth-orb-ring: color-mix(in srgb, var(--auth-orb) 42%, transparent);
+  --capture-bg: linear-gradient(160deg, var(--panel) 0%, var(--bg) 100%);
+  --capture-text: var(--text);
+  --capture-muted: var(--muted);
+  --capture-input-bg: var(--input-bg);
+  --capture-input-border: var(--border);
+  --toast-bg: color-mix(in srgb, var(--panel) 86%, var(--accent));
+  --toast-border: color-mix(in srgb, var(--accent) 35%, var(--border));
+  --toast-text: var(--text);
+}
+
+:root[data-theme='default-dark'] {
+  color-scheme: dark;
+  --bg: #1e1f22;
+  --sidebar: #18191b;
+  --rail: #18191b;
+  --rail-image: none;
+  --rail-text: #e5e6e8;
+  --rail-muted: #9ba1a9;
+  --rail-faint: #6b7079;
+  --rail-hover: color-mix(in srgb, var(--rail-text) 8%, transparent);
+  --rail-hover-strong: color-mix(in srgb, var(--rail-text) 13%, transparent);
+  --rail-border: color-mix(in srgb, var(--rail-text) 13%, transparent);
+  --rail-active-bg: color-mix(in srgb, var(--accent) 20%, var(--rail));
+  --rail-active-text: color-mix(in srgb, var(--accent) 72%, var(--rail-text));
+  --rail-active-bar: var(--accent);
+  --rail-badge-fg: #ffffff;
+  --rail-focus: var(--accent);
+  --rail-danger-hover: var(--danger);
+  --rail-update: var(--accent-warm);
+  --rail-warn-bg: var(--accent-warm-soft);
+  --rail-warn-border: color-mix(in srgb, var(--accent-warm) 40%, var(--border));
+  --rail-warn-text: var(--warning);
+  --panel: #26272b;
+  --hover: #2e3034;
+  --border: #33353a;
+  --border-strong: #45484e;
+  --text: #e5e6e8;
+  --muted: #9ba1a9;
+  --faint: #6b7079;
+  --accent: #8576ff;
+  --accent-hover: #998cff;
+  --accent-soft: #2e2950;
+  --accent-contrast: #ffffff;
+  --accent-warm: #f2c66d;
+  --accent-warm-soft: #3a2e1d;
+  --danger: #ff6b6f;
+  --danger-solid: #e5484d;
+  --danger-contrast: #ffffff;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --focus-ring: var(--accent);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, .6);
+  --input-bg: #1e1f22;
+  --backdrop: rgba(0, 0, 0, .6);
+  --auth-bg: linear-gradient(155deg, #2a2e34 0%, #18191b 58%, #26272b 100%);
+  --auth-glow-1: rgba(109, 93, 252, .22);
+  --auth-glow-2: rgba(133, 118, 255, .16);
+  --auth-ring: rgba(255, 255, 255, .14);
+  --auth-ring-soft: color-mix(in srgb, var(--auth-ring) 24%, transparent);
+  --auth-ring-soft2: color-mix(in srgb, var(--auth-ring) 15%, transparent);
+  --auth-orb: rgba(255, 255, 255, .22);
+  --auth-orb-soft: color-mix(in srgb, var(--auth-orb) 38%, transparent);
+  --auth-orb-ring: color-mix(in srgb, var(--auth-orb) 42%, transparent);
+  --capture-bg: linear-gradient(160deg, var(--rail) 0%, color-mix(in srgb, var(--rail) 68%, var(--bg)) 100%);
+  --capture-text: var(--rail-text);
+  --capture-muted: var(--rail-muted);
+  --capture-input-bg: color-mix(in srgb, var(--panel) 78%, transparent);
+  --capture-input-border: var(--border);
+  --toast-bg: color-mix(in srgb, var(--panel) 86%, var(--accent));
+  --toast-border: color-mix(in srgb, var(--accent) 35%, var(--border));
+  --toast-text: var(--text);
+}
+
 /* ---------- Base ---------- */
 html, body { background: var(--bg); color: var(--text); }
 body { font-family: var(--font-ui); letter-spacing: .003em; }
@@ -1290,6 +1418,22 @@ input, select, textarea { accent-color: var(--accent); }
 .tabs button:focus-visible, .tabs a:focus-visible { outline-offset: -4px; border-radius: 8px 8px 2px 2px; }
 .tabs button:hover, .tabs a:hover { color: var(--text); }
 .tabs button.active, .tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
+.compact-tabs {
+  gap: 2px; padding: 3px; align-items: center;
+  background: color-mix(in srgb, var(--sidebar) 70%, var(--panel));
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.compact-tabs button {
+  padding: 5px 12px; margin-bottom: 0; border-bottom: 0; border-radius: 7px;
+  font-size: 12.5px; font-weight: 600; color: var(--muted);
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.compact-tabs button:focus-visible { outline-offset: 1px; border-radius: 7px; }
+.compact-tabs button:hover { color: var(--text); }
+.compact-tabs button.active {
+  color: var(--accent); background: var(--panel); border-bottom-color: transparent;
+  box-shadow: var(--shadow-card);
+}
 .tabs-sep { background: var(--border); height: 16px; margin: 0 4px; }
 .saved-tab > button { font-weight: 600; font-size: 13.5px; color: var(--muted); }
 .saved-tab.active > button { color: var(--accent); border-bottom-color: var(--accent); }
@@ -2240,3 +2384,75 @@ input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-o
   .inbox-item { grid-template-columns: 8px 28px minmax(0, 1fr) auto; gap: 9px; padding: 11px 12px; }
   .inbox-date { display: none; }
 }
+
+/* ---------- Marco propio de la app de escritorio ---------- */
+.is-desktop #crumbs { padding-right: 142px; }
+.window-chrome {
+  position: fixed; inset: 0; z-index: 1200; pointer-events: none;
+  -webkit-user-select: none; user-select: none;
+}
+.window-controls {
+  position: absolute; top: 4px; right: 8px; display: flex; gap: 2px;
+  pointer-events: auto;
+}
+.window-btn {
+  width: 38px; height: 32px; display: inline-grid; place-items: center; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  cursor: pointer; transition: background .12s ease, color .12s ease;
+}
+.window-btn:hover { background: var(--hover); color: var(--text); }
+.window-btn.close:hover { background: #d64545; color: #fff; }
+.window-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.window-chrome.on-auth .window-btn { color: rgba(255, 255, 255, .74); }
+.window-chrome.on-auth .window-btn:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.window-chrome.on-auth .window-btn.close:hover { background: #d64545; color: #fff; }
+.window-chrome.on-auth .window-btn:focus-visible { outline-color: rgba(255, 255, 255, .8); }
+.window-resize { position: absolute; pointer-events: auto; touch-action: none; z-index: 1201; }
+.window-resize.r-n { top: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
+.window-resize.r-s { bottom: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
+.window-resize.r-w { left: 0; top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
+.window-resize.r-e { right: 0; top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
+.window-resize.r-nw { top: 0; left: 0; width: 8px; height: 8px; cursor: nwse-resize; }
+.window-resize.r-ne { top: 0; right: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+.window-resize.r-sw { bottom: 0; left: 0; width: 8px; height: 8px; cursor: nesw-resize; }
+.window-resize.r-se { bottom: 0; right: 0; width: 8px; height: 8px; cursor: nwse-resize; }
+
+/* Menú de escritorio en la barra lateral */
+.side-footer-row .popover-wrap.app-menu-popover { flex: none; }
+.desktop-menu .menu-item { gap: 9px; }
+.desktop-menu .menu-item svg { flex: none; color: var(--muted); }
+.desktop-menu .menu-item kbd {
+  margin-left: auto; font-size: 10.5px; padding: 1px 5px; border-radius: 5px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--muted); white-space: nowrap;
+}
+.desktop-menu .invisible { visibility: hidden; }
+.desktop-menu .menu-item.danger { color: var(--danger); }
+.desktop-menu .menu-item.danger svg { color: var(--danger); }
+.desktop-menu .menu-item.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.tray-options { display: flex; gap: 4px; padding: 2px 4px 4px; }
+.tray-option {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 29px; padding: 0 4px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel); color: var(--muted); font-family: inherit; font-size: 11.5px;
+  font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.tray-option:hover { color: var(--text); border-color: var(--border-strong); }
+.tray-option.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+
+@media (max-width: 860px) {
+  .is-desktop #crumbs { padding-right: 128px; }
+}
+
+/* ---------- Esquinas redondeadas de la ventana de escritorio ---------- */
+html.is-desktop, html.is-desktop body { background: transparent; }
+html.is-desktop .shell {
+  border-radius: 13px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 78%, transparent);
+}
+html.is-desktop .auth-page {
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--auth-ring) 85%, transparent);
+}
+html.is-desktop.is-maximized .shell,
+html.is-desktop.is-maximized .auth-page { border-radius: 0; box-shadow: none; }
