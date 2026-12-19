@@ -6,7 +6,7 @@ export type { ViewKind }
 
 /** Familias de tema. Cada una tiene versión clara y oscura. */
 export const THEMES = [
-  { id: 'elyptia', label: 'Elyptia', light: 'light', dark: 'dark', swatches: { light: ['#f1f0fb', '#e6e4f5', '#5a46c2', '#d3cfec'], dark: ['#0d0b1c', '#15112f', '#5fd9ee', '#30295b'] } },
+  { id: 'elyptia', label: 'Elyptia', light: 'light', dark: 'dark', swatches: { light: ['#f2f4f9', '#e5e8f2', '#4b3fa0', '#cfd5e5'], dark: ['#0d0b1c', '#15112f', '#5fd9ee', '#30295b'] } },
   { id: 'menta', label: 'Menta', light: 'menta-light', dark: 'menta-dark', swatches: { light: ['#edf2ed', '#e3ece6', '#0e756c', '#cfdcd4'], dark: ['#0b1513', '#0f2a25', '#64d7bf', '#263d35'] } },
   { id: 'ocaso', label: 'Ocaso', light: 'ocaso-light', dark: 'ocaso-dark', swatches: { light: ['#f8efec', '#f1e3de', '#b5413f', '#e2cfc9'], dark: ['#151019', '#1a1221', '#ff9e8a', '#3b2b45'] } },
   { id: 'marea', label: 'Marea', light: 'marea-light', dark: 'marea-dark', swatches: { light: ['#edf4f7', '#e1edf3', '#0b6b8f', '#c6d9e2'], dark: ['#081820', '#0f2a36', '#5fd0e8', '#1d3a47'] } },
