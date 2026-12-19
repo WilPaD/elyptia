@@ -157,7 +157,7 @@ check('elegir un día guarda la fecha', (await api('/tasks/1')).due_date === fmt
 await send('Page.navigate', { url: base + '/l/1/list' }); await sleep(1200)
 await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
 const themeMenu = await ev(`document.querySelector('.theme-menu')?.textContent ?? ''`)
-const themeNames = ['Elyptia', 'Ocaso', 'Marea', 'Cerezo', 'Bosque', 'Cobalto', 'Pizarra', 'Ámbar']
+const themeNames = ['Elyptia', 'Menta', 'Ocaso', 'Marea', 'Cerezo', 'Bosque', 'Pizarra', 'Ámbar']
 check('el menú de tema muestra los ocho temas', themeNames.every((t) => themeMenu.includes(t)), themeMenu.slice(0, 120))
 await ev(`[...document.querySelectorAll('.theme-mode-btn')].find(b => b.textContent.includes('Oscuro')).click()`); await sleep(250)
 check('cambia a modo oscuro', (await ev(`document.documentElement.dataset.theme`)) === 'dark' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'dark')

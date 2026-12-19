@@ -9,14 +9,14 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Elyptia">
-  <meta name="theme-color" content="#edf2ed" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#f1f0fb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1513" media="(prefers-color-scheme: dark)">
   <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-light.svg" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-dark.svg" media="(prefers-color-scheme: dark)">
   <!-- Aplica el tema antes de pintar para evitar un parpadeo -->
-  <script>(function(){var t=localStorage.getItem('elyptia.theme')||localStorage.getItem('orbita.theme')||'light';if(t==='ocaso')t='ocaso-dark';if(t==='marea')t='marea-light';var ok=['light','dark','ocaso-light','ocaso-dark','marea-light','marea-dark','cerezo-light','cerezo-dark','bosque-light','bosque-dark','cobalto-light','cobalto-dark','pizarra-light','pizarra-dark','ambar-light','ambar-dark'];if(ok.indexOf(t)<0)t='light';document.documentElement.dataset.theme=t;})();</script>
+  <script>(function(){var t=localStorage.getItem('elyptia.theme')||localStorage.getItem('orbita.theme')||'light';if(t==='ocaso')t='ocaso-dark';if(t==='marea')t='marea-light';if(t==='cobalto-light')t='light';if(t==='cobalto-dark')t='dark';var ok=['light','dark','menta-light','menta-dark','ocaso-light','ocaso-dark','marea-light','marea-dark','cerezo-light','cerezo-dark','bosque-light','bosque-dark','pizarra-light','pizarra-dark','ambar-light','ambar-dark'];if(ok.indexOf(t)<0)t='light';document.documentElement.dataset.theme=t;})();</script>
 </head>
 <body>
   <div id="app"></div>

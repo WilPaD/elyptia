@@ -6,12 +6,12 @@ export type { ViewKind }
 
 /** Familias de tema. Cada una tiene versión clara y oscura. */
 export const THEMES = [
-  { id: 'elyptia', label: 'Elyptia', light: 'light', dark: 'dark', swatches: { light: ['#edf2ed', '#e3ece6', '#0e756c', '#cfdcd4'], dark: ['#0b1513', '#0f2a25', '#64d7bf', '#263d35'] } },
+  { id: 'elyptia', label: 'Elyptia', light: 'light', dark: 'dark', swatches: { light: ['#f1f0fb', '#e6e4f5', '#5a46c2', '#d3cfec'], dark: ['#0d0b1c', '#15112f', '#5fd9ee', '#30295b'] } },
+  { id: 'menta', label: 'Menta', light: 'menta-light', dark: 'menta-dark', swatches: { light: ['#edf2ed', '#e3ece6', '#0e756c', '#cfdcd4'], dark: ['#0b1513', '#0f2a25', '#64d7bf', '#263d35'] } },
   { id: 'ocaso', label: 'Ocaso', light: 'ocaso-light', dark: 'ocaso-dark', swatches: { light: ['#f8efec', '#f1e3de', '#b5413f', '#e2cfc9'], dark: ['#151019', '#1a1221', '#ff9e8a', '#3b2b45'] } },
   { id: 'marea', label: 'Marea', light: 'marea-light', dark: 'marea-dark', swatches: { light: ['#edf4f7', '#e1edf3', '#0b6b8f', '#c6d9e2'], dark: ['#081820', '#0f2a36', '#5fd0e8', '#1d3a47'] } },
   { id: 'cerezo', label: 'Cerezo', light: 'cerezo-light', dark: 'cerezo-dark', swatches: { light: ['#f8eef2', '#f1e1e8', '#a82d58', '#e2ccd6'], dark: ['#170d13', '#1e111a', '#ff8fb3', '#432838'] } },
   { id: 'bosque', label: 'Bosque', light: 'bosque-light', dark: 'bosque-dark', swatches: { light: ['#f2f2e7', '#e8e9d9', '#4f6b2f', '#d5d8c2'], dark: ['#10150c', '#141c10', '#b2d97a', '#34432a'] } },
-  { id: 'cobalto', label: 'Cobalto', light: 'cobalto-light', dark: 'cobalto-dark', swatches: { light: ['#eef0fb', '#e2e5f6', '#2f4fbf', '#ccd2ec'], dark: ['#0d1122', '#101632', '#8fa6ff', '#2d3764'] } },
   { id: 'pizarra', label: 'Pizarra', light: 'pizarra-light', dark: 'pizarra-dark', swatches: { light: ['#eef0f2', '#e2e5e9', '#34506b', '#cbd1d8'], dark: ['#12161b', '#171d24', '#9dc3e6', '#37424e'] } },
   { id: 'ambar', label: 'Ámbar', light: 'ambar-light', dark: 'ambar-dark', swatches: { light: ['#f7f1e6', '#eee4d2', '#9a5a12', '#ddcfb8'], dark: ['#14100a', '#1b150d', '#f2b35e', '#433626'] } },
 ] as const
@@ -25,11 +25,13 @@ function variantOf(palette: PaletteId, mode: ThemeMode): Theme {
   return (mode === 'dark' ? info.dark : info.light) as Theme
 }
 
-/** Acepta también los ids antiguos (`ocaso`, `marea`) guardados en versiones anteriores. */
+/** Acepta también ids antiguos (`ocaso`, `marea`, `cobalto-*`) guardados en versiones anteriores. */
 function parseVariant(raw: string | null | undefined): { palette: PaletteId; mode: ThemeMode } | null {
   if (!raw) return null
   if (raw === 'ocaso') return { palette: 'ocaso', mode: 'dark' }
   if (raw === 'marea') return { palette: 'marea', mode: 'light' }
+  if (raw === 'cobalto-light') return { palette: 'elyptia', mode: 'light' }
+  if (raw === 'cobalto-dark') return { palette: 'elyptia', mode: 'dark' }
   for (const t of THEMES) {
     if (raw === t.light) return { palette: t.id, mode: 'light' }
     if (raw === t.dark) return { palette: t.id, mode: 'dark' }
