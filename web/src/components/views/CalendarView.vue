@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// Calendario mensual o semanal. Arrastrar una tarea a otro día cambia su fecha límite
-// (y desplaza la de inicio lo mismo). El arrastre usa eventos de puntero, así que
-// funciona igual con ratón, en pantallas táctiles y en la app de escritorio.
+// Calendario mensual o semanal. Cada tarea se muestra en su fecha límite (con un indicador si
+// tiene rango de inicio) para que la agenda sea clara; el panel lateral muestra el día elegido.
+// Arrastrar una tarea a otro día cambia su fecha límite (y desplaza la de inicio lo mismo).
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ChevronLeft, ChevronRight, Plus } from '@lucide/vue'
+import { CalendarRange, ChevronLeft, ChevronRight, Plus } from '@lucide/vue'
+import StatusPill from '@/components/ui/StatusPill.vue'
 import { ask } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
-import { localToday } from '@/lib/format'
+import { fmtDate, localToday, priorityInfo } from '@/lib/format'
 import type { List, Task } from '@/lib/types'
 import { addDays, daysBetween } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
@@ -28,21 +29,17 @@ const mondayOf = (d: string) => {
 const MODE_KEY = 'elyptia-calendario'
 const mode = ref<'month' | 'week'>(localStorage.getItem(MODE_KEY) === 'week' ? 'week' : 'month')
 const week = ref(mondayOf(today))
-function setMode(m: 'month' | 'week') {
-  mode.value = m
-  localStorage.setItem(MODE_KEY, m)
-  // Se pasa al mismo periodo: la semana de hoy si está en el mes que se veía, o su primera.
-  if (m === 'week') week.value = today.startsWith(month.value.slice(0, 7)) ? mondayOf(today) : mondayOf(month.value)
-  else month.value = addDays(week.value, 3).slice(0, 7) + '-01'
-}
+const selectedDay = ref(today)
+
 const WEEKDAYS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom']
-/** Duración máxima que se dibuja como franja (días). */
-const MAX_SPAN = 62
 
 const asDate = (d: string) => {
   const [y = 0, m = 1, day = 1] = d.split('-').map(Number)
   return new Date(y, m - 1, day)
 }
+
+const dayNum = (d: string) => Number(d.slice(8))
+const dayAria = (d: string) => asDate(d).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
 const monthLabel = computed(() => {
   if (mode.value === 'week') {
@@ -55,49 +52,113 @@ const monthLabel = computed(() => {
   return s.charAt(0).toUpperCase() + s.slice(1)
 })
 
+const selectedLabel = computed(() => {
+  const d = asDate(selectedDay.value)
+  const text = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+  const label = text.charAt(0).toUpperCase() + text.slice(1)
+  return selectedDay.value === today ? `Hoy · ${label}` : label
+})
+
+function setMode(m: 'month' | 'week') {
+  mode.value = m
+  localStorage.setItem(MODE_KEY, m)
+  if (m === 'week') {
+    week.value = today.startsWith(month.value.slice(0, 7)) ? mondayOf(today) : mondayOf(month.value)
+    selectedDay.value = today >= week.value && today <= addDays(week.value, 6) ? today : week.value
+  } else {
+    month.value = addDays(week.value, 3).slice(0, 7) + '-01'
+    selectedDay.value = today.startsWith(month.value.slice(0, 7)) ? today : month.value
+  }
+}
+
 /** Mes: 6 semanas empezando en lunes. Semana: sus 7 días. */
 const days = computed(() => {
   if (mode.value === 'week') return Array.from({ length: 7 }, (_, i) => addDays(week.value, i))
-  const start = mondayOf(month.value)
-  return Array.from({ length: 42 }, (_, i) => addDays(start, i))
+  const [y = 0, m = 1] = month.value.split('-').map(Number)
+  const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7
+  const daysInMonth = new Date(y, m, 0).getDate()
+  const total = Math.ceil((offset + daysInMonth) / 7) * 7
+  const start = addDays(month.value, -offset)
+  return Array.from({ length: total }, (_, i) => addDays(start, i))
 })
-
+const weeks = computed(() => {
+  const out: string[][] = []
+  for (let i = 0; i < days.value.length; i += 7) out.push(days.value.slice(i, i + 7))
+  return out
+})
 const range = computed(() => ({ from: days.value[0]!, to: days.value[days.value.length - 1]! }))
 
-/** Tareas por día: el día límite, o todos los días entre inicio y límite. */
-const byDay = computed(() => {
-  const map = new Map<string, { task: Task; first: boolean; span: boolean }[]>()
+/** Tareas del día en su fecha límite, ordenadas: primero pendientes y con más prioridad. */
+const tasksByDay = computed(() => {
+  const map = new Map<string, Task[]>()
   for (const t of view.tasks) {
-    if (!t.due_date) continue
-    const start = t.start_date && daysBetween(t.start_date, t.due_date) <= MAX_SPAN ? t.start_date : t.due_date
-    if (t.due_date < range.value.from || start > range.value.to) continue
-    let d = start < range.value.from ? range.value.from : start
-    while (d <= t.due_date && d <= range.value.to) {
-      const isMonday = days.value.indexOf(d) % 7 === 0
-      const entry = { task: t, first: d === start || isMonday, span: start !== t.due_date }
-      if (!map.has(d)) map.set(d, [])
-      map.get(d)!.push(entry)
-      d = addDays(d, 1)
-    }
+    const due = t.due_date
+    if (!due || due < range.value.from || due > range.value.to) continue
+    if (!map.has(due)) map.set(due, [])
+    map.get(due)!.push(t)
+  }
+  const rank = (t: Task) => (t.is_done ? 100 : 0) + (t.priority || 5)
+  for (const [day, list] of map) {
+    map.set(
+      day,
+      list.slice().sort((a, b) => rank(a) - rank(b) || a.position - b.position || a.id - b.id),
+    )
   }
   return map
 })
 
+const limit = computed(() => (mode.value === 'month' ? 2 : 12))
+function visible(day: string): Task[] {
+  return (tasksByDay.value.get(day) ?? []).slice(0, limit.value)
+}
+function extra(day: string): number {
+  return Math.max(0, (tasksByDay.value.get(day)?.length ?? 0) - limit.value)
+}
+const selectedTasks = computed(() => tasksByDay.value.get(selectedDay.value) ?? [])
+
+function rangeText(t: Task): string {
+  const start = t.start_date
+  const due = t.due_date
+  if (!start || !due || start === due) return ''
+  return `${fmtDate(start)} – ${fmtDate(due)}`
+}
+function taskTooltip(t: Task): string {
+  const parts = [t.title, t.status_name]
+  if (t.priority) parts.push(priorityInfo(t.priority).label)
+  if (rangeText(t)) parts.push(rangeText(t))
+  return parts.join(' · ')
+}
+
 const unscheduled = computed(() => view.tasks.filter((t) => !t.due_date && !t.is_done))
+
+function selectDay(day: string) {
+  selectedDay.value = day
+}
+
+function goToday() {
+  month.value = today.slice(0, 7) + '-01'
+  week.value = mondayOf(today)
+  selectedDay.value = today
+}
 
 function shift(n: number) {
   if (mode.value === 'week') {
     week.value = addDays(week.value, 7 * n)
+    selectedDay.value = today >= week.value && today <= addDays(week.value, 6) ? today : week.value
     return
   }
   const [y = 0, m = 1] = month.value.split('-').map(Number)
   const d = new Date(y, m - 1 + n, 1)
   month.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+  selectedDay.value = today.startsWith(month.value.slice(0, 7)) ? today : month.value
 }
 
 async function createOn(day: string) {
-  const title = await ask(`Nueva tarea para el ${Number(day.slice(8))}`)
-  if (title) await guard(() => ws.createTask({ list_id: props.list.id, title, due_date: day }))
+  const title = await ask(`Nueva tarea para el ${dayNum(day)}`)
+  if (title) {
+    selectDay(day)
+    await guard(() => ws.createTask({ list_id: props.list.id, title, due_date: day }))
+  }
 }
 
 // ---------- Arrastrar ----------
@@ -145,6 +206,7 @@ async function onPointerUp(e: PointerEvent) {
   const target = dayAt(e.clientX, e.clientY)
   if (!target) return
   const t = d.task
+  selectDay(target)
   if (t.due_date) {
     // Mueve el intervalo completo según el día desde el que se arrastró.
     const delta = daysBetween(d.from ?? t.due_date, target)
@@ -167,48 +229,107 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
   <div class="calendar">
     <div class="cal-main">
       <div class="cal-head">
-        <button class="icon-btn" :title="mode === 'week' ? 'Semana anterior' : 'Mes anterior'" @click="shift(-1)"><ChevronLeft :size="16" /></button>
-        <button class="icon-btn" :title="mode === 'week' ? 'Semana siguiente' : 'Mes siguiente'" @click="shift(1)"><ChevronRight :size="16" /></button>
-        <h2>{{ monthLabel }}</h2>
-        <button class="ghost small-btn" @click="month = today.slice(0, 7) + '-01'; week = mondayOf(today)">Hoy</button>
+        <button class="icon-btn cal-nav" :title="mode === 'week' ? 'Semana anterior' : 'Mes anterior'" @click="shift(-1)">
+          <ChevronLeft :size="17" />
+        </button>
+        <button class="icon-btn cal-nav" :title="mode === 'week' ? 'Semana siguiente' : 'Mes siguiente'" @click="shift(1)">
+          <ChevronRight :size="17" />
+        </button>
+        <div class="cal-title">
+          <h2>{{ monthLabel }}</h2>
+          <p class="cal-subtitle">Tareas por fecha límite · arrastra una tarea para reprogramarla</p>
+        </div>
+        <button class="ghost small-btn" @click="goToday">Hoy</button>
         <div class="cal-mode" role="group" aria-label="Periodo">
           <button class="small-btn" :class="{ on: mode === 'month' }" :aria-pressed="mode === 'month'" @click="setMode('month')">Mes</button>
           <button class="small-btn" :class="{ on: mode === 'week' }" :aria-pressed="mode === 'week'" @click="setMode('week')">Semana</button>
         </div>
       </div>
-      <div class="cal-grid" :class="{ week: mode === 'week' }">
-        <div v-for="(w, i) in WEEKDAYS" :key="w" class="cal-weekday">
-          {{ mode === 'week' ? `${w} ${Number(days[i]!.slice(8))}` : w }}
-        </div>
-        <div
-          v-for="day in days"
-          :key="day"
-          class="cal-day"
-          :class="{
-            other: mode === 'month' && day.slice(0, 7) !== month.slice(0, 7),
-            today: day === today,
-            hover: hoverDay === day,
-          }"
-          :data-day="day"
-        >
-          <div class="cal-day-head">
-            <span class="cal-num">{{ mode === 'week' ? '' : Number(day.slice(8)) }}</span>
-            <button class="icon-btn cal-add" title="Nueva tarea este día" @click="createOn(day)"><Plus :size="12" /></button>
+
+      <div class="cal-grid" :class="{ week: mode === 'week' }" role="grid" :aria-label="`Calendario: ${monthLabel}`">
+        <div class="cal-weekday-row" role="row">
+          <div
+            v-for="(w, i) in WEEKDAYS"
+            :key="w"
+            class="cal-weekday"
+            :class="{ today: mode === 'week' && days[i] === today }"
+            role="columnheader"
+          >
+            <span>{{ w }}</span>
           </div>
-          <div class="cal-items">
-            <div
-              v-for="item in byDay.get(day) ?? []"
-              :key="item.task.id"
-              class="cal-chip"
-              :class="{ done: item.task.is_done, cont: !item.first, span: item.span, dragged: drag?.moved && drag.task.id === item.task.id }"
-              :style="{ '--c': item.task.status_color }"
-              :title="item.task.title"
-              :data-task-id="item.task.id"
-              :data-task-title="item.task.title"
-              :data-task-list="item.task.list_id"
-              @pointerdown.prevent="onPointerDown($event, item.task, day)"
-            >
-              {{ item.first || mode === 'week' ? item.task.title : '' }}
+        </div>
+        <div v-for="(weekDays, wi) in weeks" :key="wi" class="cal-week" role="row">
+          <div
+            v-for="day in weekDays"
+            :key="day"
+            class="cal-day"
+            :class="{
+              other: mode === 'month' && day.slice(0, 7) !== month.slice(0, 7),
+              today: day === today,
+              selected: day === selectedDay,
+              hover: hoverDay === day,
+            }"
+            :data-day="day"
+            role="gridcell"
+            :aria-selected="day === selectedDay"
+            :aria-current="day === today ? 'date' : undefined"
+            @click="selectDay(day)"
+          >
+            <div class="cal-day-head">
+              <button
+                type="button"
+                class="cal-day-btn cal-num"
+                :aria-label="`Seleccionar ${dayAria(day)}`"
+                :aria-pressed="day === selectedDay"
+                @click.stop="selectDay(day)"
+              >
+                {{ dayNum(day) }}
+              </button>
+              <button
+                type="button"
+                class="icon-btn cal-add"
+                :title="`Nueva tarea el ${dayNum(day)}`"
+                :aria-label="`Nueva tarea el ${dayAria(day)}`"
+                @click.stop="createOn(day)"
+              >
+                <Plus :size="13" />
+              </button>
+            </div>
+            <div class="cal-items">
+              <button
+                v-for="t in visible(day)"
+                :key="t.id"
+                type="button"
+                class="cal-event"
+                :class="{ done: t.is_done, dragging: drag?.moved && drag.task.id === t.id }"
+                :style="{ '--c': t.status_color }"
+                :title="taskTooltip(t)"
+                :data-task-id="t.id"
+                :data-task-title="t.title"
+                :data-task-list="t.list_id"
+                @pointerdown.prevent="onPointerDown($event, t, day)"
+                @click.stop
+                @keydown.enter.prevent="openTask(t.id)"
+                @keydown.space.prevent="openTask(t.id)"
+              >
+                <span class="cal-event-dot" aria-hidden="true" />
+                <span class="cal-event-title">{{ t.title }}</span>
+                <CalendarRange
+                  v-if="t.start_date && t.start_date !== t.due_date"
+                  :size="11"
+                  class="cal-event-range"
+                  aria-hidden="true"
+                />
+              </button>
+              <button
+                v-if="extra(day)"
+                type="button"
+                class="cal-more"
+                :aria-label="`Ver las ${tasksByDay.get(day)!.length} tareas del ${dayAria(day)}`"
+                @click.stop="selectDay(day)"
+              >
+                +{{ extra(day) }} más
+              </button>
             </div>
           </div>
         </div>
@@ -216,24 +337,77 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
     </div>
 
     <aside class="cal-side">
-      <div class="cal-side-head">Sin fecha <span class="count">{{ unscheduled.length }}</span></div>
-      <p class="hint">Arrástralas a un día para programarlas.</p>
-      <div
-        v-for="t in unscheduled"
-        :key="t.id"
-        class="cal-chip loose"
-        :style="{ '--c': t.status_color }"
-        :data-task-id="t.id"
-        :data-task-title="t.title"
-        :data-task-list="t.list_id"
-        @pointerdown.prevent="onPointerDown($event, t, null)"
-      >
-        {{ t.title }}
+      <section class="cal-side-section">
+        <div class="cal-side-head" aria-live="polite">
+          <span>{{ selectedLabel }}</span>
+          <span class="count">{{ selectedTasks.length }}</span>
+        </div>
+        <p v-if="!selectedTasks.length" class="hint">Sin tareas para este día. Pulsa + en el calendario para crear una.</p>
+        <div v-else class="cal-agenda">
+          <button
+            v-for="t in selectedTasks"
+            :key="t.id"
+            type="button"
+            class="cal-agenda-item"
+            :class="{ done: t.is_done }"
+            :style="{ '--c': t.status_color }"
+            @click="openTask(t.id)"
+          >
+            <span class="cal-agenda-dot" aria-hidden="true" />
+            <span class="cal-agenda-main">
+              <span class="cal-agenda-title">{{ t.title }}</span>
+              <span class="cal-agenda-meta">
+                <StatusPill :name="t.status_name" :color="t.status_color" small />
+                <span v-if="t.priority">{{ priorityInfo(t.priority).label }}</span>
+                <span v-if="rangeText(t)">{{ rangeText(t) }}</span>
+              </span>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section class="cal-side-section">
+        <div class="cal-side-head">
+          Sin fecha <span class="count">{{ unscheduled.length }}</span>
+        </div>
+        <p v-if="unscheduled.length" class="hint">Arrástralas a un día para programarlas.</p>
+        <p v-else class="hint">Todas las tareas tienen fecha.</p>
+        <div v-if="unscheduled.length" class="cal-loose-list">
+          <button
+            v-for="t in unscheduled"
+            :key="t.id"
+            type="button"
+            class="cal-loose-item"
+            :style="{ '--c': t.status_color }"
+            :title="taskTooltip(t)"
+            :data-task-id="t.id"
+            :data-task-title="t.title"
+            :data-task-list="t.list_id"
+            @pointerdown.prevent="onPointerDown($event, t, null)"
+            @click.stop
+            @keydown.enter.prevent="openTask(t.id)"
+            @keydown.space.prevent="openTask(t.id)"
+          >
+            <span class="cal-agenda-dot" aria-hidden="true" />
+            <span class="cal-loose-title">{{ t.title }}</span>
+          </button>
+        </div>
+      </section>
+
+      <div v-if="list.statuses.length" class="cal-legend">
+        <span class="cal-legend-title">Estados</span>
+        <span v-for="s in list.statuses" :key="s.id" class="cal-legend-item">
+          <i :style="{ background: s.color }" aria-hidden="true" />{{ s.name }}
+        </span>
       </div>
     </aside>
 
-    <div v-if="drag?.moved" class="cal-ghost" :style="{ left: drag.x + 8 + 'px', top: drag.y + 8 + 'px', '--c': drag.task.status_color }">
-      {{ drag.task.title }}
+    <div
+      v-if="drag?.moved"
+      class="cal-ghost"
+      :style="{ left: drag.x + 8 + 'px', top: drag.y + 8 + 'px', '--c': drag.task.status_color }"
+    >
+      <span class="cal-event-dot" aria-hidden="true" />{{ drag.task.title }}
     </div>
   </div>
 </template>
