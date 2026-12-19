@@ -153,5 +153,16 @@ check('el calendario propio se abre', await ev(`!!document.querySelector('.dt-po
 await ev(`document.querySelector('.dt-pop .dt-day.today').click()`); await sleep(900)
 check('elegir un día guarda la fecha', (await api('/tasks/1')).due_date === fmtDay(now), J((await api('/tasks/1')).due_date))
 
+// 7. Selector de temas (cuatro temas)
+await send('Page.navigate', { url: base + '/l/1/list' }); await sleep(1200)
+await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
+const themeMenu = await ev(`document.querySelector('.theme-menu')?.textContent ?? ''`)
+check('el menú de tema muestra los cuatro temas', ['Claro', 'Oscuro', 'Ocaso', 'Marea'].every((t) => themeMenu.includes(t)), themeMenu.slice(0, 100))
+await ev(`[...document.querySelectorAll('.theme-choice')].find(b => b.textContent.includes('Ocaso')).click()`); await sleep(300)
+check('aplica el tema Ocaso', (await ev(`document.documentElement.dataset.theme`)) === 'ocaso' && (await ev(`localStorage.getItem('elyptia.theme')`)) === 'ocaso')
+await ev(`document.querySelector('.side-footer-row button[title="Cambiar tema"]').click()`); await sleep(250)
+await ev(`[...document.querySelectorAll('.theme-choice')].find(b => b.textContent.includes('Marea')).click()`); await sleep(300)
+check('aplica el tema Marea', (await ev(`document.documentElement.dataset.theme`)) === 'marea')
+
 console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
 ws.close(); chrome.kill()

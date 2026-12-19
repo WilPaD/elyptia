@@ -2,7 +2,7 @@
 // Paleta de comandos: buscar tareas, saltar a listas y crear tareas con una línea.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CirclePlus, FileText, GraduationCap, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck } from '@lucide/vue'
+import { CirclePlus, FileText, GraduationCap, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck, Sun, Sunset, Waves } from '@lucide/vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import { openOnboarding } from '@/composables/onboarding'
 import { closePalette, paletteInitial } from '@/composables/palette'
@@ -12,7 +12,7 @@ import { api } from '@/lib/api'
 import { localToday } from '@/lib/format'
 import { parseQuickTask } from '@/lib/quickParse'
 import type { Task } from '@/lib/types'
-import { usePrefs } from '@/stores/prefs'
+import { THEMES, usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -196,16 +196,16 @@ const items = computed<Item[]>(() => {
         openOnboarding()
       },
     },
-    {
-      id: 'a-theme',
-      section: 'Ir a',
-      label: prefs.theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro',
-      icon: Moon,
+    ...THEMES.map((t) => ({
+      id: `a-theme-${t.id}`,
+      section: 'Tema',
+      label: `Tema ${t.label}`,
+      icon: t.id === 'light' ? Sun : t.id === 'dark' ? Moon : t.id === 'ocaso' ? Sunset : Waves,
       run: () => {
-        prefs.toggleTheme()
+        prefs.setTheme(t.id)
         closePalette()
       },
-    },
+    })),
   ]
   out.push(...actions.filter((a) => !q || a.label.toLowerCase().includes(q)))
   return out.slice(0, 30)

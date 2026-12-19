@@ -21,8 +21,10 @@ import {
   Search,
   Settings,
   Sun,
+  Sunset,
   TextSelect,
   Trash2,
+  Waves,
 } from '@lucide/vue'
 import { openPalette } from '@/composables/palette'
 import { toast } from '@/composables/toast'
@@ -380,8 +382,9 @@ function linkItems(el: HTMLAnchorElement): MenuItem[] {
 
 function generalItems(): MenuItem[] {
   const themeItem: MenuItem = {
-    label: prefs.theme === 'dark' ? 'Tema claro' : 'Tema oscuro',
-    icon: prefs.theme === 'dark' ? Sun : Moon,
+    label: `Tema: ${prefs.themeInfo.label}`,
+    icon: prefs.theme === 'light' ? Sun : prefs.theme === 'dark' ? Moon : prefs.theme === 'ocaso' ? Sunset : Waves,
+    hint: 'Cambiar',
     action: () => prefs.toggleTheme(),
   }
   if (!session.authenticated) return [themeItem]

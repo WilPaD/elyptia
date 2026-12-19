@@ -9,14 +9,14 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Elyptia">
-  <meta name="theme-color" content="#eef2ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#edf2ed" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1513" media="(prefers-color-scheme: dark)">
   <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-light.svg" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="../assets/mark-icon-dark.svg" media="(prefers-color-scheme: dark)">
   <!-- Aplica el tema antes de pintar para evitar un parpadeo -->
-  <script>document.documentElement.dataset.theme = localStorage.getItem('elyptia.theme') || localStorage.getItem('orbita.theme') || 'light';</script>
+  <script>(function(){var t=localStorage.getItem('elyptia.theme')||localStorage.getItem('orbita.theme')||'light';if(['light','dark','ocaso','marea'].indexOf(t)<0)t='light';document.documentElement.dataset.theme=t;})();</script>
 </head>
 <body>
   <div id="app"></div>

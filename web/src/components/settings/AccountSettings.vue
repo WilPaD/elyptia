@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Check } from '@lucide/vue'
 import { openOnboarding } from '@/composables/onboarding'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
+import { THEMES, usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 
 const session = useSession()
+const prefs = usePrefs()
 const name = ref(session.user?.name ?? '')
 const current = ref('')
 const next = ref('')
@@ -51,6 +54,30 @@ async function changePassword() {
       </label>
       <button class="primary" :disabled="!name.trim() || name === session.user?.name">Guardar</button>
     </form>
+  </section>
+
+  <section class="card-section">
+    <h2>Apariencia</h2>
+    <p class="muted">Elige el tema de la interfaz. Se recuerda en este dispositivo.</p>
+    <div class="theme-grid" role="group" aria-label="Tema de la interfaz">
+      <button
+        v-for="t in THEMES"
+        :key="t.id"
+        type="button"
+        class="theme-option"
+        :class="{ active: prefs.theme === t.id }"
+        :aria-pressed="prefs.theme === t.id"
+        @click="prefs.setTheme(t.id)"
+      >
+        <span class="theme-preview" :class="`theme-preview-${t.id}`" aria-hidden="true">
+          <span class="tprev-main"><i /><i /><i /></span>
+        </span>
+        <span class="theme-option-foot">
+          <span>{{ t.label }}</span>
+          <Check v-if="prefs.theme === t.id" :size="14" />
+        </span>
+      </button>
+    </div>
   </section>
 
   <section class="card-section">
