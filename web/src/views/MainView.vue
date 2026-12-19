@@ -172,7 +172,7 @@ async function addList() {
       </div>
     </div>
     <ViewToolbar v-if="ws.current" v-model:search="searchText">
-      <button class="primary" @click="addTask"><Plus :size="14" />Tarea</button>
+      <button class="primary" data-new-task @click="addTask"><Plus :size="14" />Tarea</button>
     </ViewToolbar>
     <div v-else class="toolbar">
       <div class="spacer" />

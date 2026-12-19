@@ -132,6 +132,18 @@ await ev(`document.querySelector('.list-node .list-row .caret').click()`); await
 check('la barra lateral despliega las tareas de la lista', (await ev(`document.querySelector('.list-tasks')?.textContent ?? ''`)).includes('Preparar propuesta'))
 await ev(`document.querySelector('.list-tasks .side-task').click()`); await sleep(900)
 check('abre la tarea desde la barra lateral', await ev(`!!document.querySelector('.modal')`))
+await key('Escape'); await sleep(250)
+
+// 5. Menú contextual propio (sin el del sistema)
+await ev(`(() => { const el = document.querySelector('.task-row'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 60, clientY: r.y + 12, button: 2 })) })()`); await sleep(250)
+const ctxTask = await ev(`document.querySelector('.context-menu')?.textContent ?? ''`)
+check('clic derecho en una tarea abre el menú de la app', ctxTask.includes('Abrir tarea') && ctxTask.includes('Copiar enlace de la tarea'), ctxTask.slice(0, 100))
+await ev(`document.querySelector('.context-menu .context-item').click()`); await sleep(900)
+check('el menú contextual abre la tarea', await ev(`!!document.querySelector('.modal')`))
+await key('Escape'); await sleep(250)
+await ev(`(() => { const el = document.querySelector('.search input'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10, button: 2 })) })()`); await sleep(250)
+const ctxField = await ev(`document.querySelector('.context-menu')?.textContent ?? ''`)
+check('clic derecho en un campo ofrece cortar, copiar y pegar', ['Cortar', 'Copiar', 'Pegar', 'Seleccionar todo'].every((t) => ctxField.includes(t)), ctxField.slice(0, 100))
 
 console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
 ws.close(); chrome.kill()

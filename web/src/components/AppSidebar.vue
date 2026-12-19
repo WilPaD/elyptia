@@ -458,6 +458,8 @@ async function removeList(list: List) {
                   :to="{ name: 'list', params: { listId: list.id } }"
                   class="list-row in-folder"
                   :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+                  :data-list-id="list.id"
+                  :data-list-name="list.name"
                   title="Arrastra para moverla a otra carpeta o espacio"
                   draggable="false"
                   @pointerdown="onListPointerDown($event, list)"
@@ -493,6 +495,9 @@ async function removeList(list: List) {
                       class="side-task"
                       :class="{ done: t.is_done, active: openTaskId === t.id }"
                       :title="t.title"
+                      :data-task-id="t.id"
+                      :data-task-title="t.title"
+                      :data-task-list="t.list_id"
                       @click="openSideTask(t)"
                     >
                       <span class="side-task-dot" :style="{ '--c': t.status_color }" />
@@ -516,6 +521,8 @@ async function removeList(list: List) {
               :to="{ name: 'list', params: { listId: list.id } }"
               class="list-row"
               :class="{ active: route.name === 'list' && list.id === ws.listId, dragged: listDrag?.moved && listDrag.list.id === list.id }"
+              :data-list-id="list.id"
+              :data-list-name="list.name"
               title="Arrastra para moverla a otra carpeta o espacio"
               draggable="false"
               @pointerdown="onListPointerDown($event, list)"
@@ -551,6 +558,9 @@ async function removeList(list: List) {
                   class="side-task"
                   :class="{ done: t.is_done, active: openTaskId === t.id }"
                   :title="t.title"
+                  :data-task-id="t.id"
+                  :data-task-title="t.title"
+                  :data-task-list="t.list_id"
                   @click="openSideTask(t)"
                 >
                   <span class="side-task-dot" :style="{ '--c': t.status_color }" />

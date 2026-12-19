@@ -209,6 +209,9 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onMove))
                   '--c': t.status_color,
                 }"
                 :title="`${t.title}: ${barFor(t)!.start} → ${barFor(t)!.end}`"
+                :data-task-id="t.id"
+                :data-task-title="t.title"
+                :data-task-list="t.list_id"
                 @pointerdown.stop.prevent="onDown($event, t, 'move')"
                 @click.stop
               >

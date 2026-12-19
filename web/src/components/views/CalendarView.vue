@@ -203,6 +203,9 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
               :class="{ done: item.task.is_done, cont: !item.first, span: item.span, dragged: drag?.moved && drag.task.id === item.task.id }"
               :style="{ '--c': item.task.status_color }"
               :title="item.task.title"
+              :data-task-id="item.task.id"
+              :data-task-title="item.task.title"
+              :data-task-list="item.task.list_id"
               @pointerdown.prevent="onPointerDown($event, item.task, day)"
             >
               {{ item.first || mode === 'week' ? item.task.title : '' }}
@@ -220,6 +223,9 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
         :key="t.id"
         class="cal-chip loose"
         :style="{ '--c': t.status_color }"
+        :data-task-id="t.id"
+        :data-task-title="t.title"
+        :data-task-list="t.list_id"
         @pointerdown.prevent="onPointerDown($event, t, null)"
       >
         {{ t.title }}

@@ -92,7 +92,7 @@ function create(g: Group, title: string) {
           <button class="icon-btn" title="Añadir tarea" @click="openAdder(g)"><Plus :size="14" /></button>
         </div>
         <div class="tgroup-body">
-          <div v-for="task in g.tasks" :key="task.id" class="trow" :class="{ done: task.is_done }" :style="grid">
+          <div v-for="task in g.tasks" :key="task.id" class="trow" :class="{ done: task.is_done }" :style="grid" :data-task-id="task.id" :data-task-title="task.title" :data-task-list="task.list_id">
             <div class="tcell cell-name">
               <StatusDot
                 :color="task.status_color"
