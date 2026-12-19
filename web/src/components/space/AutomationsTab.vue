@@ -23,6 +23,8 @@ import {
 import { PRIORITIES, fmtDateTime } from '@/lib/format'
 import type { Automation } from '@/lib/types'
 import { useWorkspace } from '@/stores/workspace'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
+import TimeInput from '@/components/ui/TimeInput.vue'
 
 const props = defineProps<{ spaceId: number }>()
 const ws = useWorkspace()
@@ -204,7 +206,7 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
           <option value="after">después</option>
         </select>
         <span class="muted">(0 = ese día), a las</span>
-        <input v-model="draft.trigger.at" type="time" aria-label="Hora" />
+        <TimeInput v-model="draft.trigger.at" label="Hora" />
       </template>
       <template v-if="draft.trigger.event === 'schedule'">
         <select :value="draft.trigger.every" aria-label="Frecuencia" @change="changeEvery(($event.target as HTMLSelectElement).value)">
@@ -231,9 +233,15 @@ const preview = computed(() => (draft.value ? describeAutomation(draft.value, sp
           <span class="muted">el día</span>
           <input v-model.number="draft.trigger.day_of_month" type="number" min="1" max="31" style="width: 64px" aria-label="Día del mes" />
         </template>
-        <input v-if="draft.trigger.every === 'once'" v-model="draft.trigger.date" type="date" aria-label="Fecha" />
+        <DateTimePicker
+          v-if="draft.trigger.every === 'once'"
+          v-model="draft.trigger.date"
+          label="Fecha"
+          placeholder="Fecha"
+          :clearable="false"
+        />
         <span class="muted">a las</span>
-        <input v-model="draft.trigger.at" type="time" aria-label="Hora" />
+        <TimeInput v-model="draft.trigger.at" label="Hora" />
       </template>
       <template v-if="toFor === 'status'">
         <span class="muted">a</span>

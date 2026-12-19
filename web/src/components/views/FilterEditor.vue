@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Plus, X } from '@lucide/vue'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import { PRIORITIES } from '@/lib/format'
 import type { Filter, FilterField } from '@/lib/types'
 import { opsFor } from '@/lib/viewEngine'
@@ -93,7 +94,13 @@ function isChosen(f: Filter, v: number | string) {
             <span v-if="c.color" class="dot" :style="{ background: c.color }" />{{ c.label }}
           </label>
         </div>
-        <input v-else-if="f.field === 'due'" v-model="f.value" type="date" class="filter-value" />
+        <DateTimePicker
+          v-else-if="f.field === 'due'"
+          :model-value="typeof f.value === 'string' ? f.value : ''"
+          label="Fecha límite"
+          placeholder="Fecha"
+          @update:model-value="f.value = $event"
+        />
         <select
           v-else-if="fieldOf(f)?.kind === 'select'"
           v-model="f.value"
@@ -110,7 +117,13 @@ function isChosen(f: Filter, v: number | string) {
           type="number"
           class="filter-value"
         />
-        <input v-else-if="fieldOf(f)?.kind === 'date'" v-model="f.value" type="date" class="filter-value" />
+        <DateTimePicker
+          v-else-if="fieldOf(f)?.kind === 'date'"
+          :model-value="typeof f.value === 'string' ? f.value : ''"
+          :label="fieldOf(f)?.name ?? 'Fecha'"
+          placeholder="Fecha"
+          @update:model-value="f.value = $event"
+        />
         <input v-else v-model="f.value" class="filter-value" placeholder="Valor" />
       </template>
     </div>

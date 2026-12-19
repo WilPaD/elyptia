@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import LineChart from '@/components/charts/LineChart.vue'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import FormDialog from '@/components/ui/FormDialog.vue'
 import { confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
@@ -155,8 +156,22 @@ const daysLeft = computed(() => {
   <FormDialog v-if="form" :title="form.id === null ? 'Nuevo sprint' : 'Editar sprint'" @close="form = null" @submit="save">
     <div class="form-grid">
       <label for="sp-name">Nombre</label><input id="sp-name" v-model="form.name" required />
-      <label for="sp-start">Inicio</label><input id="sp-start" v-model="form.start_date" type="date" required />
-      <label for="sp-end">Fin</label><input id="sp-end" v-model="form.end_date" type="date" :min="form.start_date" required />
+      <label>Inicio</label>
+      <DateTimePicker
+        :model-value="form.start_date"
+        label="Inicio del sprint"
+        :clearable="false"
+        :max="form.end_date"
+        @update:model-value="form.start_date = $event"
+      />
+      <label>Fin</label>
+      <DateTimePicker
+        :model-value="form.end_date"
+        label="Fin del sprint"
+        :clearable="false"
+        :min="form.start_date"
+        @update:model-value="form.end_date = $event"
+      />
       <label for="sp-goal">Objetivo</label><input id="sp-goal" v-model="form.goal" placeholder="Opcional" />
     </div>
   </FormDialog>

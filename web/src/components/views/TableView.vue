@@ -3,6 +3,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { Ban, ChevronDown, Flag, Maximize2, Plus } from '@lucide/vue'
 import AssigneePicker from '@/components/ui/AssigneePicker.vue'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import FieldInput from '@/components/ui/FieldInput.vue'
 import QuickAdd from '@/components/ui/QuickAdd.vue'
 import SelectMenu from '@/components/ui/SelectMenu.vue'
@@ -119,19 +120,22 @@ function create(g: Group, title: string) {
                 compact
                 @change="save(task, { assignees: $event })"
               />
-              <input
+              <DateTimePicker
                 v-else-if="c === 'due_date'"
-                type="date"
-                :class="['cell-date', dueState(task)]"
-                :value="task.due_date ?? ''"
-                @change="save(task, { due_date: ($event.target as HTMLInputElement).value || null })"
+                :model-value="task.due_date"
+                :class="dueState(task)"
+                label="Fecha límite"
+                variant="cell"
+                placeholder="—"
+                @update:model-value="save(task, { due_date: $event || null })"
               />
-              <input
+              <DateTimePicker
                 v-else-if="c === 'start_date'"
-                type="date"
-                class="cell-date"
-                :value="task.start_date ?? ''"
-                @change="save(task, { start_date: ($event.target as HTMLInputElement).value || null })"
+                :model-value="task.start_date"
+                label="Inicio"
+                variant="cell"
+                placeholder="—"
+                @update:model-value="save(task, { start_date: $event || null })"
               />
               <SelectMenu
                 v-else-if="c === 'priority'"
