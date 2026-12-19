@@ -13,6 +13,7 @@ import {
   Link2,
   Maximize2,
   Moon,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
@@ -21,10 +22,8 @@ import {
   Search,
   Settings,
   Sun,
-  Sunset,
   TextSelect,
   Trash2,
-  Waves,
 } from '@lucide/vue'
 import { openPalette } from '@/composables/palette'
 import { toast } from '@/composables/toast'
@@ -382,12 +381,18 @@ function linkItems(el: HTMLAnchorElement): MenuItem[] {
 
 function generalItems(): MenuItem[] {
   const themeItem: MenuItem = {
-    label: `Tema: ${prefs.themeInfo.label}`,
-    icon: prefs.theme === 'light' ? Sun : prefs.theme === 'dark' ? Moon : prefs.theme === 'ocaso' ? Sunset : Waves,
-    hint: 'Cambiar',
-    action: () => prefs.toggleTheme(),
+    label: `Tema: ${prefs.paletteInfo.label}`,
+    icon: Palette,
+    hint: 'Siguiente',
+    action: () => prefs.cyclePalette(),
   }
-  if (!session.authenticated) return [themeItem]
+  const modeItem: MenuItem = {
+    label: `Modo: ${prefs.mode === 'dark' ? 'Oscuro' : 'Claro'}`,
+    icon: prefs.mode === 'dark' ? Moon : Sun,
+    hint: 'Cambiar',
+    action: () => prefs.toggleMode(),
+  }
+  if (!session.authenticated) return [themeItem, modeItem]
   const out: MenuItem[] = []
   const newTask = document.querySelector<HTMLElement>('[data-new-task]')
   if (newTask) out.push({ label: 'Nueva tarea', icon: Plus, action: () => newTask.click() })
@@ -402,6 +407,7 @@ function generalItems(): MenuItem[] {
       },
     },
     themeItem,
+    modeItem,
     { separator: true },
     { label: 'Bandeja', icon: Inbox, action: () => void router.push({ name: 'inbox' }) },
     { label: 'Ajustes', icon: Settings, action: () => void router.push({ name: 'settings' }) },

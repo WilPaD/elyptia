@@ -4,18 +4,42 @@ import type { ViewKind } from '@/lib/types'
 
 export type { ViewKind }
 
-/** Temas disponibles: dos clásicos (claro/oscuro) y dos identidades más. */
+/** Familias de tema. Cada una tiene versión clara y oscura. */
 export const THEMES = [
-  { id: 'light', label: 'Claro', dark: false, swatches: ['#edf2ed', '#fcfdfb', '#0e756c'] },
-  { id: 'dark', label: 'Oscuro', dark: true, swatches: ['#0b1513', '#12211d', '#64d7bf'] },
-  { id: 'ocaso', label: 'Ocaso', dark: true, swatches: ['#151019', '#211826', '#ff9e8a'] },
-  { id: 'marea', label: 'Marea', dark: false, swatches: ['#edf4f7', '#fbfdfe', '#0b6b8f'] },
+  { id: 'elyptia', label: 'Elyptia', light: 'light', dark: 'dark', swatches: { light: ['#edf2ed', '#e3ece6', '#0e756c', '#cfdcd4'], dark: ['#0b1513', '#0f2a25', '#64d7bf', '#263d35'] } },
+  { id: 'ocaso', label: 'Ocaso', light: 'ocaso-light', dark: 'ocaso-dark', swatches: { light: ['#f8efec', '#f1e3de', '#b5413f', '#e2cfc9'], dark: ['#151019', '#1a1221', '#ff9e8a', '#3b2b45'] } },
+  { id: 'marea', label: 'Marea', light: 'marea-light', dark: 'marea-dark', swatches: { light: ['#edf4f7', '#e1edf3', '#0b6b8f', '#c6d9e2'], dark: ['#081820', '#0f2a36', '#5fd0e8', '#1d3a47'] } },
+  { id: 'cerezo', label: 'Cerezo', light: 'cerezo-light', dark: 'cerezo-dark', swatches: { light: ['#f8eef2', '#f1e1e8', '#a82d58', '#e2ccd6'], dark: ['#170d13', '#1e111a', '#ff8fb3', '#432838'] } },
+  { id: 'bosque', label: 'Bosque', light: 'bosque-light', dark: 'bosque-dark', swatches: { light: ['#f2f2e7', '#e8e9d9', '#4f6b2f', '#d5d8c2'], dark: ['#10150c', '#141c10', '#b2d97a', '#34432a'] } },
+  { id: 'cobalto', label: 'Cobalto', light: 'cobalto-light', dark: 'cobalto-dark', swatches: { light: ['#eef0fb', '#e2e5f6', '#2f4fbf', '#ccd2ec'], dark: ['#0d1122', '#101632', '#8fa6ff', '#2d3764'] } },
+  { id: 'pizarra', label: 'Pizarra', light: 'pizarra-light', dark: 'pizarra-dark', swatches: { light: ['#eef0f2', '#e2e5e9', '#34506b', '#cbd1d8'], dark: ['#12161b', '#171d24', '#9dc3e6', '#37424e'] } },
+  { id: 'ambar', label: 'Ámbar', light: 'ambar-light', dark: 'ambar-dark', swatches: { light: ['#f7f1e6', '#eee4d2', '#9a5a12', '#ddcfb8'], dark: ['#14100a', '#1b150d', '#f2b35e', '#433626'] } },
 ] as const
-export type Theme = (typeof THEMES)[number]['id']
-const THEME_IDS = THEMES.map((t) => t.id) as Theme[]
-function savedTheme(): Theme {
-  const raw = localStorage.getItem('elyptia.theme')
-  return raw && (THEME_IDS as string[]).includes(raw) ? (raw as Theme) : 'light'
+
+export type PaletteId = (typeof THEMES)[number]['id']
+export type ThemeMode = 'light' | 'dark'
+export type Theme = (typeof THEMES)[number]['light'] | (typeof THEMES)[number]['dark']
+
+function variantOf(palette: PaletteId, mode: ThemeMode): Theme {
+  const info = THEMES.find((t) => t.id === palette) ?? THEMES[0]
+  return (mode === 'dark' ? info.dark : info.light) as Theme
+}
+
+/** Acepta también los ids antiguos (`ocaso`, `marea`) guardados en versiones anteriores. */
+function parseVariant(raw: string | null | undefined): { palette: PaletteId; mode: ThemeMode } | null {
+  if (!raw) return null
+  if (raw === 'ocaso') return { palette: 'ocaso', mode: 'dark' }
+  if (raw === 'marea') return { palette: 'marea', mode: 'light' }
+  for (const t of THEMES) {
+    if (raw === t.light) return { palette: t.id, mode: 'light' }
+    if (raw === t.dark) return { palette: t.id, mode: 'dark' }
+  }
+  return null
+}
+
+function initialVariant(): { palette: PaletteId; mode: ThemeMode } {
+  const raw = localStorage.getItem('elyptia.theme') ?? localStorage.getItem('orbita.theme')
+  return parseVariant(raw) ?? { palette: 'elyptia', mode: 'light' }
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -30,9 +54,12 @@ function load<T>(key: string, fallback: T): T {
 /** Preferencias de este dispositivo (se guardan en localStorage). */
 export const usePrefs = defineStore('prefs', () => {
   // El tema se guarda como texto plano: index.html lo lee antes de cargar la app.
-  const theme = ref<Theme>(savedTheme())
-  const isDark = computed(() => THEMES.find((t) => t.id === theme.value)?.dark ?? false)
-  const themeInfo = computed(() => THEMES.find((t) => t.id === theme.value) ?? THEMES[0])
+  const first = initialVariant()
+  const theme = ref<Theme>(variantOf(first.palette, first.mode))
+  const palette = computed<PaletteId>(() => parseVariant(theme.value)?.palette ?? 'elyptia')
+  const mode = computed<ThemeMode>(() => parseVariant(theme.value)?.mode ?? 'light')
+  const paletteInfo = computed(() => THEMES.find((t) => t.id === palette.value) ?? THEMES[0])
+  const isDark = computed(() => mode.value === 'dark')
   const view = ref<ViewKind>(load<ViewKind>('elyptia.view', 'list'))
   const showClosed = ref(load('elyptia.showClosed', true))
   const collapsedSpaces = ref<number[]>(load('elyptia.collapsedSpaces', []))
@@ -46,7 +73,9 @@ export const usePrefs = defineStore('prefs', () => {
     (t) => {
       localStorage.setItem('elyptia.theme', t)
       document.documentElement.dataset.theme = t
-      const color = t === 'light' ? '#edf2ed' : t === 'marea' ? '#edf4f7' : t === 'ocaso' ? '#151019' : '#0b1513'
+      const v = parseVariant(t) ?? { palette: 'elyptia' as const, mode: 'light' as const }
+      const info = THEMES.find((p) => p.id === v.palette) ?? THEMES[0]
+      const color = info.swatches[v.mode][0]
       document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color))
     },
     { immediate: true },
@@ -62,14 +91,22 @@ export const usePrefs = defineStore('prefs', () => {
   watch(expandedLists, (v) => localStorage.setItem('elyptia.expandedLists', JSON.stringify(v)), { deep: true })
   watch(lastListId, (v) => localStorage.setItem('elyptia.lastList', JSON.stringify(v)))
 
-  function setTheme(t: Theme) {
-    theme.value = t
+  function setTheme(p: PaletteId, m: ThemeMode) {
+    theme.value = variantOf(p, m)
   }
-
-  /** Recorre los temas en orden (atajo de la paleta y del menú contextual). */
-  function toggleTheme() {
-    const i = THEMES.findIndex((t) => t.id === theme.value)
-    theme.value = THEMES[(i + 1) % THEMES.length]!.id
+  function setPalette(p: PaletteId) {
+    setTheme(p, mode.value)
+  }
+  function setMode(m: ThemeMode) {
+    setTheme(palette.value, m)
+  }
+  /** Recorre las familias de tema manteniendo el modo actual. */
+  function cyclePalette() {
+    const i = THEMES.findIndex((t) => t.id === palette.value)
+    setPalette(THEMES[(i + 1) % THEMES.length]!.id)
+  }
+  function toggleMode() {
+    setMode(mode.value === 'dark' ? 'light' : 'dark')
   }
 
   function toggleSpace(id: number) {
@@ -97,8 +134,10 @@ export const usePrefs = defineStore('prefs', () => {
 
   return {
     theme,
+    mode,
+    palette,
+    paletteInfo,
     isDark,
-    themeInfo,
     view,
     showClosed,
     collapsedSpaces,
@@ -106,7 +145,10 @@ export const usePrefs = defineStore('prefs', () => {
     expandedLists,
     lastListId,
     setTheme,
-    toggleTheme,
+    setPalette,
+    setMode,
+    cyclePalette,
+    toggleMode,
     toggleSpace,
     toggleFolder,
     toggleList,

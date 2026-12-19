@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Check } from '@lucide/vue'
+import { Check, Moon, Sun } from '@lucide/vue'
 import { openOnboarding } from '@/composables/onboarding'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -58,23 +58,50 @@ async function changePassword() {
 
   <section class="card-section">
     <h2>Apariencia</h2>
-    <p class="muted">Elige el tema de la interfaz. Se recuerda en este dispositivo.</p>
+    <p class="muted">Elige el modo y el tema. Cada tema tiene versión clara y oscura; se recuerda en este dispositivo.</p>
+    <div class="theme-mode-toggle" role="group" aria-label="Modo de color">
+      <button
+        type="button"
+        :class="{ active: prefs.mode === 'light' }"
+        :aria-pressed="prefs.mode === 'light'"
+        @click="prefs.setMode('light')"
+      >
+        <Sun :size="14" />Claro
+      </button>
+      <button
+        type="button"
+        :class="{ active: prefs.mode === 'dark' }"
+        :aria-pressed="prefs.mode === 'dark'"
+        @click="prefs.setMode('dark')"
+      >
+        <Moon :size="14" />Oscuro
+      </button>
+    </div>
     <div class="theme-grid" role="group" aria-label="Tema de la interfaz">
       <button
         v-for="t in THEMES"
         :key="t.id"
         type="button"
         class="theme-option"
-        :class="{ active: prefs.theme === t.id }"
-        :aria-pressed="prefs.theme === t.id"
-        @click="prefs.setTheme(t.id)"
+        :class="{ active: prefs.palette === t.id }"
+        :aria-pressed="prefs.palette === t.id"
+        @click="prefs.setPalette(t.id)"
       >
-        <span class="theme-preview" :class="`theme-preview-${t.id}`" aria-hidden="true">
+        <span
+          class="theme-preview"
+          aria-hidden="true"
+          :style="{
+            '--pv-bg': t.swatches[prefs.mode][0],
+            '--pv-rail': t.swatches[prefs.mode][1],
+            '--pv-accent': t.swatches[prefs.mode][2],
+            '--pv-line': t.swatches[prefs.mode][3],
+          }"
+        >
           <span class="tprev-main"><i /><i /><i /></span>
         </span>
         <span class="theme-option-foot">
           <span>{{ t.label }}</span>
-          <Check v-if="prefs.theme === t.id" :size="14" />
+          <Check v-if="prefs.palette === t.id" :size="14" />
         </span>
       </button>
     </div>
