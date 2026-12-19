@@ -2,7 +2,7 @@
 // Paleta de comandos: buscar tareas, saltar a listas y crear tareas con una línea.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CirclePlus, FileText, GraduationCap, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Settings, SquareCheck, Sun, Sunset, Waves } from '@lucide/vue'
+import { CirclePlus, FileText, GraduationCap, Folder as FolderIcon, Inbox, LayoutDashboard, List as ListIcon, Moon, Palette, Settings, SquareCheck, Sun } from '@lucide/vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import { openOnboarding } from '@/composables/onboarding'
 import { closePalette, paletteInitial } from '@/composables/palette'
@@ -196,13 +196,33 @@ const items = computed<Item[]>(() => {
         openOnboarding()
       },
     },
+    {
+      id: 'a-mode-light',
+      section: 'Apariencia',
+      label: 'Modo claro',
+      icon: Sun,
+      run: () => {
+        prefs.setMode('light')
+        closePalette()
+      },
+    },
+    {
+      id: 'a-mode-dark',
+      section: 'Apariencia',
+      label: 'Modo oscuro',
+      icon: Moon,
+      run: () => {
+        prefs.setMode('dark')
+        closePalette()
+      },
+    },
     ...THEMES.map((t) => ({
       id: `a-theme-${t.id}`,
       section: 'Tema',
       label: `Tema ${t.label}`,
-      icon: t.id === 'light' ? Sun : t.id === 'dark' ? Moon : t.id === 'ocaso' ? Sunset : Waves,
+      icon: Palette,
       run: () => {
-        prefs.setTheme(t.id)
+        prefs.setPalette(t.id)
         closePalette()
       },
     })),

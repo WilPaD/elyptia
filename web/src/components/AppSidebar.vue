@@ -23,11 +23,9 @@ import {
   Settings,
   Square,
   Sun,
-  Sunset,
   Timer,
   Trash2,
   Users,
-  Waves,
 } from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
@@ -44,7 +42,7 @@ import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
 import { prefetchForOffline } from '@/lib/prefetch'
 import type { Folder, List, SpaceTree, Task } from '@/lib/types'
-import { THEMES, usePrefs } from '@/stores/prefs'
+import { THEMES, usePrefs, type PaletteId } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -58,10 +56,10 @@ const route = useRoute()
 const { goToList, openTask, openTaskId } = useTaskNav()
 const addMenu = ref<number | null>(null)
 const themeMenu = ref(false)
-const themeIcon = computed(() => ({ light: Sun, dark: Moon, ocaso: Sunset, marea: Waves })[prefs.theme])
+const themeIcon = computed(() => (prefs.mode === 'dark' ? Moon : Sun))
 
-function chooseTheme(id: (typeof THEMES)[number]['id']) {
-  prefs.setTheme(id)
+function choosePalette(id: PaletteId) {
+  prefs.setPalette(id)
   themeMenu.value = false
 }
 
@@ -617,25 +615,54 @@ async function removeList(list: List) {
         <Settings :size="15" class="muted" />
       </RouterLink>
       <div class="side-footer-row">
-        <PopoverMenu v-model:open="themeMenu" width="240px" align="left">
+        <PopoverMenu v-model:open="themeMenu" width="264px" align="left">
           <template #trigger="{ toggle }">
-            <button class="side-btn" title="Cambiar tema" :aria-label="`Tema: ${prefs.themeInfo.label}`" @click="toggle">
-              <component :is="themeIcon" :size="15" /><span>Tema · {{ prefs.themeInfo.label }}</span>
+            <button
+              class="side-btn"
+              title="Cambiar tema"
+              :aria-label="`Tema ${prefs.paletteInfo.label}, modo ${prefs.mode === 'dark' ? 'oscuro' : 'claro'}`"
+              @click="toggle"
+            >
+              <component :is="themeIcon" :size="15" />
+              <span>{{ prefs.paletteInfo.label }} · {{ prefs.mode === 'dark' ? 'oscuro' : 'claro' }}</span>
             </button>
           </template>
           <div class="menu-list theme-menu">
-            <div class="ws-menu-label">Tema de la interfaz</div>
+            <div class="ws-menu-label">Modo</div>
+            <div class="theme-mode-row" role="group" aria-label="Modo claro u oscuro">
+              <button
+                type="button"
+                class="theme-mode-btn"
+                :class="{ active: prefs.mode === 'light' }"
+                :aria-pressed="prefs.mode === 'light'"
+                @click="prefs.setMode('light')"
+              >
+                <Sun :size="14" />Claro
+              </button>
+              <button
+                type="button"
+                class="theme-mode-btn"
+                :class="{ active: prefs.mode === 'dark' }"
+                :aria-pressed="prefs.mode === 'dark'"
+                @click="prefs.setMode('dark')"
+              >
+                <Moon :size="14" />Oscuro
+              </button>
+            </div>
+            <div class="ws-menu-label">Tema</div>
             <button
               v-for="t in THEMES"
               :key="t.id"
               type="button"
               class="menu-item theme-choice"
-              :class="{ active: prefs.theme === t.id }"
-              @click="chooseTheme(t.id)"
+              :class="{ active: prefs.palette === t.id }"
+              @click="choosePalette(t.id)"
             >
-              <span class="theme-swatches" aria-hidden="true"><i v-for="c in t.swatches" :key="c" :style="{ background: c }" /></span>
+              <span class="theme-swatches" aria-hidden="true">
+                <i v-for="c in t.swatches[prefs.mode].slice(0, 3)" :key="c" :style="{ background: c }" />
+              </span>
               <span class="theme-choice-name">{{ t.label }}</span>
-              <Check v-if="prefs.theme === t.id" :size="14" />
+              <Check v-if="prefs.palette === t.id" :size="14" />
             </button>
           </div>
         </PopoverMenu>
