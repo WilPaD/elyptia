@@ -66,7 +66,7 @@ async function accept() {
 </script>
 
 <template>
-  <div class="auth-page">
+  <div class="auth-page" data-tauri-drag-region>
     <form class="auth-card" @submit.prevent="accept">
       <img class="auth-logo" :src="prefs.isDark ? markDark : markLight" alt="" />
       <template v-if="loadError">

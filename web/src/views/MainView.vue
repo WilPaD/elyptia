@@ -132,7 +132,7 @@ async function addList() {
 </script>
 
 <template>
-  <header id="header">
+  <header id="header" data-tauri-drag-region="deep">
     <div id="crumbs">
       <template v-if="ws.current">
         <AvatarBadge :name="ws.current.space.name" :color="ws.current.space.color" />

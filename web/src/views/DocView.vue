@@ -147,7 +147,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 </script>
 
 <template>
-  <header id="header">
+  <header id="header" data-tauri-drag-region="deep">
     <div id="crumbs">
       <template v-if="doc && space">
         <AvatarBadge :name="space.name" :color="space.color" />

@@ -37,7 +37,7 @@ function go(key: string) {
 </script>
 
 <template>
-  <header id="header">
+  <header id="header" data-tauri-drag-region="deep">
     <div id="crumbs">
       <template v-if="space">
         <AvatarBadge :name="space.name" :color="space.color" />

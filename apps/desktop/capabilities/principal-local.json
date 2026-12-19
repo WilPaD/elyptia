@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "principal-local",
+  "description": "Permisos de la ventana principal cuando sirve la app integrada (pantalla de conexión y comandos de escritorio).",
+  "windows": ["main"],
+  "permissions": [
+    "allow-connect-info",
+    "allow-use-local",
+    "allow-use-server",
+    "allow-resume",
+    "allow-move-to-server",
+    "allow-desktop-state",
+    "allow-desktop-action",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

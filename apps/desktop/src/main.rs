@@ -305,6 +305,74 @@ async fn move_to_server(url: String, token: String) -> Result<serde_json::Value,
     Ok(report)
 }
 
+/// Estado de los ajustes que muestra el menú de escritorio de la interfaz.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopState {
+    quit_on_close: bool,
+    tray_icon: String,
+    mode: Option<String>,
+}
+
+#[tauri::command]
+fn desktop_state(state: State<'_, AppState>) -> DesktopState {
+    let s = state.settings.lock().unwrap().clone();
+    DesktopState {
+        quit_on_close: s.quit_on_close,
+        tray_icon: s.tray_icon.unwrap_or_else(|| "auto".into()),
+        mode: s.mode,
+    }
+}
+
+/// Rehace el menú nativo si existe (macOS); en Linux y Windows el menú vive dentro de la interfaz.
+fn sync_native_menu(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Ok(m) = build_menu(app) {
+        let _ = app.set_menu(m);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Acciones del menú de escritorio de la interfaz. Solo controla ventana, ajustes de la app y
+/// navegación interna; no ejecuta comandos del sistema ni toca archivos.
+#[tauri::command]
+fn desktop_action(app: AppHandle, action: String, value: Option<String>) -> Result<(), String> {
+    match action.as_str() {
+        "capture" => open_capture(&app),
+        "change-server" => {
+            main_window(&app)?.navigate(connect_url()).map_err(|e| e.to_string())?;
+        }
+        "move-data" => {
+            let mut url = connect_url();
+            url.set_fragment(Some("mover"));
+            main_window(&app)?.navigate(url).map_err(|e| e.to_string())?;
+        }
+        "reload" => main_window(&app)?.reload().map_err(|e| e.to_string())?,
+        "quit" => app.exit(0),
+        "set-quit-on-close" => {
+            let quit = match value.as_deref() {
+                Some("true") => true,
+                Some("false") => false,
+                _ => return Err("valor no válido para seguir en segundo plano".into()),
+            };
+            update_settings(&app, |s| s.quit_on_close = quit);
+            sync_native_menu(&app);
+        }
+        "set-tray-icon" => {
+            let choice = value.unwrap_or_else(|| "auto".into());
+            if !matches!(choice.as_str(), "auto" | "light" | "dark") {
+                return Err("icono de bandeja no válido".into());
+            }
+            update_settings(&app, |s| s.tray_icon = (choice != "auto").then_some(choice));
+            refresh_tray_icon(&app);
+            sync_native_menu(&app);
+        }
+        other => return Err(format!("acción de escritorio desconocida: {other}")),
+    }
+    Ok(())
+}
+
 /// Vuelve a lo elegido sin cambiar nada (botón "Cancelar" de la pantalla de conexión).
 #[tauri::command]
 async fn resume(app: AppHandle) -> Result<(), String> {
@@ -515,6 +583,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let (background, tray_choice) = {
         let s = app.state::<AppState>().settings.lock().unwrap().clone();
@@ -621,7 +690,15 @@ fn main() {
             WindowEvent::ThemeChanged(_) => refresh_tray_icon(window.app_handle()),
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![connect_info, use_local, use_server, resume, move_to_server])
+        .invoke_handler(tauri::generate_handler![
+            connect_info,
+            use_local,
+            use_server,
+            resume,
+            move_to_server,
+            desktop_state,
+            desktop_action
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             *app.state::<AppState>().settings.lock().unwrap() = load_settings(&handle);
@@ -636,10 +713,16 @@ fn main() {
                 .title("Elyptia")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(800.0, 500.0)
+                // Sin marco del sistema: la interfaz dibuja sus propios controles, bordes y esquinas.
+                .transparent(true)
+                .decorations(false)
                 // El arrastre del tablero lo maneja la página, no el sistema.
                 .disable_drag_drop_handler()
                 .build()?;
 
+            // En macOS el menú va en la barra global del sistema; en Linux y Windows la interfaz
+            // dibuja su propio menú para que no aparezca ninguna barra de aplicación.
+            #[cfg(target_os = "macos")]
             app.set_menu(build_menu(&handle)?)?;
             app.on_menu_event(|app, event| {
                 let Some(window) = app.get_webview_window(MAIN) else { return };
@@ -658,18 +741,14 @@ fn main() {
                     }
                     "keep-running" => {
                         update_settings(app, |s| s.quit_on_close = !s.quit_on_close);
-                        if let Ok(m) = build_menu(app) {
-                            let _ = app.set_menu(m);
-                        }
+                        sync_native_menu(app);
                     }
                     id @ ("tray-auto" | "tray-light" | "tray-dark") => {
                         let choice = id.trim_start_matches("tray-").to_string();
                         update_settings(app, |s| s.tray_icon = (choice != "auto").then_some(choice));
                         refresh_tray_icon(app);
                         // Las casillas del submenú actúan como opciones: se rehace el menú.
-                        if let Ok(m) = build_menu(app) {
-                            let _ = app.set_menu(m);
-                        }
+                        sync_native_menu(app);
                     }
                     _ => {}
                 }

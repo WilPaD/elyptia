@@ -45,7 +45,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-page">
+  <div class="auth-page" data-tauri-drag-region>
     <form class="auth-card" @submit.prevent="submit">
       <img class="auth-logo" :src="prefs.isDark ? markDark : markLight" alt="" />
       <h1>Configura Elyptia</h1>
