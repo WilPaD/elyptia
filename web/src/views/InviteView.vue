@@ -68,7 +68,7 @@ async function accept() {
 <template>
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="accept">
-      <img class="auth-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
+      <img class="auth-logo" :src="prefs.isDark ? markDark : markLight" alt="" />
       <template v-if="loadError">
         <h1>Invitación no válida</h1>
         <p class="form-error" role="alert">{{ loadError }}</p>

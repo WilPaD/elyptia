@@ -1,9 +1,22 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ViewKind } from '@/lib/types'
 
 export type { ViewKind }
-export type Theme = 'light' | 'dark'
+
+/** Temas disponibles: dos clásicos (claro/oscuro) y dos identidades más. */
+export const THEMES = [
+  { id: 'light', label: 'Claro', dark: false, swatches: ['#edf2ed', '#fcfdfb', '#0e756c'] },
+  { id: 'dark', label: 'Oscuro', dark: true, swatches: ['#0b1513', '#12211d', '#64d7bf'] },
+  { id: 'ocaso', label: 'Ocaso', dark: true, swatches: ['#151019', '#211826', '#ff9e8a'] },
+  { id: 'marea', label: 'Marea', dark: false, swatches: ['#edf4f7', '#fbfdfe', '#0b6b8f'] },
+] as const
+export type Theme = (typeof THEMES)[number]['id']
+const THEME_IDS = THEMES.map((t) => t.id) as Theme[]
+function savedTheme(): Theme {
+  const raw = localStorage.getItem('elyptia.theme')
+  return raw && (THEME_IDS as string[]).includes(raw) ? (raw as Theme) : 'light'
+}
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -17,7 +30,9 @@ function load<T>(key: string, fallback: T): T {
 /** Preferencias de este dispositivo (se guardan en localStorage). */
 export const usePrefs = defineStore('prefs', () => {
   // El tema se guarda como texto plano: index.html lo lee antes de cargar la app.
-  const theme = ref<Theme>(localStorage.getItem('elyptia.theme') === 'dark' ? 'dark' : 'light')
+  const theme = ref<Theme>(savedTheme())
+  const isDark = computed(() => THEMES.find((t) => t.id === theme.value)?.dark ?? false)
+  const themeInfo = computed(() => THEMES.find((t) => t.id === theme.value) ?? THEMES[0])
   const view = ref<ViewKind>(load<ViewKind>('elyptia.view', 'list'))
   const showClosed = ref(load('elyptia.showClosed', true))
   const collapsedSpaces = ref<number[]>(load('elyptia.collapsedSpaces', []))
@@ -31,6 +46,8 @@ export const usePrefs = defineStore('prefs', () => {
     (t) => {
       localStorage.setItem('elyptia.theme', t)
       document.documentElement.dataset.theme = t
+      const color = t === 'light' ? '#edf2ed' : t === 'marea' ? '#edf4f7' : t === 'ocaso' ? '#151019' : '#0b1513'
+      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color))
     },
     { immediate: true },
   )
@@ -45,8 +62,14 @@ export const usePrefs = defineStore('prefs', () => {
   watch(expandedLists, (v) => localStorage.setItem('elyptia.expandedLists', JSON.stringify(v)), { deep: true })
   watch(lastListId, (v) => localStorage.setItem('elyptia.lastList', JSON.stringify(v)))
 
+  function setTheme(t: Theme) {
+    theme.value = t
+  }
+
+  /** Recorre los temas en orden (atajo de la paleta y del menú contextual). */
   function toggleTheme() {
-    theme.value = theme.value === 'dark' ? 'light' : 'dark'
+    const i = THEMES.findIndex((t) => t.id === theme.value)
+    theme.value = THEMES[(i + 1) % THEMES.length]!.id
   }
 
   function toggleSpace(id: number) {
@@ -74,12 +97,15 @@ export const usePrefs = defineStore('prefs', () => {
 
   return {
     theme,
+    isDark,
+    themeInfo,
     view,
     showClosed,
     collapsedSpaces,
     collapsedFolders,
     expandedLists,
     lastListId,
+    setTheme,
     toggleTheme,
     toggleSpace,
     toggleFolder,

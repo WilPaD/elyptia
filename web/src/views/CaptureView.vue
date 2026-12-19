@@ -83,7 +83,7 @@ function again() {
   <div class="capture">
     <template v-if="!done">
       <form class="capture-box" @submit.prevent="submit">
-        <img :src="prefs.theme === 'dark' ? markDark : markLight" alt="" class="capture-logo" />
+        <img :src="prefs.isDark ? markDark : markLight" alt="" class="capture-logo" />
         <input
           ref="input"
           v-model="text"

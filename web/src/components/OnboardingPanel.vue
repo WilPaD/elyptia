@@ -86,7 +86,7 @@ const EXTRAS = [
       <!-- 1. Bienvenida -->
       <template v-if="STEPS[step] === 'bienvenida'">
         <div class="ob-art ob-tree" aria-hidden="true">
-          <img :src="prefs.theme === 'dark' ? markDark : markLight" alt="" class="ob-logo" />
+          <img :src="prefs.isDark ? markDark : markLight" alt="" class="ob-logo" />
           <div class="ob-tree-rows">
             <span style="--d: 0"><span class="ob-badge">P</span>Espacio <em>Personal</em></span>
             <span style="--d: 1"><Folder :size="14" />Carpeta <em>Clientes</em></span>

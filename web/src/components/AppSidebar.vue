@@ -23,9 +23,11 @@ import {
   Settings,
   Square,
   Sun,
+  Sunset,
   Timer,
   Trash2,
   Users,
+  Waves,
 } from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
@@ -42,7 +44,7 @@ import { api } from '@/lib/api'
 import { fmtClock } from '@/lib/format'
 import { prefetchForOffline } from '@/lib/prefetch'
 import type { Folder, List, SpaceTree, Task } from '@/lib/types'
-import { usePrefs } from '@/stores/prefs'
+import { THEMES, usePrefs } from '@/stores/prefs'
 import { useSession } from '@/stores/session'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -55,6 +57,13 @@ const router = useRouter()
 const route = useRoute()
 const { goToList, openTask, openTaskId } = useTaskNav()
 const addMenu = ref<number | null>(null)
+const themeMenu = ref(false)
+const themeIcon = computed(() => ({ light: Sun, dark: Moon, ocaso: Sunset, marea: Waves })[prefs.theme])
+
+function chooseTheme(id: (typeof THEMES)[number]['id']) {
+  prefs.setTheme(id)
+  themeMenu.value = false
+}
 
 // Cronómetro del temporizador en marcha
 const now = ref(Date.now())
@@ -325,7 +334,7 @@ async function removeList(list: List) {
 <template>
   <aside id="sidebar">
     <div class="ws">
-      <img class="ws-logo" :src="prefs.theme === 'dark' ? markDark : markLight" alt="" />
+      <img class="ws-logo" :src="prefs.isDark ? markDark : markLight" alt="" />
       <PopoverMenu v-model:open="workspaceMenu" width="260px">
         <template #trigger="{ toggle }">
           <button class="ws-switch" type="button" title="Cambiar de espacio de trabajo" @click="toggle">
@@ -608,10 +617,28 @@ async function removeList(list: List) {
         <Settings :size="15" class="muted" />
       </RouterLink>
       <div class="side-footer-row">
-        <button class="side-btn" title="Cambiar tema" @click="prefs.toggleTheme()">
-          <template v-if="prefs.theme === 'dark'"><Sun :size="15" /><span>Tema claro</span></template>
-          <template v-else><Moon :size="15" /><span>Tema oscuro</span></template>
-        </button>
+        <PopoverMenu v-model:open="themeMenu" width="240px" align="left">
+          <template #trigger="{ toggle }">
+            <button class="side-btn" title="Cambiar tema" :aria-label="`Tema: ${prefs.themeInfo.label}`" @click="toggle">
+              <component :is="themeIcon" :size="15" /><span>Tema · {{ prefs.themeInfo.label }}</span>
+            </button>
+          </template>
+          <div class="menu-list theme-menu">
+            <div class="ws-menu-label">Tema de la interfaz</div>
+            <button
+              v-for="t in THEMES"
+              :key="t.id"
+              type="button"
+              class="menu-item theme-choice"
+              :class="{ active: prefs.theme === t.id }"
+              @click="chooseTheme(t.id)"
+            >
+              <span class="theme-swatches" aria-hidden="true"><i v-for="c in t.swatches" :key="c" :style="{ background: c }" /></span>
+              <span class="theme-choice-name">{{ t.label }}</span>
+              <Check v-if="prefs.theme === t.id" :size="14" />
+            </button>
+          </div>
+        </PopoverMenu>
         <button v-if="!session.local" class="side-btn narrow" title="Cerrar sesión" @click="logout">
           <LogOut :size="15" />
         </button>
