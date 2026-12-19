@@ -31,11 +31,13 @@ import {
 } from '@lucide/vue'
 import AssigneePicker from '@/components/ui/AssigneePicker.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import FieldInput from '@/components/ui/FieldInput.vue'
 import SelectMenu from '@/components/ui/SelectMenu.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import TagsPicker from '@/components/ui/TagsPicker.vue'
+import TimeInput from '@/components/ui/TimeInput.vue'
 import FieldCreator from './FieldCreator.vue'
 import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete, dialogState } from '@/composables/dialog'
@@ -535,20 +537,22 @@ onBeforeUnmount(() => {
             </div>
             <div class="field">
               <span class="flabel"><CalendarClock :size="15" />Inicio</span>
-              <input
-                type="date"
-                :value="task.start_date ?? ''"
+              <DateTimePicker
+                :model-value="task.start_date"
+                label="Inicio"
+                placeholder="Sin fecha"
                 :max="task.due_date ?? undefined"
-                @change="save({ start_date: ($event.target as HTMLInputElement).value || null })"
+                @update:model-value="save({ start_date: $event || null })"
               />
             </div>
             <div class="field">
               <span class="flabel"><Calendar :size="15" />Fecha límite</span>
-              <input
-                type="date"
-                :value="task.due_date ?? ''"
+              <DateTimePicker
+                :model-value="task.due_date"
+                label="Fecha límite"
+                placeholder="Sin fecha"
                 :min="task.start_date ?? undefined"
-                @change="save({ due_date: ($event.target as HTMLInputElement).value || null })"
+                @update:model-value="save({ due_date: $event || null })"
               />
             </div>
             <div class="field">
@@ -711,7 +715,12 @@ onBeforeUnmount(() => {
             </div>
             <div class="reminder-add">
               <button v-for="p in presets" :key="p.label" class="chip" @click="addReminder(p.at)">{{ p.label }}</button>
-              <input v-model="reminderAt" type="datetime-local" aria-label="Fecha y hora del recordatorio" />
+              <DateTimePicker
+                v-model="reminderAt"
+                mode="datetime"
+                label="Fecha y hora del recordatorio"
+                placeholder="Fecha y hora"
+              />
               <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
               <button class="ghost reminder-btn" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
             </div>
@@ -722,7 +731,7 @@ onBeforeUnmount(() => {
               <button class="chip" @click="addRelativeReminder(7)">1 semana antes</button>
               <input v-model.number="relDays" type="number" min="0" max="365" style="width: 64px" aria-label="Días antes" />
               <span class="muted small">días antes, a las</span>
-              <input v-model="relTime" type="time" aria-label="Hora" />
+              <TimeInput v-model="relTime" label="Hora" />
               <button class="ghost reminder-btn" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
             </div>
             <p class="muted small" style="margin: 0">

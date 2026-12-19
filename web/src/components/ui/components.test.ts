@@ -110,3 +110,29 @@ describe('TagsPicker', () => {
     w.unmount()
   })
 })
+
+import DateTimePicker from './DateTimePicker.vue'
+import TimeInput from './TimeInput.vue'
+
+describe('DateTimePicker', () => {
+  it('abre el calendario propio y emite el día elegido', async () => {
+    const w = mount(DateTimePicker, {
+      props: { modelValue: '2026-12-18', label: 'Fecha' },
+      global: { stubs: { teleport: true } },
+    })
+    await w.find('button[aria-label="Fecha"]').trigger('click')
+    expect(w.find('.dt-grid').exists()).toBe(true)
+    await w.find('[data-day="2026-12-21"]').trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual(['2026-12-21'])
+    w.unmount()
+  })
+})
+
+describe('TimeInput', () => {
+  it('normaliza y emite la hora escrita', async () => {
+    const w = mount(TimeInput, { props: { modelValue: '09:00', label: 'Hora' } })
+    await w.find('input').setValue('8:30')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual(['08:30'])
+    w.unmount()
+  })
+})

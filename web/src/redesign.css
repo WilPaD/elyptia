@@ -919,6 +919,112 @@ dialog.onboarding { border-radius: 22px; border-color: var(--border); background
 .reminder-add .ghost:disabled { opacity: .5; box-shadow: none; }
 .reminder-add .muted.small { line-height: 1.4; }
 
+/* ---------- Selector de fecha/hora y campo de hora ---------- */
+.dt-picker { position: relative; display: inline-flex; align-items: center; width: 100%; min-width: 0; }
+.dt-trigger {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-width: 0; height: 34px; padding: 0 8px 0 10px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--input-bg); color: var(--text);
+  font-family: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.dt-trigger:hover { border-color: var(--border-strong); }
+.dt-picker.open .dt-trigger, .dt-trigger:focus-visible {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); outline: none;
+}
+.dt-trigger:disabled { opacity: .55; cursor: default; }
+.dt-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-value.empty { color: var(--faint); font-weight: 400; }
+.dt-icon { flex: none; color: var(--muted); }
+
+.variant-cell .dt-trigger {
+  height: 30px; padding: 0 6px 0 8px; border-color: transparent; background: transparent; border-radius: 8px; font-size: 13px;
+}
+.variant-cell .dt-trigger:hover { border-color: var(--border); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+.variant-cell.open .dt-trigger, .variant-cell .dt-trigger:focus-visible {
+  border-color: var(--accent); background: var(--input-bg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.dt-picker.overdue .dt-trigger, .dt-picker.overdue .dt-icon { color: var(--danger); }
+.dt-picker.today .dt-trigger, .dt-picker.today .dt-icon { color: var(--warning); }
+
+.field .dt-picker, .field .field-input .dt-picker, .field-input .dt-picker { width: 100%; }
+.field .dt-trigger { border-color: var(--border); background: color-mix(in srgb, var(--input-bg) 72%, transparent); }
+.field .dt-trigger:hover { border-color: var(--border-strong); background: var(--input-bg); }
+.form-grid .dt-picker, .filter-editor .dt-picker { width: 100%; }
+.rule .dt-picker { width: auto; min-width: 142px; flex: 0 1 165px; }
+.rule .dt-trigger { height: 32px; font-size: 13px; }
+.reminder-add .dt-picker { width: auto; min-width: 192px; flex: 0 1 220px; }
+
+.dt-pop {
+  position: fixed; z-index: 130; padding: 10px; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: var(--shadow-modal); color: var(--text); animation: select-in .12s ease-out;
+}
+.dt-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 7px; }
+.dt-title {
+  flex: 1; text-align: center; font-family: var(--font-display); font-size: 16px; font-weight: 650;
+  letter-spacing: -.015em; color: var(--text);
+}
+.dt-nav {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); cursor: pointer; transition: background .15s ease, color .15s ease;
+}
+.dt-nav:hover { background: var(--hover); color: var(--text); }
+.dt-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding-bottom: 4px; }
+.dt-weekdays span {
+  text-align: center; font-size: 10.5px; font-weight: 650; color: var(--muted);
+  letter-spacing: .03em; text-transform: uppercase;
+}
+.dt-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dt-day {
+  display: grid; place-items: center; aspect-ratio: 1; min-height: 32px; border: 0; border-radius: 9px;
+  background: none; color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.dt-day:hover { background: var(--hover); }
+.dt-day.outside { color: var(--faint); }
+.dt-day.today { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.dt-day.selected, .dt-day.selected:hover { background: var(--accent); color: var(--accent-contrast); font-weight: 700; box-shadow: none; }
+.dt-day:disabled { opacity: .32; cursor: default; }
+.dt-day:disabled:hover { background: none; }
+.dt-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dt-time-row {
+  display: flex; align-items: center; gap: 8px; margin-top: 9px; padding-top: 9px;
+  border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px;
+}
+.dt-time-label { font-weight: 600; color: var(--muted); }
+.dt-time-input {
+  width: 76px; height: 30px; padding: 0 8px; margin-left: auto; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--input-bg); color: var(--text); font-family: inherit; font-size: 13px; outline: none;
+}
+.dt-time-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.dt-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--border); }
+.dt-foot-btn {
+  border: 0; background: none; color: var(--accent); font-family: inherit; font-size: 12.5px; font-weight: 650;
+  padding: 4px 7px; border-radius: 7px; cursor: pointer;
+}
+.dt-foot-btn:hover { background: var(--accent-soft); }
+.dt-foot-btn.muted { color: var(--muted); }
+.dt-foot-btn:disabled { opacity: .4; cursor: default; background: none; }
+
+.time-field { position: relative; display: inline-flex; align-items: center; width: 100%; min-width: 0; }
+.time-field .time-ico { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+.time-field input {
+  width: 100%; height: 34px; padding: 0 8px 0 30px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--input-bg); color: var(--text); font-family: inherit; font-size: 13.5px; outline: none;
+}
+.time-field input:hover { border-color: var(--border-strong); }
+.time-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.rule .time-field { width: 104px; flex: none; }
+.rule .time-field input { height: 32px; padding-left: 28px; font-size: 13px; }
+.reminder-add .time-field { width: 108px; flex: none; }
+.reminder-add .time-field input { padding-left: 29px; }
+
+input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none; margin: 0;
+}
+
 /* ---------- Menú contextual de la app ---------- */
 .context-menu {
   position: fixed; z-index: 150; min-width: 222px; max-width: min(310px, calc(100vw - 16px));

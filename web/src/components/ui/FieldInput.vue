@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { ExternalLink } from '@lucide/vue'
 import type { CustomField, Member } from '@/lib/types'
+import DateTimePicker from './DateTimePicker.vue'
 import SelectMenu from './SelectMenu.vue'
 import type { SelectOption } from './select'
 
@@ -70,7 +71,14 @@ function relationText(v: unknown): string {
       :checked="value === true"
       @change="emit('change', ($event.target as HTMLInputElement).checked ? true : null)"
     />
-    <input v-else-if="field.kind === 'date'" type="date" :value="value ?? ''" @change="onInput" />
+    <DateTimePicker
+      v-else-if="field.kind === 'date'"
+      :model-value="typeof value === 'string' ? value : ''"
+      :label="field.name"
+      :variant="variant"
+      placeholder="—"
+      @update:model-value="emit('change', $event || null)"
+    />
     <input v-else-if="field.kind === 'number'" type="number" step="any" :value="value ?? ''" placeholder="—" @change="onInput" />
     <input
       v-else-if="field.kind === 'relation'"

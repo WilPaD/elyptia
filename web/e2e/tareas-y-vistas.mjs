@@ -144,6 +144,14 @@ await key('Escape'); await sleep(250)
 await ev(`(() => { const el = document.querySelector('.search input'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10, button: 2 })) })()`); await sleep(250)
 const ctxField = await ev(`document.querySelector('.context-menu')?.textContent ?? ''`)
 check('clic derecho en un campo ofrece cortar, copiar y pegar', ['Cortar', 'Copiar', 'Pegar', 'Seleccionar todo'].every((t) => ctxField.includes(t)), ctxField.slice(0, 100))
+await key('Escape'); await sleep(200)
+
+// 6. Selector de fecha propio en la tabla
+await send('Page.navigate', { url: base + '/l/1/table' }); await sleep(1500)
+await ev(`document.querySelector('.trow[data-task-id="1"] button[aria-label="Fecha límite"]').click()`); await sleep(300)
+check('el calendario propio se abre', await ev(`!!document.querySelector('.dt-pop .dt-grid .dt-day')`))
+await ev(`document.querySelector('.dt-pop .dt-day.today').click()`); await sleep(900)
+check('elegir un día guarda la fecha', (await api('/tasks/1')).due_date === fmtDay(now), J((await api('/tasks/1')).due_date))
 
 console.log(results.join('\n')); console.log(`${results.filter((r) => r.startsWith('✓')).length}/${results.length} correctas`); console.log(errors.length ? 'CONSOLA: ' + J(errors) : 'sin errores de consola')
 ws.close(); chrome.kill()
