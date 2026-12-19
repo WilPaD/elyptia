@@ -8,7 +8,7 @@ defineProps<{ task: Task }>()
 </script>
 
 <template>
-  <div class="card" :class="{ done: task.is_done }" :data-id="task.id">
+  <div class="card" :class="{ done: task.is_done }" :data-id="task.id" :data-task-id="task.id" :data-task-title="task.title" :data-task-list="task.list_id">
     <div v-if="task.parent_id" class="card-sub">Subtarea</div>
     <div class="card-title">
       <span v-if="task.blocked" class="blocked-badge" title="Bloqueada por otra tarea"><Ban :size="12" /></span>

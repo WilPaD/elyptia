@@ -68,6 +68,9 @@ function toggle(task: Task) {
           :key="task.id"
           class="row task-row"
           :class="{ done: task.is_done }"
+          :data-task-id="task.id"
+          :data-task-title="task.title"
+          :data-task-list="task.list_id"
           @click="openTask(task.id)"
         >
           <div class="cell-name">

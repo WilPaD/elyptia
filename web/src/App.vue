@@ -7,6 +7,7 @@ import CommandPalette from '@/components/CommandPalette.vue'
 import OnboardingPanel from '@/components/OnboardingPanel.vue'
 import TaskModal from '@/components/task/TaskModal.vue'
 import AppDialog from '@/components/ui/AppDialog.vue'
+import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { dialogState } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
 import { maybeShowOnboarding, onboardingOpen } from '@/composables/onboarding'
@@ -124,5 +125,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   <CommandPalette v-if="paletteOpen" />
   <OnboardingPanel v-if="session.authenticated && onboardingOpen && !route.meta.bare" />
   <AppDialog />
+  <ContextMenu />
   <div v-if="toastMessage" id="toast" :class="toastKind" role="status">{{ toastMessage }}</div>
 </template>
