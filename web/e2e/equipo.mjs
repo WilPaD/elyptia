@@ -31,7 +31,7 @@ async function browser(name, port) {
   const shot = async (n) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${out}/${n}.png`, Buffer.from(r.result.data, 'base64')) }
   await send('Runtime.enable'); await send('Network.enable')
   if (name === 'a') {
-    await send('Page.navigate', { url: base + '/login' }); await sleep(1200)
+    await send('Page.navigate', { url: base + '/login' }); for (let i = 0; i < 60 && !(await ev("document.querySelectorAll('form.auth-card input').length >= 2")); i++) await sleep(200)
     await ev(`(() => { const i = document.querySelectorAll('form.auth-card input'); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }; set(i[0], 'wilbert'); set(i[1], 'contraseña-segura') })()`)
     await ev(`document.querySelector('form.auth-card button').click()`); await sleep(1500)
   }
@@ -99,7 +99,8 @@ check('Lucía entra al espacio', (await C.ev('location.pathname')).startsWith('/
 await A.send('Page.reload'); await sleep(1800)
 const rows = await A.ev(`[...document.querySelectorAll('.member-row')].map(r => r.textContent.trim())`)
 check('miembros: Pedro (ya con acceso) y Lucía', rows.some((r) => r.includes('Pedro Ruiz') && r.includes('@pedro')) && rows.some((r) => r.includes('Lucía')), J(rows))
-await A.ev(`(() => { const r = [...document.querySelectorAll('.member-row')].find(r => r.textContent.includes('Lucía')); const s = r.querySelector('select'); s.value = 'owner'; s.dispatchEvent(new Event('change')) })()`); await sleep(1000)
+await A.ev(`(() => { const r = [...document.querySelectorAll('.member-row')].find(r => r.textContent.includes('Lucía')); r.querySelector('.select-trigger').click() })()`); await sleep(250)
+await A.ev(`document.querySelector('.select-pop [role=option][data-value="owner"]').click()`); await sleep(1000)
 const ms = await api('/spaces/1/members')
 check('Lucía ahora es propietaria', ms.find((m) => m.username === 'lucia')?.role === 'owner', J(ms))
 await A.ev(`[...document.querySelectorAll('.member-row')].find(r => r.textContent.includes('@pedro')).querySelector('button[title="Quitar del espacio"]').click()`); await sleep(300)

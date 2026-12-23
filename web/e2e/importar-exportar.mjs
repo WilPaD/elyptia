@@ -34,7 +34,7 @@ const text = (sel) => ev(`[...document.querySelectorAll(${J(sel)})].map(e => e.t
 
 await send('Runtime.enable'); await send('DOM.enable')
 await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
-await send('Page.navigate', { url: base + '/login' }); await sleep(1000)
+await send('Page.navigate', { url: base + '/login' }); for (let i = 0; i < 60 && !(await ev("document.querySelectorAll('form.auth-card input').length >= 2")); i++) await sleep(200)
 await ev(`(() => { const i = document.querySelectorAll('form.auth-card input'); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }; set(i[0], 'wilbert'); set(i[1], 'contraseña-segura') })()`)
 await ev(`document.querySelector('form.auth-card button').click()`); await sleep(1500)
 await send('Page.navigate', { url: base + '/settings/data' }); await sleep(1200)
@@ -46,7 +46,8 @@ const dl = await ev(`Promise.all([...document.querySelectorAll('.data-option')].
 check('JSON completo', dl[0].type === 'application/json' && dl[0].head.includes('"app_version"') || dl[0].head.includes('{'), J(dl[0]))
 check('CSV con cabecera en español', dl[1].type.startsWith('text/csv') && dl[1].disp.includes('.csv'), dl[1].disp)
 check('ZIP de docs', dl[2].type === 'application/zip' && dl[2].head.startsWith('PK'), dl[2].disp)
-await ev(`(() => { const s = document.querySelector('.data-scope select'); s.value = s.options[1].value; s.dispatchEvent(new Event('change')) })()`); await sleep(200)
+await ev(`document.querySelector('.data-scope .select-trigger').click()`); await sleep(250)
+await ev(`document.querySelector('.select-pop [role=option][data-value="1"]').click()`); await sleep(250)
 check('al elegir un espacio, los enlaces lo incluyen', (await ev(`document.querySelector('.data-option').href`)).includes('space_id='))
 await shot('data-1-exportar')
 
@@ -86,7 +87,7 @@ await ev(`(() => { const i = ${cuInput}; i.value = 'pk_e2e'; i.dispatchEvent(new
 await clickText('.card-section button', 'Conectar'); await sleep(2500)
 const cuPrev = await text('.card-section')
 check('vista previa de ClickUp con usuario y espacios', cuPrev.includes('Conectado como wil') && cuPrev.includes('Marketing') && cuPrev.includes('Personal CU'))
-await clickText('.token-spaces label', 'Personal CU'); await sleep(200)
+await clickText('.token-spaces .app-check', 'Personal CU'); await sleep(200)
 check('al quitar un espacio cambia el botón', (await text('.row-buttons button')).includes('Importar 1 espacio'))
 await shot('data-4-clickup-previa')
 await clickText('.row-buttons button', 'Importar 1 espacio'); await sleep(900)

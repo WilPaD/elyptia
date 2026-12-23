@@ -10,9 +10,12 @@ import SelectMenu from '@/components/ui/SelectMenu.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import TagsPicker from '@/components/ui/TagsPicker.vue'
+import TimeLogButton from '@/components/ui/TimeLogButton.vue'
 import { useTaskNav } from '@/composables/navigation'
-import { guard } from '@/composables/toast'
-import { dueState, fmtDuration, PRIORITIES, priorityInfo } from '@/lib/format'
+import { ask } from '@/composables/dialog'
+import { guard, toast } from '@/composables/toast'
+import { api } from '@/lib/api'
+import { dueState, parseDurationMinutes, PRIORITIES, priorityInfo } from '@/lib/format'
 import type { List, Priority, Task, TaskPatch } from '@/lib/types'
 import { columnLabel, groupDefaults, groupTasks, type Group } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
@@ -46,11 +49,23 @@ const fieldFor = (col: string) => view.ctx.fields.find((f) => `cf:${f.id}` === c
 const WIDTHS: Record<string, number> = { status: 150, assignees: 140, start_date: 150, due_date: 150, priority: 140, tags: 200, time: 110 }
 const widthOf = (col: string) => WIDTHS[col] ?? (fieldFor(col)?.kind === 'text' || fieldFor(col)?.kind === 'url' ? 200 : 160)
 const grid = computed(() => ({
-  gridTemplateColumns: `340px ${columns.value.map((c) => `${widthOf(c)}px`).join(' ')}`,
+  gridTemplateColumns: `300px ${columns.value.map((c) => `${widthOf(c)}px`).join(' ')}`,
 }))
 
 function save(task: Task, patch: TaskPatch) {
   void guard(() => ws.updateTask(task.id, patch))
+}
+
+async function logTime(task: Task) {
+  const raw = await ask('¿Cuánto tiempo registrar? (p. ej. 45, 1:30 o 1h 24m)')
+  if (!raw) return
+  const minutes = parseDurationMinutes(raw)
+  if (minutes === null) {
+    toast('No se reconoce el tiempo. Prueba con 45 min, 1:30 o 1h 24m.', 'error')
+    return
+  }
+  const ok = await guard(() => api.addTime(task.id, { minutes }))
+  if (ok) await ws.loadTasks()
 }
 
 function saveTitle(task: Task, e: Event) {
@@ -88,7 +103,7 @@ function create(g: Group, title: string) {
       <div v-for="g in groups" :key="g.key" class="tgroup" :class="{ collapsed: collapsed.has(g.key) }">
         <div v-if="view.config.group !== 'none'" class="group-head">
           <button class="caret" aria-label="Plegar" @click="toggleGroup(g.key)"><ChevronDown :size="14" /></button>
-          <StatusPill :name="g.label" :color="g.color ?? '#94a3b8'" />
+          <StatusPill :name="g.label" :color="g.color ?? 'var(--faint)'" />
           <span class="count">{{ g.tasks.length }}</span>
           <button class="icon-btn" title="Añadir tarea" @click="openAdder(g)"><Plus :size="14" /></button>
         </div>
@@ -154,7 +169,7 @@ function create(g: Group, title: string) {
                 placeholder="—"
                 @update:model-value="save(task, { tags: $event })"
               />
-              <span v-else-if="c === 'time'" class="muted">{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
+              <TimeLogButton v-else-if="c === 'time'" :seconds="task.time_spent" compact @log="logTime(task)" />
               <FieldInput
                 v-else-if="fieldFor(c)"
                 :field="fieldFor(c)!"

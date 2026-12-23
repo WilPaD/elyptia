@@ -3,7 +3,9 @@
 import { computed, ref, watch } from 'vue'
 import { CopyPlus, List as ListIcon, SquareCheck, Trash2 } from '@lucide/vue'
 import FormDialog from '@/components/ui/FormDialog.vue'
-import { confirmDelete } from '@/composables/dialog'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
+import { confirmDelete, ask } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -15,6 +17,13 @@ const props = defineProps<{ spaceId: number }>()
 const ws = useWorkspace()
 const { openTask, goToList } = useTaskNav()
 const space = computed(() => ws.findSpace(props.spaceId))
+const listOptions = computed<SelectOption[]>(() =>
+  (space.value?.lists ?? []).map((l) => ({ value: l.id, label: l.name })),
+)
+const folderOptions = computed<SelectOption[]>(() => [
+  { value: null, label: 'Sin carpeta' },
+  ...(space.value?.folders ?? []).map((f) => ({ value: f.id, label: f.name })),
+])
 
 const items = ref<Template[]>([])
 async function load() {
@@ -71,6 +80,19 @@ async function remove(t: Template) {
   await guard(() => api.deleteTemplate(t.id))
   await load()
 }
+
+/** Lleva a una lista para guardar tareas o la lista entera como plantilla. */
+async function openList() {
+  const list = space.value?.lists[0]
+  if (list) {
+    goToList(list.id)
+    return
+  }
+  const name = await ask('Nueva lista')
+  if (!name) return
+  const created = await guard(() => ws.createList(name, props.spaceId))
+  if (created) goToList(created.id)
+}
 </script>
 
 <template>
@@ -95,7 +117,8 @@ async function remove(t: Template) {
     </div>
     <div v-if="!items.length" class="empty">
       <h2>Sin plantillas</h2>
-      <p>Útiles para procesos que se repiten: altas de clientes, lanzamientos, checklists…</p>
+      <p>Útiles para procesos que se repiten: altas de clientes, lanzamientos, checklists… Abre una lista y guárdala (o una tarea) como plantilla desde su menú.</p>
+      <button class="primary" @click="openList"><ListIcon :size="14" />{{ space?.lists.length ? 'Abrir una lista' : 'Crear una lista' }}</button>
     </div>
   </div>
 
@@ -103,18 +126,23 @@ async function remove(t: Template) {
     <div class="form-grid">
       <template v-if="using.tpl.kind === 'task'">
         <label for="tp-name">Título</label><input id="tp-name" v-model="using.name" required />
-        <label for="tp-list">Lista</label>
-        <select id="tp-list" v-model="using.list_id" required>
-          <option v-for="l in space?.lists ?? []" :key="l.id" :value="l.id">{{ l.name }}</option>
-        </select>
+        <label>Lista</label>
+        <SelectMenu
+          :model-value="using.list_id"
+          :options="listOptions"
+          label="Lista"
+          @update:model-value="using.list_id = $event === null || $event === undefined ? null : Number($event)"
+        />
       </template>
       <template v-else>
         <label for="tp-lname">Nombre de la lista</label><input id="tp-lname" v-model="using.name" required />
-        <label for="tp-folder">Carpeta</label>
-        <select id="tp-folder" v-model="using.folder_id">
-          <option :value="null">Sin carpeta</option>
-          <option v-for="f in space?.folders ?? []" :key="f.id" :value="f.id">{{ f.name }}</option>
-        </select>
+        <label>Carpeta</label>
+        <SelectMenu
+          :model-value="using.folder_id"
+          :options="folderOptions"
+          label="Carpeta"
+          @update:model-value="using.folder_id = $event === null || $event === undefined ? null : Number($event)"
+        />
       </template>
     </div>
   </FormDialog>

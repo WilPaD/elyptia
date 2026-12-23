@@ -74,7 +74,10 @@ async function create() {
     </div>
     <div v-if="!items.length" class="empty">
       <h2>{{ q ? 'Sin resultados' : 'Sin docs' }}</h2>
-      <p v-if="!q">Notas, especificaciones o actas, con menciones a tareas (@). Tus agentes pueden leerlos y escribirlos en Markdown.</p>
+      <p v-if="q">Ningún doc coincide con «{{ q }}».</p>
+      <p v-else>Notas, especificaciones o actas, con menciones a tareas (@). Tus agentes pueden leerlos y escribirlos en Markdown.</p>
+      <button v-if="q" class="ghost" @click="q = ''">Limpiar búsqueda</button>
+      <button v-else class="primary" @click="create"><Plus :size="14" />Crear el primer doc</button>
     </div>
   </div>
 </template>

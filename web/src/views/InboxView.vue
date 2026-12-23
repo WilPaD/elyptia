@@ -140,6 +140,7 @@ async function markAll() {
           Aquí verás lo que hacen tus agentes en tu nombre y los cambios de otras personas en las tareas que tienes
           asignadas o creaste.
         </p>
+        <button v-if="onlyUnread" class="ghost" @click="onlyUnread = false">Ver todas las notificaciones</button>
       </div>
     </div>
   </section>

@@ -140,6 +140,44 @@ export function parseTags(text: string): string[] {
     .filter(Boolean)
 }
 
+/** Parsea una duración escrita a mano y la devuelve en minutos (redondeados).
+ * Acepta minutos sueltos («45», «1,5»), horas:minutos («1:30») y formatos con unidades
+ * («1h 24m», «1 h 24 min», «1.5h», «24 min»). Devuelve `null` si no se reconoce o es 0. */
+export function parseDurationMinutes(input: string): number | null {
+  const raw = input.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (!raw) return null
+
+  const hm = /^(\d+)\s*:\s*(\d{1,2})$/.exec(raw)
+  if (hm) {
+    const minutes = Number(hm[1]) * 60 + Number(hm[2])
+    return minutes >= 1 ? minutes : null
+  }
+
+  const token = /(\d+(?:[.,]\d+)?)\s*(horas?|hrs?|h|minutos?|mins?|m)(?![a-z])/g
+  let consumed = 0
+  let total = 0
+  let count = 0
+  for (const m of raw.matchAll(token)) {
+    const between = raw.slice(consumed, m.index ?? 0).trim()
+    if (between && !/^(y|,|\+)$/.test(between)) return null
+    const value = Number(m[1]!.replace(',', '.'))
+    const unit = m[2]!.toLowerCase()
+    total += unit.startsWith('h') ? value * 60 : value
+    consumed = (m.index ?? 0) + m[0].length
+    count += 1
+  }
+  if (count) {
+    const tail = raw.slice(consumed).trim()
+    if (tail && !/^(y|,|\+)$/.test(tail)) return null
+    const minutes = Math.round(total)
+    return minutes >= 1 ? minutes : null
+  }
+
+  if (!/^\d+(?:[.,]\d+)?$/.test(raw)) return null
+  const minutes = Math.round(Number(raw.replace(',', '.')))
+  return minutes >= 1 ? minutes : null
+}
+
 /** 5400 → "1 h 30 min"; 45 → "45 s". */
 export function fmtDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds))

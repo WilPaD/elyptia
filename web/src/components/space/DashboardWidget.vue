@@ -58,12 +58,12 @@ const s = computed(() => own.value ?? props.stats)
   <LineChart
     v-else-if="widget.type === 'completed_per_week'"
     :labels="s.completed_per_week.map((w) => w.label)"
-    :series="[{ name: 'Completadas', color: '#22c55e', values: s.completed_per_week.map((w) => w.count), bars: true }]"
+    :series="[{ name: 'Completadas', color: 'var(--success)', values: s.completed_per_week.map((w) => w.count), bars: true }]"
     :height="180"
   />
   <BarList
     v-else-if="widget.type === 'time_by_task'"
-    :items="s.time_by_task.map((t) => ({ label: t.label, value: t.count, color: '#22d3ee' }))"
+    :items="s.time_by_task.map((t) => ({ label: t.label, value: t.count, color: 'var(--accent)' }))"
     :format="fmtDuration"
   />
   <div v-else-if="widget.type === 'overdue'" class="task-links">

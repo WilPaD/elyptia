@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Ban, Calendar, ChevronDown, Flag, Plus, Repeat, Tag, UserRound } from '@lucide/vue'
-import AssigneeStack from '@/components/ui/AssigneeStack.vue'
+import { Ban, ChevronDown, Flag, Plus, Repeat } from '@lucide/vue'
+import AssigneePicker from '@/components/ui/AssigneePicker.vue'
+import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import QuickAdd from '@/components/ui/QuickAdd.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
 import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
+import TagsPicker from '@/components/ui/TagsPicker.vue'
 import TaskMeta from '@/components/ui/TaskMeta.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
-import type { List, Task } from '@/lib/types'
+import { dueState, PRIORITIES, priorityInfo } from '@/lib/format'
+import type { List, Priority, Task, TaskPatch } from '@/lib/types'
 import { groupDefaults, groupTasks, type Group } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
@@ -23,6 +28,18 @@ const adders = ref<Record<string, InstanceType<typeof QuickAdd> | null>>({})
 
 const groups = computed(() => groupTasks(view.tasks, view.config.group, view.ctx, view.config.showClosed))
 const statusById = computed(() => new Map(props.list.statuses.map((s) => [s.id, s])))
+const priorityOptions = computed<SelectOption[]>(() =>
+  PRIORITIES.map((p) => ({
+    value: p.value,
+    label: p.label,
+    ...(p.value ? { icon: Flag, color: priorityInfo(p.value).color } : {}),
+  })),
+)
+const allTags = computed(() => [...new Set(ws.tasks.flatMap((t) => t.tags))].sort((a, b) => a.localeCompare(b, 'es')))
+
+function save(task: Task, patch: TaskPatch) {
+  void guard(() => ws.updateTask(task.id, patch))
+}
 
 function toggleGroup(key: string) {
   const next = new Set(collapsed.value)
@@ -51,7 +68,7 @@ function toggle(task: Task) {
     <div v-for="g in groups" :key="g.key" class="group" :class="{ collapsed: collapsed.has(g.key) }">
       <div class="group-head">
         <button class="caret" aria-label="Plegar" @click="toggleGroup(g.key)"><ChevronDown :size="14" /></button>
-        <StatusPill :name="g.label" :color="g.color ?? '#94a3b8'" />
+        <StatusPill :name="g.label" :color="g.color ?? 'var(--faint)'" />
         <span class="count">{{ g.tasks.length }}</span>
         <button class="icon-btn" title="Añadir tarea" @click="openAdder(g)"><Plus :size="14" /></button>
       </div>
@@ -87,21 +104,37 @@ function toggle(task: Task) {
               <StatusPill :name="task.status_name" :color="task.status_color" small />
             </span>
           </div>
-          <div>
-            <AssigneeStack v-if="task.assignees.length" :users="task.assignees" />
-            <span v-else class="empty-cell"><UserRound :size="14" /></span>
+          <div class="cell-edit" @click.stop>
+            <AssigneePicker :users="task.assignees" :members="view.ctx.members" compact @change="save(task, { assignees: $event })" />
           </div>
-          <div>
-            <TaskMeta v-if="task.due_date" :task="task" show="due" />
-            <span v-else class="empty-cell"><Calendar :size="14" /></span>
+          <div class="cell-edit" @click.stop>
+            <DateTimePicker
+              :model-value="task.due_date"
+              :class="dueState(task)"
+              label="Fecha límite"
+              variant="cell"
+              placeholder="—"
+              @update:model-value="save(task, { due_date: $event || null })"
+            />
           </div>
-          <div>
-            <TaskMeta v-if="task.priority" :task="task" show="priority" />
-            <span v-else class="empty-cell"><Flag :size="14" /></span>
+          <div class="cell-edit" @click.stop>
+            <SelectMenu
+              :model-value="task.priority"
+              :options="priorityOptions"
+              label="Prioridad"
+              variant="cell"
+              @update:model-value="save(task, { priority: Number($event) as Priority })"
+            />
           </div>
-          <div>
-            <TaskMeta v-if="task.tags.length" :task="task" show="tags" />
-            <span v-else class="empty-cell"><Tag :size="14" /></span>
+          <div class="cell-edit" @click.stop>
+            <TagsPicker
+              :model-value="task.tags"
+              :suggestions="allTags"
+              label="Etiquetas"
+              variant="cell"
+              placeholder="—"
+              @update:model-value="save(task, { tags: $event })"
+            />
           </div>
         </div>
         <QuickAdd

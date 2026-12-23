@@ -5,6 +5,7 @@ import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import LineChart from '@/components/charts/LineChart.vue'
 import DateTimePicker from '@/components/ui/DateTimePicker.vue'
 import FormDialog from '@/components/ui/FormDialog.vue'
+import StatusPill from '@/components/ui/StatusPill.vue'
 import { confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
@@ -96,8 +97,8 @@ const daysLeft = computed(() => {
   <div class="page">
     <div class="page-head">
       <div class="chip-list">
-        <button v-for="s in sprints" :key="s.id" class="chip" :class="{ active: s.id === selectedId }" @click="selectedId = s.id">
-          {{ s.name }}<span v-if="isCurrent(s)" class="pill small" style="background: #22c55e">En curso</span>
+        <button v-for="s in sprints" :key="s.id" class="chip sprint-chip" :class="{ active: s.id === selectedId }" @click="selectedId = s.id">
+          {{ s.name }}<StatusPill v-if="isCurrent(s)" name="En curso" color="var(--success)" small />
         </button>
       </div>
       <div class="spacer" />

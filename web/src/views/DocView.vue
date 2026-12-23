@@ -5,6 +5,8 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { Check, CloudOff, FilePlus, FileText, Loader, Trash2, Users } from '@lucide/vue'
 import DocEditor from '@/components/docs/DocEditor.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
@@ -32,6 +34,14 @@ const dirty = ref(false)
 
 const docId = computed(() => Number(route.params.docId))
 const space = computed(() => (doc.value ? ws.findSpace(doc.value.space_id) : null))
+const docListOptions = computed<SelectOption[]>(() => {
+  const s = space.value
+  if (!s) return []
+  return [
+    { value: null, label: `el espacio ${s.name}` },
+    ...s.lists.map((l) => ({ value: l.id, label: `la lista ${l.name}` })),
+  ]
+})
 /** Docs padre, del más alto al inmediato. */
 const ancestors = computed(() => {
   const out: { id: number; title: string }[] = []
@@ -181,6 +191,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
     <div v-if="missing" class="empty">
       <h2>No se encuentra el doc</h2>
       <p>Puede que se haya eliminado o que no tengas acceso.</p>
+      <button class="primary" @click="router.push({ name: 'home' })">Volver al inicio</button>
     </div>
     <article v-else-if="doc" :key="doc.id" class="doc-page">
       <input
@@ -215,13 +226,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             <FileText :size="15" class="muted" />{{ s.title }}
           </RouterLink>
         </div>
-        <label v-if="!doc.parent_id && space" class="doc-place muted small">
-          Está en
-          <select :value="doc.list_id ?? ''" aria-label="Lista del doc" @change="moveToList(($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)">
-            <option value="">el espacio {{ space.name }}</option>
-            <option v-for="l in space.lists" :key="l.id" :value="l.id">la lista {{ l.name }}</option>
-          </select>
-        </label>
+        <div v-if="!doc.parent_id && space" class="doc-place muted small">
+          <span>Está en</span>
+          <SelectMenu
+            :model-value="doc.list_id"
+            :options="docListOptions"
+            label="Lista del doc"
+            variant="inline"
+            @update:model-value="moveToList($event === null || $event === undefined ? null : Number($event))"
+          />
+        </div>
       </div>
       <div v-if="doc.mentions.length" class="doc-mentions">
         <div class="section-title">Tareas mencionadas</div>

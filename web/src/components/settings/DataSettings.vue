@@ -3,6 +3,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CircleCheck, Download, FileUp, Loader, TriangleAlert, Upload } from '@lucide/vue'
+import AppCheckbox from '@/components/ui/AppCheckbox.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { ROLE_LABELS, clickupMinutes, describeCounts, looksLikeElyptiaExport } from '@/lib/importing'
@@ -16,6 +19,10 @@ const router = useRouter()
 
 // ---------- Exportar ----------
 const exportSpace = ref<number | null>(null)
+const exportOptions = computed<SelectOption[]>(() => [
+  { value: null, label: 'Todos mis espacios' },
+  ...ws.tree.map((s) => ({ value: s.id, label: s.name })),
+])
 
 // ---------- Importar un archivo ----------
 type FileState =
@@ -26,6 +33,22 @@ const busy = ref(false)
 const csvSpace = ref<number | null>(ws.tree[0]?.id ?? null)
 const csvList = ref<number | null>(null)
 const csvSpaceTree = computed(() => ws.tree.find((s) => s.id === csvSpace.value) ?? null)
+const csvSpaceOptions = computed<SelectOption[]>(() => ws.tree.map((s) => ({ value: s.id, label: s.name })))
+const csvListOptions = computed<SelectOption[]>(() => [
+  { value: null, label: 'Según la columna «Lista» (crea las que falten)' },
+  ...(csvSpaceTree.value?.lists ?? []).map((l) => ({ value: l.id, label: l.name })),
+])
+function asNullableNumber(v: unknown): number | null {
+  return v === null || v === undefined || v === '' ? null : Number(v)
+}
+function setCsvSpace(v: unknown) {
+  csvSpace.value = asNullableNumber(v)
+  onCsvTarget()
+}
+function setCsvList(v: unknown) {
+  csvList.value = asNullableNumber(v)
+  onCsvTarget()
+}
 // Los espacios pueden llegar después de abrir la página: el primero por defecto.
 watch(
   () => ws.tree,
@@ -110,6 +133,16 @@ let poll: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(poll))
 
 const team = computed(() => cuPreview.value?.teams.find((t) => t.id === cuTeam.value) ?? null)
+const cuTeamOptions = computed<SelectOption[]>(() =>
+  (cuPreview.value?.teams ?? []).map((t) => ({ value: t.id, label: t.name })),
+)
+function setCuTeam(v: unknown) {
+  cuTeam.value = v === null || v === undefined ? null : String(v)
+  cuSpaces.value = team.value?.spaces.map((s) => s.id) ?? []
+}
+function toggleCuSpace(id: string, on: boolean) {
+  cuSpaces.value = on ? [...new Set([...cuSpaces.value, id])] : cuSpaces.value.filter((x) => x !== id)
+}
 const chosen = computed(() => team.value?.spaces.filter((s) => cuSpaces.value.includes(s.id)) ?? [])
 const minutes = computed(() => clickupMinutes(chosen.value, cuComments.value, cuDocs.value))
 
@@ -168,13 +201,16 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
   <section class="card-section">
     <h2>Exportar</h2>
     <p class="muted">Tus datos son tuyos: descárgalos cuando quieras, de un espacio o de todos.</p>
-    <label class="data-scope">
-      Qué exportar
-      <select v-model="exportSpace" class="inline-input">
-        <option :value="null">Todos mis espacios</option>
-        <option v-for="s in ws.tree" :key="s.id" :value="s.id">{{ s.name }}</option>
-      </select>
-    </label>
+    <div class="data-scope">
+      <span>Qué exportar</span>
+      <SelectMenu
+        :model-value="exportSpace"
+        :options="exportOptions"
+        label="Qué exportar"
+        variant="inline"
+        @update:model-value="exportSpace = asNullableNumber($event)"
+      />
+    </div>
     <div class="data-options">
       <a class="data-option" :href="api.exportUrl('json', exportSpace)" download>
         <Download :size="18" /><strong>Copia completa (JSON)</strong>
@@ -232,15 +268,10 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
       <div v-if="!file.result" class="import-box">
         <p><strong>{{ file.name }}</strong></p>
         <div class="form-grid">
-          <label for="csv-space">Espacio</label>
-          <select id="csv-space" v-model="csvSpace" @change="onCsvTarget">
-            <option v-for="s in ws.tree" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
-          <label for="csv-list">Lista</label>
-          <select id="csv-list" v-model="csvList" @change="onCsvTarget">
-            <option :value="null">Según la columna «Lista» (crea las que falten)</option>
-            <option v-for="l in csvSpaceTree?.lists ?? []" :key="l.id" :value="l.id">{{ l.name }}</option>
-          </select>
+          <label>Espacio</label>
+          <SelectMenu :model-value="csvSpace" :options="csvSpaceOptions" label="Espacio" @update:model-value="setCsvSpace" />
+          <label>Lista</label>
+          <SelectMenu :model-value="csvList" :options="csvListOptions" label="Lista" @update:model-value="setCsvList" />
         </div>
         <p v-if="file.error" class="form-error" role="alert">{{ file.error }}</p>
         <template v-if="file.preview">
@@ -309,20 +340,27 @@ const fmtSeconds = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} mi
     <template v-else-if="!cuJob">
       <p>Conectado como <strong>{{ cuPreview.user.username }}</strong> ({{ cuPreview.user.email }}).</p>
       <div class="form-grid">
-        <label for="cu-team">Workspace</label>
-        <select id="cu-team" v-model="cuTeam" @change="cuSpaces = team?.spaces.map((s) => s.id) ?? []">
-          <option v-for="t in cuPreview.teams" :key="t.id" :value="t.id">{{ t.name }}</option>
-        </select>
+        <label>Workspace</label>
+        <SelectMenu :model-value="cuTeam" :options="cuTeamOptions" label="Workspace" @update:model-value="setCuTeam" />
       </div>
       <fieldset class="token-spaces">
         <legend>Espacios</legend>
-        <label v-for="s in team?.spaces ?? []" :key="s.id" class="toggle">
-          <input v-model="cuSpaces" type="checkbox" :value="s.id" />{{ s.name }}
-          <span class="muted small">· {{ s.lists }} {{ s.lists === 1 ? 'lista' : 'listas' }}, {{ s.tasks }} {{ s.tasks === 1 ? 'tarea' : 'tareas' }}</span>
-        </label>
+        <div class="check-list">
+          <AppCheckbox
+            v-for="s in team?.spaces ?? []"
+            :key="s.id"
+            :model-value="cuSpaces.includes(s.id)"
+            @update:model-value="toggleCuSpace(s.id, $event)"
+          >
+            {{ s.name }}
+            <span class="muted small">· {{ s.lists }} {{ s.lists === 1 ? 'lista' : 'listas' }}, {{ s.tasks }} {{ s.tasks === 1 ? 'tarea' : 'tareas' }}</span>
+          </AppCheckbox>
+        </div>
       </fieldset>
-      <label class="toggle"><input v-model="cuComments" type="checkbox" />Comentarios (más lento: una consulta por tarea)</label>
-      <label class="toggle"><input v-model="cuDocs" type="checkbox" />Docs</label>
+      <div class="check-list">
+        <AppCheckbox v-model="cuComments" label="Comentarios (más lento: una consulta por tarea)" />
+        <AppCheckbox v-model="cuDocs" label="Docs" />
+      </div>
       <p class="hint">
         ClickUp permite unas 100 consultas por minuto: tardará unos {{ minutes }} min. Puedes seguir usando Elyptia mientras.
         Las tareas asignadas a otras personas se importan sin responsable.

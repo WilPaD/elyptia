@@ -38,6 +38,7 @@ import StatusDot from '@/components/ui/StatusDot.vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
 import TagsPicker from '@/components/ui/TagsPicker.vue'
 import TimeInput from '@/components/ui/TimeInput.vue'
+import TimeLogButton from '@/components/ui/TimeLogButton.vue'
 import FieldCreator from './FieldCreator.vue'
 import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete, dialogState } from '@/composables/dialog'
@@ -45,7 +46,7 @@ import { useTaskNav } from '@/composables/navigation'
 import { guard, toast } from '@/composables/toast'
 import { describeActivity } from '@/lib/activityText'
 import { api } from '@/lib/api'
-import { colorFor, fmtClock, fmtDateTime, fmtDuration, PRIORITIES } from '@/lib/format'
+import { colorFor, fmtClock, fmtDateTime, fmtDuration, parseDurationMinutes, PRIORITIES } from '@/lib/format'
 import { fieldsForList } from '@/lib/types'
 import type { Comment, Freq, List, Priority, SpaceTree, Sprint, Task, TaskDetail, TaskPatch } from '@/lib/types'
 import { reminderPresets, toIsoWithZone } from '@/lib/reminders'
@@ -378,11 +379,13 @@ async function toggleTimer() {
 
 async function logTime() {
   if (!task.value) return
-  const raw = await ask('¿Cuántos minutos registrar? (p. ej. 45 o 1:30)')
+  const raw = await ask('¿Cuánto tiempo registrar? (p. ej. 45, 1:30 o 1h 24m)')
   if (!raw) return
-  const m = /^(\d+):(\d{1,2})$/.exec(raw.trim())
-  const minutes = m ? Number(m[1]) * 60 + Number(m[2]) : Math.round(Number(raw.replace(',', '.')))
-  if (!minutes || minutes < 1) return
+  const minutes = parseDurationMinutes(raw)
+  if (minutes === null) {
+    toast('No se reconoce el tiempo. Prueba con 45 min, 1:30 o 1h 24m.', 'error')
+    return
+  }
   await guard(() => api.addTime(task.value!.id, { minutes }))
   await ws.loadTasks()
   await load()
@@ -471,14 +474,14 @@ onBeforeUnmount(() => {
     <div v-if="task" class="modal" role="dialog" aria-modal="true" :aria-label="task.title">
       <div class="modal-top">
         <template v-if="location">
-          <span class="crumb">
+          <span class="crumb crumb-space">
             <AvatarBadge :name="location.space.name" :color="location.space.color" />{{ location.space.name }}
           </span>
           <template v-if="location.folder">
-            <span class="sep">/</span><span class="crumb">{{ location.folder.name }}</span>
+            <span class="sep">/</span><span class="crumb crumb-folder">{{ location.folder.name }}</span>
           </template>
           <span class="sep">/</span>
-          <span class="crumb"><ListIcon :size="14" />{{ location.list.name }}</span>
+          <span class="crumb crumb-list"><ListIcon :size="14" />{{ location.list.name }}</span>
         </template>
         <template v-if="task.parent_id">
           <span class="sep">/</span>
@@ -525,7 +528,14 @@ onBeforeUnmount(() => {
           <div class="fields">
             <div class="field">
               <span class="flabel"><Circle :size="15" />Estado</span>
-              <span><StatusPill :name="task.status_name" :color="task.status_color" /></span>
+              <SelectMenu
+                class="field-status"
+                :model-value="task.status_id"
+                :options="statusOptions"
+                label="Estado"
+                variant="status"
+                @update:model-value="save({ status_id: Number($event) })"
+              />
             </div>
             <div class="field">
               <span class="flabel"><UserRound :size="15" />Responsables</span>
@@ -624,10 +634,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="field">
               <span class="flabel"><Timer :size="15" />Tiempo</span>
-              <span class="time-cell">
-                <span>{{ task.time_spent ? fmtDuration(task.time_spent) : '—' }}</span>
-                <button class="link" @click="logTime">Registrar</button>
-              </span>
+              <span class="time-slot"><TimeLogButton :seconds="task.time_spent" @log="logTime" /></span>
             </div>
             <div v-for="f in taskFields" :key="f.id" class="field">
               <span class="flabel"><Hash :size="15" />{{ f.name }}</span>
@@ -707,34 +714,52 @@ onBeforeUnmount(() => {
           <div class="reminders">
             <div v-for="r in task.reminders" :key="r.id" class="reminder">
               <Bell :size="13" class="muted" />
-              <strong v-if="r.before_days !== null && r.before_days !== undefined">{{ relativeLabel(r) }}</strong>
-              <strong v-else>{{ fmtDateTime(r.remind_at) }}</strong>
-              <span v-if="r.before_days !== null && r.before_days !== undefined" class="muted small">({{ fmtDateTime(r.remind_at) }})</span>
-              <span v-if="r.note" class="muted">— {{ r.note }}</span>
+              <div class="reminder-main">
+                <div class="reminder-when">
+                  <strong v-if="r.before_days !== null && r.before_days !== undefined">{{ relativeLabel(r) }}</strong>
+                  <strong v-else>{{ fmtDateTime(r.remind_at) }}</strong>
+                  <span v-if="r.before_days !== null && r.before_days !== undefined" class="muted small">({{ fmtDateTime(r.remind_at) }})</span>
+                </div>
+                <span v-if="r.note" class="reminder-note">{{ r.note }}</span>
+              </div>
               <button class="icon-btn danger" title="Quitar recordatorio" @click="deleteReminder(r.id)"><X :size="13" /></button>
             </div>
-            <div class="reminder-add">
-              <button v-for="p in presets" :key="p.label" class="chip" @click="addReminder(p.at)">{{ p.label }}</button>
-              <DateTimePicker
-                v-model="reminderAt"
-                mode="datetime"
-                label="Fecha y hora del recordatorio"
-                placeholder="Fecha y hora"
-              />
-              <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
-              <button class="ghost reminder-btn" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
+
+            <div class="reminder-add reminder-composer">
+              <div class="reminder-composer-head"><Bell :size="13" />Recordatorio puntual</div>
+              <div class="reminder-presets">
+                <button v-for="p in presets" :key="p.label" class="chip" @click="addReminder(p.at)">{{ p.label }}</button>
+              </div>
+              <div class="reminder-controls">
+                <DateTimePicker
+                  v-model="reminderAt"
+                  mode="datetime"
+                  label="Fecha y hora del recordatorio"
+                  placeholder="Fecha y hora"
+                />
+                <input v-model="reminderNote" placeholder="Nota (opcional)" aria-label="Nota" @keydown.enter="addReminder()" />
+                <button class="ghost reminder-btn" :disabled="!reminderAt" @click="addReminder()"><Plus :size="13" />Añadir</button>
+              </div>
             </div>
-            <div v-if="task.due_date" class="reminder-add">
-              <span class="muted small">Antes de la fecha límite:</span>
-              <button class="chip" @click="addRelativeReminder(0)">El día que vence</button>
-              <button class="chip" @click="addRelativeReminder(1)">1 día antes</button>
-              <button class="chip" @click="addRelativeReminder(7)">1 semana antes</button>
-              <input v-model.number="relDays" type="number" min="0" max="365" style="width: 64px" aria-label="Días antes" />
-              <span class="muted small">días antes, a las</span>
-              <TimeInput v-model="relTime" label="Hora" />
-              <button class="ghost reminder-btn" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
+
+            <div v-if="task.due_date" class="reminder-add reminder-composer">
+              <div class="reminder-composer-head"><CalendarClock :size="13" />Antes de la fecha límite</div>
+              <div class="reminder-presets">
+                <button class="chip" @click="addRelativeReminder(0)">El día que vence</button>
+                <button class="chip" @click="addRelativeReminder(1)">1 día antes</button>
+                <button class="chip" @click="addRelativeReminder(7)">1 semana antes</button>
+              </div>
+              <div class="reminder-controls">
+                <label class="reminder-days">
+                  <input v-model.number="relDays" type="number" min="0" max="365" aria-label="Días antes" />
+                  <span class="muted">días antes, a las</span>
+                </label>
+                <TimeInput v-model="relTime" label="Hora" />
+                <button class="ghost reminder-btn" @click="addRelativeReminder()"><Plus :size="13" />Añadir</button>
+              </div>
             </div>
-            <p class="muted small" style="margin: 0">
+
+            <p class="muted small reminder-help">
               Llegan a tu bandeja y, si los configuras en Ajustes → Notificaciones, a ntfy, Telegram o el escritorio. Los
               relativos a la fecha límite la siguen si cambia y vuelven cuando la tarea se repite.
             </p>
@@ -757,18 +782,22 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-if="task.time_entries.length">
-            <div class="section-title"><Timer :size="16" />Registros de tiempo</div>
-            <div class="subtasks">
-              <div v-for="e in task.time_entries" :key="e.id" class="subtask">
-                <span class="name">
-                  <strong>{{ e.ended_at ? fmtDuration(e.duration) : 'En marcha' }}</strong>
-                  <span class="muted small"> · {{ e.user_name }} · {{ fmtDateTime(e.started_at) }}</span>
-                  <span v-if="e.via" class="via">vía {{ e.via }}</span>
-                  <span v-if="e.note" class="muted"> — {{ e.note }}</span>
-                </span>
+            <div class="section-title"><Timer :size="16" />Registros de tiempo <span class="count">{{ task.time_entries.length }}</span></div>
+            <div class="time-entries">
+              <div v-for="e in task.time_entries" :key="e.id" class="time-entry" :class="{ running: !e.ended_at }">
+                <span class="time-entry-duration">{{ e.ended_at ? fmtDuration(e.duration) : 'En marcha' }}</span>
+                <div class="time-entry-main">
+                  <div class="time-entry-meta">
+                    <span>{{ e.user_name }}</span>
+                    <span class="time-entry-sep">·</span>
+                    <span>{{ fmtDateTime(e.started_at) }}</span>
+                    <span v-if="e.via" class="via">vía {{ e.via }}</span>
+                  </div>
+                  <p v-if="e.note" class="time-entry-note">{{ e.note }}</p>
+                </div>
                 <button
                   v-if="e.user_id === session.user?.id && e.ended_at"
-                  class="icon-btn danger"
+                  class="icon-btn danger time-entry-del"
                   title="Borrar registro"
                   @click="deleteEntry(e.id)"
                 >

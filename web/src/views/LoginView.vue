@@ -53,8 +53,9 @@ async function submit() {
       </label>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button class="primary wide" :disabled="busy">Entrar</button>
-      <p class="hint center">
-        ¿Olvidaste la contraseña? En el servidor: <code>elyptia-server user passwd &lt;usuario&gt;</code>
+      <p class="hint center auth-help">
+        ¿Olvidaste la contraseña? En el servidor:
+        <code>elyptia-server user passwd &lt;usuario&gt;</code>
       </p>
     </form>
   </div>

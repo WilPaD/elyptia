@@ -4,6 +4,8 @@
 import { computed, ref, watch } from 'vue'
 import { Pencil, Plus, Trash2, X } from '@lucide/vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -25,6 +27,10 @@ const listId = ref<number | null>(null)
 const addOpen = ref(false)
 
 const space = computed(() => ws.findSpace(props.spaceId))
+const scopeOptions = computed<SelectOption[]>(() => [
+  { value: null, label: 'Todo el espacio' },
+  ...(space.value?.lists ?? []).map((l) => ({ value: l.id, label: l.name })),
+])
 const active = computed(() => dashboards.value.find((d) => d.id === activeId.value) ?? null)
 const widgets = computed<Widget[]>(() => active.value?.widgets ?? DEFAULT_WIDGETS)
 
@@ -126,10 +132,13 @@ const titleOf = (w: Widget) => {
         <button class="chip" title="Nuevo panel" @click="newDashboard"><Plus :size="13" />Panel</button>
       </div>
       <div class="spacer" />
-      <select v-model="listId" class="inline-input" aria-label="Ámbito">
-        <option :value="null">Todo el espacio</option>
-        <option v-for="l in space?.lists ?? []" :key="l.id" :value="l.id">{{ l.name }}</option>
-      </select>
+      <SelectMenu
+        :model-value="listId"
+        :options="scopeOptions"
+        label="Ámbito"
+        variant="inline"
+        @update:model-value="listId = $event === null || $event === undefined ? null : Number($event)"
+      />
       <PopoverMenu v-model:open="addOpen" width="230px" align="right">
         <template #trigger>
           <button class="ghost" @click="addOpen = !addOpen"><Plus :size="14" />Widget</button>
@@ -164,6 +173,10 @@ const titleOf = (w: Widget) => {
         <DashboardWidget :widget="w" :stats="stats" :space-id="spaceId" :panel-list="listId" />
       </section>
     </div>
-    <p v-if="stats && !widgets.length" class="muted">Este panel está vacío. Añade widgets con el botón «Widget».</p>
+    <div v-if="stats && !widgets.length" class="empty">
+      <h2>Panel sin widgets</h2>
+      <p>Este panel está vacío. Añade un widget para ver resúmenes, gráficos o tareas vencidas.</p>
+      <button class="primary" @click="addOpen = true"><Plus :size="14" />Añadir widget</button>
+    </div>
   </div>
 </template>

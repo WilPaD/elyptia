@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { ExternalLink } from '@lucide/vue'
 import type { CustomField, Member } from '@/lib/types'
+import AppCheckbox from './AppCheckbox.vue'
 import DateTimePicker from './DateTimePicker.vue'
 import SelectMenu from './SelectMenu.vue'
 import type { SelectOption } from './select'
@@ -45,7 +46,7 @@ const selectOptions = computed<SelectOption[]>(() => {
 const selectedValue = computed(() =>
   props.value === null || props.value === undefined ? '' : (props.value as string | number),
 )
-function onSelect(v: string | number) {
+function onSelect(v: string | number | null | undefined) {
   if (v === '') emit('change', null)
   else emit('change', typeof v === 'number' ? v : Number(v))
 }
@@ -65,11 +66,12 @@ function relationText(v: unknown): string {
       :variant="variant"
       @update:model-value="onSelect"
     />
-    <input
+    <AppCheckbox
       v-else-if="field.kind === 'checkbox'"
-      type="checkbox"
-      :checked="value === true"
-      @change="emit('change', ($event.target as HTMLInputElement).checked ? true : null)"
+      :model-value="value === true"
+      :aria-label="field.name"
+      :size="variant === 'cell' ? 'sm' : 'md'"
+      @update:model-value="emit('change', $event ? true : null)"
     />
     <DateTimePicker
       v-else-if="field.kind === 'date'"
