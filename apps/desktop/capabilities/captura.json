@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "captura-remota",
+  "description": "Permite arrastrar la ventana de captura rápida desde su cabecera propia.",
+  "windows": ["capture"],
+  "remote": {
+    "urls": ["http://*", "http://*:*/*", "https://*", "https://*:*/*"]
+  },
+  "permissions": ["core:window:allow-start-dragging"]
+}

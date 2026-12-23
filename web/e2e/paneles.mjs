@@ -34,7 +34,7 @@ const text = (sel) => ev(`[...document.querySelectorAll(${J(sel)})].map(e => e.t
 
 await send('Runtime.enable'); await send('DOM.enable')
 await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
-await send('Page.navigate', { url: base + '/login' }); await sleep(1000)
+await send('Page.navigate', { url: base + '/login' }); for (let i = 0; i < 60 && !(await ev("document.querySelectorAll('form.auth-card input').length >= 2")); i++) await sleep(200)
 await ev(`(() => { const i = document.querySelectorAll('form.auth-card input'); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }; set(i[0], 'wilbert'); set(i[1], 'contraseña-segura') })()`)
 await ev(`document.querySelector('form.auth-card button').click()`); await sleep(1500)
 await send('Page.navigate', { url: base + '/settings/data' }); await sleep(1200)
@@ -51,7 +51,8 @@ const card = (title) => `[...document.querySelectorAll('.wcard')].find(c => c.qu
 const before = await ev(`${card('Por estado')}.textContent`)
 await ev(`${card('Por estado')}.querySelector('button[title="Configurar widget"]').click()`); await sleep(300)
 await typeInto('.stack-form input[placeholder="Cualquiera"]', 'web')
-await ev(`(() => { const s = [...document.querySelectorAll('.stack-form select')].find(s => [...s.options].some(o => o.value === 'md')); s.value = 'md'; s.dispatchEvent(new Event('change')) })()`)
+await ev(`document.querySelector('.stack-form button[aria-label="Tamaño"]').click()`); await sleep(250)
+await ev(`document.querySelector('.select-pop [role=option][data-value="md"]').click()`); await sleep(250)
 await typeInto('.stack-form input:not([placeholder="Cualquiera"])', 'Estado de lo web')
 await clickText('.stack-form button', 'Guardar'); await sleep(1500)
 const dash = await api('/spaces/1/dashboards')

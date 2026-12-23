@@ -4,6 +4,11 @@ App de escritorio de Elyptia. Elige el archivo de tu sistema: el **instalador**,
 Incluye espacios de trabajo aislados, miembros, roles, permisos concedibles, grupos de usuarios y
 paneles de administración del workspace y de cada espacio.
 
+La versión 0.3.0 añade la identidad visual «Observatorio editorial», temas claros y oscuros, la
+tipografía Inter, controles propios (selectores, fechas, etiquetas, responsables y tiempo),
+edición rápida en listas, tablas, tablero y calendario, vistas móviles más cómodas, captura rápida
+sin marco y una app de escritorio con ventana y bandeja propias.
+
 | Sistema | Instalador | Portable (sin instalar) |
 |---|---|---|
 | **Windows** (64 bits) | `…_x64-setup.exe` o `…_x64_es-ES.msi` | `…_windows_x64_portable.exe` |

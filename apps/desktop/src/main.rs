@@ -441,7 +441,11 @@ fn open_capture(app: &AppHandle) {
         let hider = app.clone();
         let built = WebviewWindowBuilder::new(&app, CAPTURE, WebviewUrl::External(url))
             .title("Captura rápida · Elyptia")
-            .inner_size(620.0, 118.0)
+            .inner_size(620.0, 136.0)
+            // Sin marco del sistema: la interfaz dibuja su propia cabecera, bordes y esquinas.
+            .transparent(true)
+            .decorations(false)
+            .maximizable(false)
             .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true)

@@ -9,7 +9,7 @@ import { ask, confirmDelete } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { positionBetween } from '@/lib/format'
-import type { List, Status, Task } from '@/lib/types'
+import type { List, Status, Task, TaskPatch } from '@/lib/types'
 import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
 
@@ -46,6 +46,10 @@ function onEnd(evt: SortableEvent) {
 
 function create(status: Status, title: string) {
   void guard(() => ws.createTask({ list_id: props.list.id, title, status_id: status.id }))
+}
+
+function save(task: Task, patch: TaskPatch) {
+  void guard(() => ws.updateTask(task.id, patch))
 }
 
 async function addStatus() {
@@ -91,7 +95,15 @@ async function removeStatus(s: Status) {
         @start="dragging = true"
         @end="onEnd"
       >
-        <TaskCard v-for="t in columns[s.id]" :key="t.id" :task="t" @click="openTask(t.id)" />
+        <TaskCard
+          v-for="t in columns[s.id]"
+          :key="t.id"
+          :task="t"
+          :statuses="list.statuses"
+          :members="view.ctx.members"
+          @click="openTask(t.id)"
+          @change="save(t, $event)"
+        />
       </VueDraggable>
       <QuickAdd @submit="create(s, $event)" />
     </div>

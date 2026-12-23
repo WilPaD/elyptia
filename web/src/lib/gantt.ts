@@ -34,6 +34,20 @@ export function visibleRange(tasks: Pick<Task, 'start_date' | 'due_date'>[], tod
 
 export type DragMode = 'move' | 'start' | 'end'
 
+/** Ancho mínimo (px) para dibujar la etiqueta dentro de la barra. */
+export const GANTT_LABEL_MIN_WIDTH = 96
+/** Hueco mínimo (px) a un lado para sacar la etiqueta fuera de una barra corta. */
+export const GANTT_LABEL_ROOM = 120
+export type GanttLabelPlacement = 'inside' | 'right' | 'left' | 'none'
+
+/** Dónde colocar el título de una barra: dentro si cabe; si no, a un lado con hueco. */
+export function labelPlacement(barWidth: number, barLeft: number, timelineWidth: number): GanttLabelPlacement {
+  if (barWidth >= GANTT_LABEL_MIN_WIDTH) return 'inside'
+  if (timelineWidth - (barLeft + barWidth) >= GANTT_LABEL_ROOM) return 'right'
+  if (barLeft >= GANTT_LABEL_ROOM) return 'left'
+  return 'none'
+}
+
 /**
  * Nuevas fechas tras arrastrar `delta` días.
  * - move: desplaza el intervalo entero.

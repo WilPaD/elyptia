@@ -5,11 +5,12 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { CalendarRange, ChevronLeft, ChevronRight, Plus } from '@lucide/vue'
 import StatusPill from '@/components/ui/StatusPill.vue'
+import TaskQuickEdit from '@/components/ui/TaskQuickEdit.vue'
 import { ask } from '@/composables/dialog'
 import { dragging, useTaskNav } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { fmtDate, localToday, priorityInfo } from '@/lib/format'
-import type { List, Task } from '@/lib/types'
+import type { List, Task, TaskPatch } from '@/lib/types'
 import { addDays, daysBetween } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
 import { useWorkspace } from '@/stores/workspace'
@@ -161,6 +162,10 @@ async function createOn(day: string) {
   }
 }
 
+function save(task: Task, patch: TaskPatch) {
+  void guard(() => ws.updateTask(task.id, patch))
+}
+
 // ---------- Arrastrar ----------
 
 const drag = ref<{ task: Task; x: number; y: number; moved: boolean; from: string | null } | null>(null)
@@ -296,10 +301,11 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
               </button>
             </div>
             <div class="cal-items">
-              <button
+              <div
                 v-for="t in visible(day)"
                 :key="t.id"
-                type="button"
+                role="button"
+                tabindex="0"
                 class="cal-event"
                 :class="{ done: t.is_done, dragging: drag?.moved && drag.task.id === t.id }"
                 :style="{ '--c': t.status_color }"
@@ -309,8 +315,8 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
                 :data-task-list="t.list_id"
                 @pointerdown.prevent="onPointerDown($event, t, day)"
                 @click.stop
-                @keydown.enter.prevent="openTask(t.id)"
-                @keydown.space.prevent="openTask(t.id)"
+                @keydown.enter.self.prevent="openTask(t.id)"
+                @keydown.space.self.prevent="openTask(t.id)"
               >
                 <span class="cal-event-dot" aria-hidden="true" />
                 <span class="cal-event-title">{{ t.title }}</span>
@@ -320,7 +326,15 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
                   class="cal-event-range"
                   aria-hidden="true"
                 />
-              </button>
+                <TaskQuickEdit
+                  :task="t"
+                  :statuses="list.statuses"
+                  :members="view.ctx.members"
+                  :label="`Edición rápida de ${t.title}`"
+                  @change="save(t, $event)"
+                  @open="openTask(t.id)"
+                />
+              </div>
               <button
                 v-if="extra(day)"
                 type="button"
@@ -344,14 +358,20 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
         </div>
         <p v-if="!selectedTasks.length" class="hint">Sin tareas para este día. Pulsa + en el calendario para crear una.</p>
         <div v-else class="cal-agenda">
-          <button
+          <div
             v-for="t in selectedTasks"
             :key="t.id"
-            type="button"
+            role="button"
+            tabindex="0"
             class="cal-agenda-item"
             :class="{ done: t.is_done }"
             :style="{ '--c': t.status_color }"
+            :data-task-id="t.id"
+            :data-task-title="t.title"
+            :data-task-list="t.list_id"
             @click="openTask(t.id)"
+            @keydown.enter.self.prevent="openTask(t.id)"
+            @keydown.space.self.prevent="openTask(t.id)"
           >
             <span class="cal-agenda-dot" aria-hidden="true" />
             <span class="cal-agenda-main">
@@ -362,7 +382,15 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
                 <span v-if="rangeText(t)">{{ rangeText(t) }}</span>
               </span>
             </span>
-          </button>
+            <TaskQuickEdit
+              :task="t"
+              :statuses="list.statuses"
+              :members="view.ctx.members"
+              :label="`Edición rápida de ${t.title}`"
+              @change="save(t, $event)"
+              @open="openTask(t.id)"
+            />
+          </div>
         </div>
       </section>
 
@@ -373,10 +401,11 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
         <p v-if="unscheduled.length" class="hint">Arrástralas a un día para programarlas.</p>
         <p v-else class="hint">Todas las tareas tienen fecha.</p>
         <div v-if="unscheduled.length" class="cal-loose-list">
-          <button
+          <div
             v-for="t in unscheduled"
             :key="t.id"
-            type="button"
+            role="button"
+            tabindex="0"
             class="cal-loose-item"
             :style="{ '--c': t.status_color }"
             :title="taskTooltip(t)"
@@ -385,12 +414,20 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onPointerMove)
             :data-task-list="t.list_id"
             @pointerdown.prevent="onPointerDown($event, t, null)"
             @click.stop
-            @keydown.enter.prevent="openTask(t.id)"
-            @keydown.space.prevent="openTask(t.id)"
+            @keydown.enter.self.prevent="openTask(t.id)"
+            @keydown.space.self.prevent="openTask(t.id)"
           >
             <span class="cal-agenda-dot" aria-hidden="true" />
             <span class="cal-loose-title">{{ t.title }}</span>
-          </button>
+            <TaskQuickEdit
+              :task="t"
+              :statuses="list.statuses"
+              :members="view.ctx.members"
+              :label="`Edición rápida de ${t.title}`"
+              @change="save(t, $event)"
+              @open="openTask(t.id)"
+            />
+          </div>
         </div>
       </section>
 

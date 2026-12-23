@@ -238,11 +238,11 @@ export function groupTasks(tasks: Task[], group: GroupBy, ctx: Ctx, showClosed =
       const bucket = (t: Task) =>
         !t.due_date ? 4 : t.due_date < ctx.today ? 0 : t.due_date === ctx.today ? 1 : t.due_date <= week ? 2 : 3
       const defs = [
-        ['Vencidas', '#e5484d'],
-        ['Hoy', '#f5a524'],
-        ['Próximos 7 días', '#3b82f6'],
-        ['Más adelante', '#64748b'],
-        ['Sin fecha', '#a1a7b0'],
+        ['Vencidas', 'var(--danger)'],
+        ['Hoy', 'var(--warning)'],
+        ['Próximos 7 días', 'var(--accent)'],
+        ['Más adelante', 'var(--muted)'],
+        ['Sin fecha', 'var(--faint)'],
       ] as const
       return defs.map(([label, color], i) => ({
         key: `d${i}`,

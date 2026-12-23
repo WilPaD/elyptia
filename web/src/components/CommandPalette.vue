@@ -22,6 +22,8 @@ interface Item {
   label: string
   hint?: string
   icon: unknown
+  /** Muestra de colores para los comandos de tema. */
+  swatches?: string[]
   task?: Task
   chips?: string[]
   run: () => void | Promise<void>
@@ -220,6 +222,7 @@ const items = computed<Item[]>(() => {
       id: `a-theme-${t.id}`,
       section: 'Tema',
       label: `Tema ${t.label}`,
+      swatches: t.swatches[prefs.mode].slice(0, 3),
       icon: Palette,
       run: () => {
         prefs.setPalette(t.id)
@@ -284,7 +287,10 @@ function sectionStart(i: number) {
             @mouseenter="selected = i"
             @click="item.run()"
           >
-            <component :is="item.icon" :size="15" class="palette-icon" />
+            <span v-if="item.swatches" class="theme-swatches palette-swatches" aria-hidden="true">
+              <i v-for="c in item.swatches" :key="c" :style="{ background: c }" />
+            </span>
+            <component :is="item.icon" v-else :size="15" class="palette-icon" />
             <span class="palette-label">{{ item.label }}</span>
             <span v-for="c in item.chips ?? []" :key="c" class="palette-chip">{{ c }}</span>
             <StatusPill v-if="item.task" :name="item.task.status_name" :color="item.task.status_color" small />

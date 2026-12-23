@@ -5,6 +5,8 @@ import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 interface FloatingOptions {
   minWidth?: number
   gap?: number
+  /** Selector de paneles anidados cuyos clics/scroll no deben cerrar este panel. */
+  ignore?: string
 }
 
 export function useFloatingMenu(
@@ -42,13 +44,18 @@ export function useFloatingMenu(
     }
   }
 
+  function isInIgnored(target: EventTarget | null): boolean {
+    return !!opts.ignore && target instanceof Element && !!target.closest(opts.ignore)
+  }
   function onPointer(e: MouseEvent) {
     const node = e.target as Node | null
     if (node && (trigger.value?.contains(node) || panel.value?.contains(node))) return
+    if (isInIgnored(e.target)) return
     open.value = false
   }
   function onKey(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !open.value) return
+    if (isInIgnored(e.target)) return
     e.preventDefault()
     e.stopPropagation()
     open.value = false
@@ -61,6 +68,7 @@ export function useFloatingMenu(
     if (!open.value) return
     const target = e.target
     if (target instanceof Node && panel.value?.contains(target)) return
+    if (isInIgnored(target as EventTarget | null)) return
     open.value = false
   }
   function bind() {

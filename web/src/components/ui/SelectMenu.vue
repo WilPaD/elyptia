@@ -7,20 +7,21 @@ import type { SelectOption } from './select'
 
 const props = withDefaults(
   defineProps<{
-    modelValue: string | number | null
+    modelValue: string | number | null | undefined
     options: SelectOption[]
     label: string
     placeholder?: string
-    variant?: 'field' | 'cell' | 'status'
+    variant?: 'field' | 'inline' | 'cell' | 'status'
     searchable?: boolean
     disabled?: boolean
     menuWidth?: number
   }>(),
   { placeholder: '—', variant: 'field', searchable: false, disabled: false },
 )
-const emit = defineEmits<{ 'update:modelValue': [value: string | number] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string | number | null | undefined] }>()
 
 const open = ref(false)
+const teleportTo = ref<HTMLElement | string>('body')
 const query = ref('')
 const highlight = ref(0)
 const trigger = ref<HTMLElement | null>(null)
@@ -42,6 +43,8 @@ watch(filtered, () => {
 
 async function show() {
   if (props.disabled) return
+  // Dentro de un <dialog> nativo (top layer) el menú debe vivir ahí para quedar por encima.
+  teleportTo.value = trigger.value?.closest('dialog') ?? 'body'
   query.value = ''
   open.value = true
   const selected = filtered.value.findIndex((o) => String(o.value) === String(props.modelValue))
@@ -63,6 +66,9 @@ function close(refocus = true) {
 function toggle() {
   if (open.value) close()
   else void show()
+}
+function optionKey(o: SelectOption): string {
+  return `${typeof o.value}:${String(o.value)}`
 }
 function choose(o: SelectOption) {
   if (o.disabled) return
@@ -127,12 +133,13 @@ function onPanelKey(e: KeyboardEvent) {
           class="select-ico"
           :style="{ color: current.color }"
         />
-        <span class="select-label">{{ current?.label ?? placeholder }}</span>
+        <span v-else-if="current?.color" class="select-dot" :style="{ background: current.color }" />
+        <span class="select-label">{{ current?.triggerLabel ?? current?.label ?? placeholder }}</span>
       </span>
       <ChevronDown :size="14" class="select-caret" />
     </button>
 
-    <Teleport to="body">
+    <Teleport :to="teleportTo">
       <div
         v-if="open"
         ref="panel"
@@ -155,7 +162,7 @@ function onPanelKey(e: KeyboardEvent) {
           />
         </div>
         <div class="select-list">
-          <template v-for="(o, i) in filtered" :key="o.value">
+          <template v-for="(o, i) in filtered" :key="optionKey(o)">
             <div v-if="o.group && (i === 0 || filtered[i - 1]?.group !== o.group)" class="select-group-label">
               {{ o.group }}
             </div>

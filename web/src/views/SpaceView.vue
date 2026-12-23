@@ -55,6 +55,8 @@ function go(key: string) {
   <section id="content">
     <div v-if="ws.loaded && !space" class="empty">
       <h2>No se encuentra el espacio</h2>
+      <p>Puede que se haya eliminado o que no tengas acceso.</p>
+      <button class="primary" @click="router.push({ name: 'home' })">Volver al inicio</button>
     </div>
     <template v-else-if="space">
       <DashboardsTab v-if="tab === 'dashboards'" :space-id="space.id" />

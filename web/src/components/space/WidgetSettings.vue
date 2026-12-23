@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Configuración de un widget: título, tamaño, filtros propios y rango.
-import { ref, watch } from 'vue'
-import { SlidersHorizontal } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { Flag, SlidersHorizontal } from '@lucide/vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { RANGE_OF, widgetInfo } from '@/lib/dashboard'
 import { PRIORITIES } from '@/lib/format'
 import type { SpaceTree, Widget } from '@/lib/types'
@@ -17,6 +19,61 @@ watch(open, (o) => {
 })
 
 const range = () => RANGE_OF[draft.value.type]
+
+const sizeOptions: SelectOption[] = [
+  { value: undefined, label: 'Automático' },
+  { value: 'sm', label: 'Pequeño' },
+  { value: 'md', label: 'Mediano' },
+  { value: 'lg', label: 'Todo el ancho' },
+]
+const listOptions = computed<SelectOption[]>(() => [
+  { value: undefined, label: 'La del panel' },
+  ...(props.space?.lists ?? []).map((l) => ({ value: l.id, label: l.name })),
+])
+const assigneeOptions = computed<SelectOption[]>(() => [
+  { value: undefined, label: 'Cualquiera' },
+  { value: 'me', label: 'Yo' },
+  ...(props.space?.members ?? []).map((m) => ({ value: m.username, label: m.name })),
+])
+const priorityOptions: SelectOption[] = [
+  { value: undefined, label: 'Cualquiera' },
+  ...PRIORITIES.filter((p) => p.value > 0).map((p) => ({ value: p.value, label: p.label, icon: Flag, color: p.color })),
+]
+const weeksOptions: SelectOption[] = [
+  { value: undefined, label: '8 (por defecto)' },
+  { value: 4, label: '4' },
+  { value: 12, label: '12' },
+  { value: 26, label: '26' },
+  { value: 52, label: '52' },
+]
+const daysOptions: SelectOption[] = [
+  { value: undefined, label: 'Todo' },
+  { value: 7, label: 'Últimos 7 días' },
+  { value: 30, label: 'Últimos 30 días' },
+  { value: 90, label: 'Últimos 90 días' },
+  { value: 365, label: 'Último año' },
+]
+const optionalNumber = (v: unknown): number | undefined =>
+  v === null || v === undefined || v === '' ? undefined : Number(v)
+
+function setSize(v: unknown) {
+  draft.value.size = v === 'sm' || v === 'md' || v === 'lg' ? v : undefined
+}
+function setList(v: unknown) {
+  draft.value.list_id = optionalNumber(v)
+}
+function setAssignee(v: unknown) {
+  draft.value.assignee = v === null || v === undefined ? undefined : String(v)
+}
+function setPriority(v: unknown) {
+  draft.value.priority = optionalNumber(v)
+}
+function setWeeks(v: unknown) {
+  draft.value.weeks = optionalNumber(v)
+}
+function setDays(v: unknown) {
+  draft.value.days = optionalNumber(v)
+}
 
 function save() {
   const w: Widget = { ...draft.value }
@@ -44,62 +101,35 @@ function save() {
         Título
         <input v-model="draft.title" :placeholder="widgetInfo(draft.type).title" />
       </label>
-      <label>
-        Tamaño
-        <select v-model="draft.size">
-          <option :value="undefined">Automático</option>
-          <option value="sm">Pequeño</option>
-          <option value="md">Mediano</option>
-          <option value="lg">Todo el ancho</option>
-        </select>
-      </label>
+      <div class="form-field">
+        <span>Tamaño</span>
+        <SelectMenu :model-value="draft.size" :options="sizeOptions" label="Tamaño" @update:model-value="setSize" />
+      </div>
       <template v-if="draft.type !== 'sprint'">
-        <label>
-          Lista
-          <select v-model="draft.list_id">
-            <option :value="undefined">La del panel</option>
-            <option v-for="l in space?.lists ?? []" :key="l.id" :value="l.id">{{ l.name }}</option>
-          </select>
-        </label>
-        <label>
-          Responsable
-          <select v-model="draft.assignee">
-            <option :value="undefined">Cualquiera</option>
-            <option value="me">Yo</option>
-            <option v-for="m in space?.members ?? []" :key="m.id" :value="m.username">{{ m.name }}</option>
-          </select>
-        </label>
+        <div class="form-field">
+          <span>Lista</span>
+          <SelectMenu :model-value="draft.list_id ?? undefined" :options="listOptions" label="Lista" @update:model-value="setList" />
+        </div>
+        <div class="form-field">
+          <span>Responsable</span>
+          <SelectMenu :model-value="draft.assignee" :options="assigneeOptions" label="Responsable" @update:model-value="setAssignee" />
+        </div>
         <label>
           Etiqueta
           <input v-model="draft.tag" placeholder="Cualquiera" />
         </label>
-        <label>
-          Prioridad
-          <select v-model="draft.priority">
-            <option :value="undefined">Cualquiera</option>
-            <option v-for="p in PRIORITIES" :key="p.value" :value="p.value">{{ p.label }}</option>
-          </select>
-        </label>
-        <label v-if="range() === 'weeks'">
-          Semanas
-          <select v-model="draft.weeks">
-            <option :value="undefined">8 (por defecto)</option>
-            <option :value="4">4</option>
-            <option :value="12">12</option>
-            <option :value="26">26</option>
-            <option :value="52">52</option>
-          </select>
-        </label>
-        <label v-if="range() === 'days'">
-          Tiempo registrado
-          <select v-model="draft.days">
-            <option :value="undefined">Todo</option>
-            <option :value="7">Últimos 7 días</option>
-            <option :value="30">Últimos 30 días</option>
-            <option :value="90">Últimos 90 días</option>
-            <option :value="365">Último año</option>
-          </select>
-        </label>
+        <div class="form-field">
+          <span>Prioridad</span>
+          <SelectMenu :model-value="draft.priority" :options="priorityOptions" label="Prioridad" @update:model-value="setPriority" />
+        </div>
+        <div v-if="range() === 'weeks'" class="form-field">
+          <span>Semanas</span>
+          <SelectMenu :model-value="draft.weeks" :options="weeksOptions" label="Semanas" @update:model-value="setWeeks" />
+        </div>
+        <div v-if="range() === 'days'" class="form-field">
+          <span>Tiempo registrado</span>
+          <SelectMenu :model-value="draft.days" :options="daysOptions" label="Tiempo registrado" @update:model-value="setDays" />
+        </div>
       </template>
       <div><button class="primary">Guardar</button></div>
     </form>

@@ -3,7 +3,10 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Copy, Link2, Pencil, Trash2, UserPlus, X } from '@lucide/vue'
+import AppCheckbox from '@/components/ui/AppCheckbox.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { ask, confirmDelete } from '@/composables/dialog'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -19,6 +22,11 @@ const router = useRouter()
 const workspace = computed(() => ws.activeWorkspace)
 const isAdmin = computed(() => workspace.value?.role === 'owner' || workspace.value?.role === 'admin')
 const isOwner = computed(() => workspace.value?.role === 'owner')
+const workspaceRoleOptions: SelectOption[] = [
+  { value: 'owner', label: 'Propietario' },
+  { value: 'admin', label: 'Administrador' },
+  { value: 'member', label: 'Miembro' },
+]
 
 type Section = 'general' | 'members' | 'groups' | 'permissions' | 'spaces' | 'danger'
 const section = ref<Section>('general')
@@ -121,16 +129,19 @@ async function saveAccess(m: WorkspaceMember) {
   if (updated) Object.assign(m, updated)
 }
 
-async function onAllSpaces(m: WorkspaceMember, e: Event) {
-  m.all_spaces = (e.target as HTMLInputElement).checked
+async function onAllSpaces(m: WorkspaceMember, checked: boolean) {
+  m.all_spaces = checked
   if (m.all_spaces) m.space_ids = []
   await saveAccess(m)
 }
 
-async function onSpaceToggle(m: WorkspaceMember, spaceId: number, e: Event) {
-  const checked = (e.target as HTMLInputElement).checked
-  m.space_ids = checked ? [...new Set([...m.space_ids, spaceId])] : m.space_ids.filter((id) => id !== spaceId)
+async function onSpaceToggle(m: WorkspaceMember, spaceId: number, checked: boolean) {
+  m.space_ids = toggleId(m.space_ids, spaceId, checked)
   await saveAccess(m)
+}
+
+function toggleId(list: number[], id: number, on: boolean): number[] {
+  return on ? [...new Set([...list, id])] : list.filter((x) => x !== id)
 }
 
 async function removeMember(m: WorkspaceMember) {
@@ -241,10 +252,9 @@ async function renameGroup(g: Group) {
   await load()
 }
 
-async function toggleGroupMember(g: Group, userId: number, e: Event) {
+async function toggleGroupMember(g: Group, userId: number, checked: boolean) {
   const id = workspace.value?.id
   if (!id) return
-  const checked = (e.target as HTMLInputElement).checked
   const ids = checked ? [...new Set([...g.members.map((m) => m.id), userId])] : g.members.map((m) => m.id).filter((x) => x !== userId)
   await guard(() => api.updateGroup(id, g.id, { member_ids: ids }))
   await load()
@@ -277,8 +287,8 @@ async function savePermission(p: PermissionState) {
   if (updated) Object.assign(p, updated)
 }
 
-async function onPermAll(p: PermissionState, e: Event) {
-  p.all_members = (e.target as HTMLInputElement).checked
+async function onPermAll(p: PermissionState, checked: boolean) {
+  p.all_members = checked
   if (p.all_members) {
     p.member_ids = []
     p.group_ids = []
@@ -286,15 +296,13 @@ async function onPermAll(p: PermissionState, e: Event) {
   await savePermission(p)
 }
 
-async function onPermMember(p: PermissionState, userId: number, e: Event) {
-  const checked = (e.target as HTMLInputElement).checked
-  p.member_ids = checked ? [...new Set([...p.member_ids, userId])] : p.member_ids.filter((id) => id !== userId)
+async function onPermMember(p: PermissionState, userId: number, checked: boolean) {
+  p.member_ids = toggleId(p.member_ids, userId, checked)
   await savePermission(p)
 }
 
-async function onPermGroup(p: PermissionState, groupId: number, e: Event) {
-  const checked = (e.target as HTMLInputElement).checked
-  p.group_ids = checked ? [...new Set([...p.group_ids, groupId])] : p.group_ids.filter((id) => id !== groupId)
+async function onPermGroup(p: PermissionState, groupId: number, checked: boolean) {
+  p.group_ids = toggleId(p.group_ids, groupId, checked)
   await savePermission(p)
 }
 
@@ -392,19 +400,21 @@ function roleText(m: WorkspaceMember): string {
           </div>
           <div v-if="isAdmin" class="ws-access">
             <template v-if="m.role === 'member'">
-              <label class="ws-check">
-                <input type="checkbox" :checked="m.all_spaces" @change="onAllSpaces(m, $event)" />
-                Todos los espacios
-              </label>
+              <AppCheckbox
+                size="sm"
+                :model-value="m.all_spaces"
+                label="Todos los espacios"
+                @update:model-value="onAllSpaces(m, $event)"
+              />
               <template v-if="!m.all_spaces">
-                <label v-for="s in ws.tree" :key="s.id" class="ws-check">
-                  <input
-                    type="checkbox"
-                    :checked="m.space_ids.includes(s.id)"
-                    @change="onSpaceToggle(m, s.id, $event)"
-                  />
-                  {{ s.name }}
-                </label>
+                <AppCheckbox
+                  v-for="s in ws.tree"
+                  :key="s.id"
+                  size="sm"
+                  :model-value="m.space_ids.includes(s.id)"
+                  :label="s.name"
+                  @update:model-value="onSpaceToggle(m, s.id, $event)"
+                />
               </template>
             </template>
             <span v-else class="muted small">{{ roleText(m) }}</span>
@@ -413,18 +423,16 @@ function roleText(m: WorkspaceMember): string {
             {{ roleLabel(m.role) }} · {{ m.role === 'member' && !m.all_spaces ? m.space_ids.length + ' espacio(s)' : 'Todos los espacios' }}
           </div>
         </div>
-        <select
+        <SelectMenu
           v-if="isAdmin"
-          :value="m.role"
+          :model-value="m.role"
+          :options="workspaceRoleOptions"
+          label="Rol en el workspace"
+          variant="inline"
           :disabled="(m.role === 'owner' && owners <= 1) || (!isOwner && m.role === 'owner')"
           :title="!isOwner && m.role === 'owner' ? 'Solo un propietario puede cambiar a otro propietario' : undefined"
-          aria-label="Rol en el workspace"
-          @change="changeRole(m, ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="owner">Propietario</option>
-          <option value="admin">Administrador</option>
-          <option value="member">Miembro</option>
-        </select>
+          @update:model-value="changeRole(m, String($event))"
+        />
         <span v-else class="muted small">{{ roleLabel(m.role) }}</span>
         <button
           v-if="isAdmin"
@@ -447,25 +455,28 @@ function roleText(m: WorkspaceMember): string {
           aria-label="Usuario"
           @keydown.enter="addMember"
         />
-        <select v-model="newRole" aria-label="Rol">
-          <option value="member">Miembro</option>
-          <option value="admin">Administrador</option>
-          <option value="owner">Propietario</option>
-        </select>
+        <SelectMenu
+          :model-value="newRole"
+          :options="workspaceRoleOptions"
+          label="Rol"
+          variant="inline"
+          @update:model-value="newRole = String($event) as WorkspaceRole"
+        />
         <button class="primary" :disabled="!newUsername.trim()" @click="addMember">
           <UserPlus :size="14" />Añadir
         </button>
       </div>
       <div v-if="newRole === 'member'" class="ws-access" style="margin-top: 8px">
-        <label class="ws-check">
-          <input v-model="newAllSpaces" type="checkbox" />
-          Todos los espacios
-        </label>
+        <AppCheckbox size="sm" :model-value="newAllSpaces" label="Todos los espacios" @update:model-value="newAllSpaces = $event" />
         <template v-if="!newAllSpaces">
-          <label v-for="s in ws.tree" :key="s.id" class="ws-check">
-            <input v-model="newSpaceIds" type="checkbox" :value="s.id" />
-            {{ s.name }}
-          </label>
+          <AppCheckbox
+            v-for="s in ws.tree"
+            :key="s.id"
+            size="sm"
+            :model-value="newSpaceIds.includes(s.id)"
+            :label="s.name"
+            @update:model-value="newSpaceIds = toggleId(newSpaceIds, s.id, $event)"
+          />
         </template>
       </div>
     </section>
@@ -487,14 +498,14 @@ function roleText(m: WorkspaceMember): string {
             {{ g.members.map((m) => m.name).join(', ') || 'Sin miembros' }}
           </div>
           <div v-else class="ws-access">
-            <label v-for="m in groupCandidates" :key="m.id" class="ws-check">
-              <input
-                type="checkbox"
-                :checked="groupHas(g, m.id)"
-                @change="toggleGroupMember(g, m.id, $event)"
-              />
-              {{ m.name }}
-            </label>
+            <AppCheckbox
+              v-for="m in groupCandidates"
+              :key="m.id"
+              size="sm"
+              :model-value="groupHas(g, m.id)"
+              :label="m.name"
+              @update:model-value="toggleGroupMember(g, m.id, $event)"
+            />
           </div>
         </div>
         <template v-if="isAdmin">
@@ -513,10 +524,14 @@ function roleText(m: WorkspaceMember): string {
           <button class="primary" :disabled="!newGroupName.trim()" @click="createGroup">Crear grupo</button>
         </div>
         <div class="ws-access" style="margin-top: 8px">
-          <label v-for="m in groupCandidates" :key="m.id" class="ws-check">
-            <input v-model="newGroupMembers" type="checkbox" :value="m.id" />
-            {{ m.name }}
-          </label>
+          <AppCheckbox
+            v-for="m in groupCandidates"
+            :key="m.id"
+            size="sm"
+            :model-value="newGroupMembers.includes(m.id)"
+            :label="m.name"
+            @update:model-value="newGroupMembers = toggleId(newGroupMembers, m.id, $event)"
+          />
         </div>
       </template>
     </section>
@@ -545,31 +560,33 @@ function roleText(m: WorkspaceMember): string {
           <div class="muted small">{{ p.description }}</div>
           <template v-if="p.grantable">
             <div class="ws-access">
-              <label class="ws-check">
-                <input type="checkbox" :checked="p.all_members" @change="onPermAll(p, $event)" />
-                Todo el equipo
-              </label>
+              <AppCheckbox
+                size="sm"
+                :model-value="p.all_members"
+                label="Todo el equipo"
+                @update:model-value="onPermAll(p, $event)"
+              />
               <template v-if="!p.all_members">
-                <label v-for="m in memberCandidates" :key="m.id" class="ws-check">
-                  <input
-                    type="checkbox"
-                    :checked="p.member_ids.includes(m.id)"
-                    @change="onPermMember(p, m.id, $event)"
-                  />
-                  {{ m.name }}
-                </label>
+                <AppCheckbox
+                  v-for="m in memberCandidates"
+                  :key="m.id"
+                  size="sm"
+                  :model-value="p.member_ids.includes(m.id)"
+                  :label="m.name"
+                  @update:model-value="onPermMember(p, m.id, $event)"
+                />
                 <span v-if="!memberCandidates.length" class="muted small">No hay miembros sin rol administrativo.</span>
               </template>
               <template v-if="!p.all_members && groups.length">
                 <span class="muted small">Grupos:</span>
-                <label v-for="g in groups" :key="g.id" class="ws-check">
-                  <input
-                    type="checkbox"
-                    :checked="p.group_ids.includes(g.id)"
-                    @change="onPermGroup(p, g.id, $event)"
-                  />
-                  {{ g.name }}
-                </label>
+                <AppCheckbox
+                  v-for="g in groups"
+                  :key="g.id"
+                  size="sm"
+                  :model-value="p.group_ids.includes(g.id)"
+                  :label="g.name"
+                  @update:model-value="onPermGroup(p, g.id, $event)"
+                />
               </template>
             </div>
           </template>
@@ -581,23 +598,26 @@ function roleText(m: WorkspaceMember): string {
     <section v-if="section === 'members' && isAdmin" class="card-section">
       <h2>Invitar</h2>
       <div class="member-add">
-        <select v-model="invRole" aria-label="Rol de quien entra">
-          <option value="member">Como miembro</option>
-          <option value="admin">Como administrador</option>
-          <option value="owner">Como propietario</option>
-        </select>
+        <SelectMenu
+          :model-value="invRole"
+          :options="workspaceRoleOptions"
+          label="Rol de quien entra"
+          variant="inline"
+          @update:model-value="invRole = String($event) as WorkspaceRole"
+        />
         <button class="primary" @click="invite"><Link2 :size="14" />Crear enlace de invitación</button>
       </div>
       <div v-if="invRole === 'member'" class="ws-access" style="margin-top: 8px">
-        <label class="ws-check">
-          <input v-model="invAllSpaces" type="checkbox" />
-          Todos los espacios
-        </label>
+        <AppCheckbox size="sm" :model-value="invAllSpaces" label="Todos los espacios" @update:model-value="invAllSpaces = $event" />
         <template v-if="!invAllSpaces">
-          <label v-for="s in ws.tree" :key="s.id" class="ws-check">
-            <input v-model="invSpaceIds" type="checkbox" :value="s.id" />
-            {{ s.name }}
-          </label>
+          <AppCheckbox
+            v-for="s in ws.tree"
+            :key="s.id"
+            size="sm"
+            :model-value="invSpaceIds.includes(s.id)"
+            :label="s.name"
+            @update:model-value="invSpaceIds = toggleId(invSpaceIds, s.id, $event)"
+          />
         </template>
       </div>
       <div v-if="link" class="invite-link">

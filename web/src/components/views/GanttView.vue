@@ -7,7 +7,7 @@ import { useTaskNav, dragging } from '@/composables/navigation'
 import { guard } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { localToday } from '@/lib/format'
-import { barOf, dragDates, visibleRange, type DragMode } from '@/lib/gantt'
+import { barOf, dragDates, labelPlacement, visibleRange, type DragMode, type GanttLabelPlacement } from '@/lib/gantt'
 import type { List, Task } from '@/lib/types'
 import { addDays, daysBetween } from '@/lib/viewEngine'
 import { useView } from '@/stores/view'
@@ -78,6 +78,16 @@ function barFor(t: Task) {
 }
 
 const rowIndex = computed(() => new Map(rows.value.map((t, i) => [t.id, i])))
+
+function barPx(t: Task): number {
+  const b = barFor(t)
+  return b ? (daysBetween(b.start, b.end) + 1) * dayW.value : 0
+}
+
+function labelMode(t: Task): GanttLabelPlacement {
+  const b = barFor(t)
+  return b ? labelPlacement(barPx(t), xOf(b.start), width.value) : 'none'
+}
 
 const arrows = computed(() =>
   deps.value
@@ -169,7 +179,7 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onMove))
           :style="{ height: ROW + 'px' }"
           @click="openTask(t.id)"
         >
-          <span class="dot" :style="{ background: t.status_color }" />{{ t.title }}
+          <span class="dot" :style="{ background: t.status_color }" /><span class="gantt-name-text">{{ t.title }}</span>
         </button>
       </div>
       <div ref="scroller" class="gantt-scroll">
@@ -216,9 +226,21 @@ onBeforeUnmount(() => document.removeEventListener('pointermove', onMove))
                 @click.stop
               >
                 <span class="gantt-handle left" @pointerdown.stop.prevent="onDown($event, t, 'start')" />
-                <span class="gantt-label">{{ t.title }}</span>
+                <span v-if="labelMode(t) === 'inside'" class="gantt-label">{{ t.title }}</span>
                 <span class="gantt-handle right" @pointerdown.stop.prevent="onDown($event, t, 'end')" />
               </div>
+              <span
+                v-if="barFor(t) && (labelMode(t) === 'right' || labelMode(t) === 'left')"
+                class="gantt-label outside"
+                :class="[labelMode(t), { done: t.is_done }]"
+                :style="{
+                  left:
+                    labelMode(t) === 'right'
+                      ? xOf(barFor(t)!.start) + barPx(t) + 6 + 'px'
+                      : xOf(barFor(t)!.start) - 6 + 'px',
+                }"
+                aria-hidden="true"
+              >{{ t.title }}</span>
             </div>
             <svg class="gantt-arrows" :width="width" :height="rows.length * ROW">
               <defs>

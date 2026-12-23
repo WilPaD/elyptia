@@ -52,6 +52,9 @@ describe('QuickAdd', () => {
 
 import SelectMenu from './SelectMenu.vue'
 import TagsPicker from './TagsPicker.vue'
+import AppCheckbox from './AppCheckbox.vue'
+import AppRadio from './AppRadio.vue'
+import AppSwitch from './AppSwitch.vue'
 
 describe('SelectMenu', () => {
   const opts = [
@@ -67,6 +70,20 @@ describe('SelectMenu', () => {
     expect(w.findAll('[role="option"]')).toHaveLength(2)
     await w.find('[role="option"][data-value="1"]').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([1])
+    w.unmount()
+  })
+  it('usa triggerLabel en el botón sin cambiar la opción del menú', async () => {
+    const w = mount(SelectMenu, {
+      props: {
+        modelValue: 0,
+        options: [{ value: 0, label: 'Sin prioridad', triggerLabel: 'Prioridad' }, opts[1]!],
+        label: 'Prioridad',
+      },
+      global: { stubs: { teleport: true } },
+    })
+    expect(w.find('.select-label').text()).toBe('Prioridad')
+    await w.find('button[aria-label="Prioridad"]').trigger('click')
+    expect(w.find('[role="option"][data-value="0"]').text()).toContain('Sin prioridad')
     w.unmount()
   })
   it('filtra opciones si es buscable', async () => {
@@ -134,5 +151,45 @@ describe('TimeInput', () => {
     await w.find('input').setValue('8:30')
     expect(w.emitted('update:modelValue')?.[0]).toEqual(['08:30'])
     w.unmount()
+  })
+})
+
+describe('AppCheckbox', () => {
+  it('alterna el valor y emite update:modelValue y change', async () => {
+    const w = mount(AppCheckbox, { props: { modelValue: false, label: 'Aceptar' } })
+    expect(w.attributes('role')).toBe('checkbox')
+    expect(w.attributes('aria-checked')).toBe('false')
+    await w.trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([true])
+    expect(w.emitted('change')?.[0]).toEqual([true])
+  })
+  it('no emite cambios si está deshabilitada', async () => {
+    const w = mount(AppCheckbox, { props: { modelValue: true, disabled: true } })
+    await w.trigger('click')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+})
+
+describe('AppRadio', () => {
+  it('solo emite cuando cambia de opción', async () => {
+    const w = mount(AppRadio, { props: { modelValue: true, value: true, label: 'Todos' } })
+    expect(w.attributes('role')).toBe('radio')
+    expect(w.attributes('aria-checked')).toBe('true')
+    await w.trigger('click')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await w.setProps({ modelValue: false })
+    await w.trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([true])
+  })
+})
+
+describe('AppSwitch', () => {
+  it('emite el nuevo estado con role switch', async () => {
+    const w = mount(AppSwitch, { props: { modelValue: false, label: 'Activar' } })
+    expect(w.attributes('role')).toBe('switch')
+    expect(w.attributes('aria-checked')).toBe('false')
+    await w.trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([true])
+    expect(w.emitted('change')?.[0]).toEqual([true])
   })
 })

@@ -2,6 +2,7 @@
 // Canales por los que llegan los recordatorios: ntfy, Telegram y notificaciones del navegador.
 import { onMounted, ref } from 'vue'
 import { Send, Smartphone, Trash2 } from '@lucide/vue'
+import AppSwitch from '@/components/ui/AppSwitch.vue'
 import { disablePush, enablePush, pushActive, pushSupported, refreshPush } from '@/composables/push'
 import { describeUserAgent, fmtDateTime } from '@/lib/format'
 import type { PushDevice } from '@/lib/types'
@@ -25,15 +26,11 @@ async function loadDevices() {
   devices.value = (await guard(() => api.pushDevices())) ?? []
 }
 
-async function togglePush(e: Event) {
-  const on = (e.target as HTMLInputElement).checked
+async function togglePush(on: boolean) {
   pushBusy.value = true
   const error = on ? await enablePush().catch((err: unknown) => String(err)) : (await disablePush(), null)
   pushBusy.value = false
-  if (error) {
-    ;(e.target as HTMLInputElement).checked = false
-    toast(error, 'error')
-  }
+  if (error) toast(error, 'error')
   await loadDevices()
 }
 
@@ -84,12 +81,10 @@ async function test() {
   else toast(r.errors.join(' · '), 'error')
 }
 
-async function toggleBrowser(e: Event) {
-  const on = (e.target as HTMLInputElement).checked
+async function toggleBrowser(on: boolean) {
   if (on && 'Notification' in window && Notification.permission !== 'granted') {
     const p = await Notification.requestPermission()
     if (p !== 'granted') {
-      ;(e.target as HTMLInputElement).checked = false
       toast('El navegador no ha dado permiso para mostrar notificaciones.', 'error')
       return
     }
@@ -109,14 +104,21 @@ async function toggleBrowser(e: Event) {
     <h3>En este dispositivo</h3>
     <p v-if="session.local" class="muted">La app de escritorio muestra una notificación del sistema con cada recordatorio.</p>
     <template v-else>
-      <label v-if="pushSupported" class="toggle">
-        <input type="checkbox" :checked="pushActive" :disabled="pushBusy" @change="togglePush" />
-        Notificaciones push en este dispositivo (llegan aunque Elyptia esté cerrada; también en el móvil con la app instalada)
-      </label>
-      <label v-if="!pushActive" class="toggle">
-        <input type="checkbox" :checked="browserNotify" @change="toggleBrowser" />
-        Notificaciones del navegador mientras Elyptia esté abierto
-      </label>
+      <div class="check-list switch-list">
+        <AppSwitch
+          v-if="pushSupported"
+          :model-value="pushActive"
+          :disabled="pushBusy"
+          label="Notificaciones push en este dispositivo (llegan aunque Elyptia esté cerrada; también en el móvil con la app instalada)"
+          @update:model-value="togglePush"
+        />
+        <AppSwitch
+          v-if="!pushActive"
+          :model-value="browserNotify"
+          label="Notificaciones del navegador mientras Elyptia esté abierto"
+          @update:model-value="toggleBrowser"
+        />
+      </div>
       <div v-if="devices.length" class="push-devices">
         <p class="muted small">Dispositivos con notificaciones push:</p>
         <div v-for="d in devices" :key="d.id" class="push-device">

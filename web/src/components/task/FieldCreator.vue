@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Crea un campo personalizado: para todo el espacio, para la carpeta o solo para la lista.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Plus } from '@lucide/vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
 import { PALETTE } from '@/lib/format'
@@ -21,6 +23,13 @@ const KINDS: { kind: FieldKind; label: string }[] = [
   { kind: 'person', label: 'Persona' },
   { kind: 'relation', label: 'Relación con tareas' },
 ]
+
+const kindOptions: SelectOption[] = KINDS.map((k) => ({ value: k.kind, label: k.label }))
+const scopeOptions = computed<SelectOption[]>(() => [
+  { value: 'space', label: 'En todo el espacio' },
+  ...(props.folder ? [{ value: 'folder', label: `En la carpeta «${props.folder.name}»` }] : []),
+  ...(props.list ? [{ value: 'list', label: `Solo en la lista «${props.list.name}»` }] : []),
+])
 
 const open = ref(false)
 const name = ref('')
@@ -71,24 +80,28 @@ async function create() {
         Nombre
         <input v-model="name" required placeholder="p. ej. Cliente, Estimación…" />
       </label>
-      <label>
-        Tipo
-        <select v-model="kind">
-          <option v-for="k in KINDS" :key="k.kind" :value="k.kind">{{ k.label }}</option>
-        </select>
-      </label>
+      <div class="form-field">
+        <span>Tipo</span>
+        <SelectMenu
+          :model-value="kind"
+          :options="kindOptions"
+          label="Tipo"
+          @update:model-value="kind = String($event) as FieldKind"
+        />
+      </div>
       <label v-if="kind === 'select'">
         Opciones
         <input v-model="options" placeholder="Separadas por comas: Acme, Globex" />
       </label>
-      <label v-if="list">
-        Dónde se usa
-        <select v-model="scope">
-          <option value="space">En todo el espacio</option>
-          <option v-if="folder" value="folder">En la carpeta «{{ folder.name }}»</option>
-          <option value="list">Solo en la lista «{{ list.name }}»</option>
-        </select>
-      </label>
+      <div v-if="list" class="form-field">
+        <span>Dónde se usa</span>
+        <SelectMenu
+          :model-value="scope"
+          :options="scopeOptions"
+          label="Dónde se usa"
+          @update:model-value="scope = String($event) as 'space' | 'folder' | 'list'"
+        />
+      </div>
       <p v-else class="hint">El campo aparece en todas las tareas del espacio.</p>
       <div><button class="primary">Crear campo</button></div>
     </form>

@@ -34,7 +34,7 @@ const text = (sel) => ev(`[...document.querySelectorAll(${J(sel)})].map(e => e.t
 
 await send('Runtime.enable'); await send('DOM.enable')
 await api('/settings', { method: 'PATCH', body: J({ onboarding_done: true }) })
-await send('Page.navigate', { url: base + '/login' }); await sleep(1000)
+await send('Page.navigate', { url: base + '/login' }); for (let i = 0; i < 60 && !(await ev("document.querySelectorAll('form.auth-card input').length >= 2")); i++) await sleep(200)
 await ev(`(() => { const i = document.querySelectorAll('form.auth-card input'); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }; set(i[0], 'wilbert'); set(i[1], 'contraseña-segura') })()`)
 await ev(`document.querySelector('form.auth-card button').click()`); await sleep(1500)
 await send('Page.navigate', { url: base + '/settings/data' }); await sleep(1200)
@@ -66,7 +66,8 @@ check('aparece debajo de su lista', rows2.indexOf(rows2.find((r) => r.startsWith
 check('la ruta muestra la lista', (await ev(`document.querySelector('#crumbs').textContent`)).includes('Casa'))
 await shot('docs-1-arbol')
 // Moverlo al espacio con el selector
-await ev(`(() => { const s = document.querySelector('select[aria-label="Lista del doc"]'); s.value = ''; s.dispatchEvent(new Event('change')) })()`); await sleep(1000)
+await ev(`document.querySelector('button[aria-label="Lista del doc"]').click()`); await sleep(250)
+await ev(`document.querySelector('.select-pop [role=option][data-value="null"]').click()`); await sleep(1000)
 check('se mueve fuera de la lista', (await api('/docs/' + compra.id)).list_id === null)
 // Borrar el padre avisa de la subpágina y la borra
 await send('Page.navigate', { url: base + '/d/1' }); await sleep(1800)

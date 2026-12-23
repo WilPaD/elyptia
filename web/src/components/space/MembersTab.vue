@@ -4,6 +4,8 @@
 import { computed, ref, watch } from 'vue'
 import { Copy, Link2, LogOut, Trash2, UserPlus, X } from '@lucide/vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { confirmDelete } from '@/composables/dialog'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -22,6 +24,14 @@ const members = ref<Member[]>([])
 const invites = ref<Invite[]>([])
 const username = ref('')
 const newRole = ref<'editor' | 'owner'>('editor')
+const memberRoleOptions: SelectOption[] = [
+  { value: 'owner', label: 'Propietario' },
+  { value: 'editor', label: 'Editor' },
+]
+const inviteRoleOptions: SelectOption[] = [
+  { value: 'editor', label: 'Como editor' },
+  { value: 'owner', label: 'Como propietario' },
+]
 /** Último enlace creado (solo se ve al crearlo). */
 const link = ref<{ url: string; for: string | null } | null>(null)
 
@@ -102,17 +112,16 @@ async function revoke(i: Invite) {
       <div v-for="m in people" :key="m.id" class="member-row">
         <AvatarBadge :name="m.name" :color="colorFor(m.username)" round />
         <span class="member-name">{{ m.name }} <span class="muted small">@{{ m.username }}</span></span>
-        <select
+        <SelectMenu
           v-if="isOwner"
-          :value="m.role"
+          :model-value="m.role"
+          :options="memberRoleOptions"
+          label="Rol"
+          variant="inline"
           :disabled="m.role === 'owner' && owners <= 1"
           :title="m.role === 'owner' && owners <= 1 ? 'El espacio necesita al menos un propietario' : undefined"
-          aria-label="Rol"
-          @change="changeRole(m, ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="owner">Propietario</option>
-          <option value="editor">Editor</option>
-        </select>
+          @update:model-value="changeRole(m, String($event))"
+        />
         <span v-else class="muted small">{{ m.role === 'owner' ? 'Propietario' : 'Editor' }}</span>
         <button
           v-if="m.id === session.user?.id"
@@ -139,10 +148,13 @@ async function revoke(i: Invite) {
     <section v-if="isOwner" class="card-section">
       <h2>Invitar</h2>
       <div class="member-add">
-        <select v-model="newRole" aria-label="Rol de quien entra">
-          <option value="editor">Como editor</option>
-          <option value="owner">Como propietario</option>
-        </select>
+        <SelectMenu
+          :model-value="newRole"
+          :options="inviteRoleOptions"
+          label="Rol de quien entra"
+          variant="inline"
+          @update:model-value="newRole = String($event) as 'editor' | 'owner'"
+        />
         <button class="primary" @click="invite()"><Link2 :size="14" />Crear enlace de invitación</button>
       </div>
       <div v-if="link" class="invite-link">

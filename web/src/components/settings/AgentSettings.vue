@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Copy, KeyRound, Trash2 } from '@lucide/vue'
+import AppCheckbox from '@/components/ui/AppCheckbox.vue'
+import AppRadio from '@/components/ui/AppRadio.vue'
 import AvatarBadge from '@/components/ui/AvatarBadge.vue'
+import SelectMenu from '@/components/ui/SelectMenu.vue'
+import type { SelectOption } from '@/components/ui/select'
 import { confirmDelete } from '@/composables/dialog'
 import { guard, toast } from '@/composables/toast'
 import { api } from '@/lib/api'
@@ -19,6 +23,17 @@ const access = ref<'write' | 'read'>('write')
 const allSpaces = ref(true)
 const chosenSpaces = ref<number[]>([])
 const expiresIn = ref<number | null>(null)
+const accessOptions: SelectOption[] = [
+  { value: 'write', label: 'Leer y modificar' },
+  { value: 'read', label: 'Solo lectura' },
+]
+const expiryOptions: SelectOption[] = [
+  { value: null, label: 'Nunca' },
+  { value: 7, label: 'En 7 días' },
+  { value: 30, label: 'En 30 días' },
+  { value: 90, label: 'En 90 días' },
+  { value: 365, label: 'En un año' },
+]
 const created = ref<CreatedToken | null>(null)
 const client = ref<'claude' | 'opencode' | 'codex'>('claude')
 const mcpUrl = `${location.origin}/mcp`
@@ -63,6 +78,10 @@ async function revoke(t: TokenInfo) {
   await guard(() => api.revokeToken(t.id))
   if (created.value?.id === t.id) created.value = null
   await load()
+}
+
+function toggleSpace(id: number, on: boolean) {
+  chosenSpaces.value = on ? [...new Set([...chosenSpaces.value, id])] : chosenSpaces.value.filter((x) => x !== id)
 }
 
 const snippet = computed(() => {
@@ -131,32 +150,50 @@ async function saveInstructions(spaceId: number) {
         Nombre del agente
         <input v-model="newName" placeholder="p. ej. mi agente" required maxlength="60" />
       </label>
-      <label>
-        Permisos
-        <select v-model="access">
-          <option value="write">Leer y modificar</option>
-          <option value="read">Solo lectura</option>
-        </select>
-      </label>
-      <label>
-        Caduca
-        <select v-model="expiresIn">
-          <option :value="null">Nunca</option>
-          <option :value="7">En 7 días</option>
-          <option :value="30">En 30 días</option>
-          <option :value="90">En 90 días</option>
-          <option :value="365">En un año</option>
-        </select>
-      </label>
+      <div class="form-field">
+        <span>Permisos</span>
+        <SelectMenu
+          :model-value="access"
+          :options="accessOptions"
+          label="Permisos"
+          @update:model-value="access = $event === 'read' ? 'read' : 'write'"
+        />
+      </div>
+      <div class="form-field">
+        <span>Caduca</span>
+        <SelectMenu
+          :model-value="expiresIn"
+          :options="expiryOptions"
+          label="Caduca"
+          @update:model-value="expiresIn = $event === null || $event === undefined || $event === '' ? null : Number($event)"
+        />
+      </div>
       <fieldset class="token-spaces">
         <legend>Espacios</legend>
-        <label class="toggle"><input v-model="allSpaces" type="radio" :value="true" />Todos (también los que crees después)</label>
-        <label class="toggle"><input v-model="allSpaces" type="radio" :value="false" />Solo estos:</label>
+        <div class="check-list" role="radiogroup" aria-label="Espacios del token">
+          <AppRadio
+            :model-value="allSpaces"
+            :value="true"
+            label="Todos (también los que crees después)"
+            @update:model-value="allSpaces = $event === true"
+          />
+          <AppRadio
+            :model-value="allSpaces"
+            :value="false"
+            label="Solo estos:"
+            @update:model-value="allSpaces = $event === true"
+          />
+        </div>
         <div v-if="!allSpaces" class="chip-list">
-          <label v-for="s in ws.tree" :key="s.id" class="chip" :class="{ active: chosenSpaces.includes(s.id) }">
-            <input v-model="chosenSpaces" type="checkbox" :value="s.id" class="sr-only" />
+          <AppCheckbox
+            v-for="s in ws.tree"
+            :key="s.id"
+            variant="chip"
+            :model-value="chosenSpaces.includes(s.id)"
+            @update:model-value="toggleSpace(s.id, $event)"
+          >
             <AvatarBadge :name="s.name" :color="s.color" />{{ s.name }}
-          </label>
+          </AppCheckbox>
         </div>
       </fieldset>
       <div><button class="primary"><KeyRound :size="14" />Crear token</button></div>

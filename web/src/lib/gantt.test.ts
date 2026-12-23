@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barOf, dragDates, visibleRange } from './gantt'
+import { barOf, dragDates, labelPlacement, visibleRange } from './gantt'
 
 const t = (start_date: string | null, due_date: string | null) => ({ start_date, due_date })
 
@@ -19,6 +19,19 @@ describe('visibleRange', () => {
     const short = visibleRange([], '2026-12-11')
     expect(short.start).toBe('2026-12-04')
     expect(short.end).toBe('2027-01-14')
+  })
+})
+
+describe('labelPlacement', () => {
+  it('deja la etiqueta dentro si la barra es ancha', () => {
+    expect(labelPlacement(120, 0, 1000)).toBe('inside')
+  })
+  it('saca la etiqueta a un lado si la barra es corta', () => {
+    expect(labelPlacement(34, 100, 1000)).toBe('right')
+    expect(labelPlacement(34, 940, 1000)).toBe('left')
+  })
+  it('la omite si no cabe ni dentro ni a los lados', () => {
+    expect(labelPlacement(34, 80, 200)).toBe('none')
   })
 })
 

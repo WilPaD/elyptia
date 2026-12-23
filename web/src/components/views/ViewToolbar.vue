@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowDownUp, Columns3, Filter as FilterIcon, Layers, Save, Search, Undo2 } from '@lucide/vue'
+import AppCheckbox from '@/components/ui/AppCheckbox.vue'
+import AppRadio from '@/components/ui/AppRadio.vue'
 import PopoverMenu from '@/components/ui/PopoverMenu.vue'
 import FilterEditor from './FilterEditor.vue'
 import { ask } from '@/composables/dialog'
@@ -65,6 +67,18 @@ function toggleColumn(col: string) {
   else cols.push(col)
 }
 
+function setSortField(value: string | number | boolean) {
+  view.config.sort.field = String(value) as SortField
+}
+
+function setSortDir(value: string | number | boolean) {
+  view.config.sort.dir = value === 'desc' ? 'desc' : 'asc'
+}
+
+function setGroup(value: string | number | boolean) {
+  view.config.group = String(value) as GroupBy
+}
+
 async function saveAs() {
   const name = await ask('Nombre de la vista', view.saved ? `${view.saved.name} (copia)` : '')
   if (!name) return
@@ -97,6 +111,7 @@ void ws
       />
     </label>
 
+    <div class="toolbar-tools">
     <PopoverMenu v-model:open="filterOpen" width="420px">
       <template #trigger="{ toggle }">
         <button class="tool-btn" :class="{ on: activeFilters }" @click="toggle">
@@ -113,12 +128,18 @@ void ws
         </button>
       </template>
       <div class="menu-list">
-        <label v-for="o in sortOptions" :key="o.value" class="menu-radio">
-          <input v-model="view.config.sort.field" type="radio" :value="o.value" />{{ o.label }}
-        </label>
+        <AppRadio
+          v-for="o in sortOptions"
+          :key="o.value"
+          variant="menu"
+          :model-value="view.config.sort.field"
+          :value="o.value"
+          :label="o.label"
+          @update:model-value="setSortField"
+        />
         <div v-if="view.config.sort.field !== 'manual'" class="menu-sep">
-          <label class="menu-radio"><input v-model="view.config.sort.dir" type="radio" value="asc" />Ascendente</label>
-          <label class="menu-radio"><input v-model="view.config.sort.dir" type="radio" value="desc" />Descendente</label>
+          <AppRadio variant="menu" :model-value="view.config.sort.dir" value="asc" label="Ascendente" @update:model-value="setSortDir" />
+          <AppRadio variant="menu" :model-value="view.config.sort.dir" value="desc" label="Descendente" @update:model-value="setSortDir" />
         </div>
       </div>
     </PopoverMenu>
@@ -127,10 +148,16 @@ void ws
       <template #trigger="{ toggle }">
         <button class="tool-btn" @click="toggle"><Layers :size="14" />Agrupar: {{ groupLabel }}</button>
       </template>
-      <div class="menu-list">
-        <label v-for="o in groupOptions" :key="o.value" class="menu-radio">
-          <input v-model="view.config.group" type="radio" :value="o.value" />{{ o.label }}
-        </label>
+      <div class="menu-list" role="radiogroup" aria-label="Agrupar por">
+        <AppRadio
+          v-for="o in groupOptions"
+          :key="o.value"
+          variant="menu"
+          :model-value="view.config.group"
+          :value="o.value"
+          :label="o.label"
+          @update:model-value="setGroup"
+        />
       </div>
     </PopoverMenu>
 
@@ -139,22 +166,27 @@ void ws
         <button class="tool-btn" @click="toggle"><Columns3 :size="14" />Columnas</button>
       </template>
       <div class="menu-list">
-        <label v-for="c in allColumns" :key="c" class="menu-radio">
-          <input type="checkbox" :checked="view.config.columns.includes(c)" @change="toggleColumn(c)" />
-          {{ columnLabel(c, fields) }}
-        </label>
+        <AppCheckbox
+          v-for="c in allColumns"
+          :key="c"
+          variant="menu"
+          :model-value="view.config.columns.includes(c)"
+          :label="columnLabel(c, fields)"
+          @update:model-value="toggleColumn(c)"
+        />
       </div>
     </PopoverMenu>
 
-    <label class="toggle"><input v-model="view.config.showClosed" type="checkbox" /> Cerradas</label>
+    <AppCheckbox v-model="view.config.showClosed" label="Cerradas" size="sm" class="tool-check" />
 
-    <div class="spacer" />
-
-    <template v-if="view.dirty">
-      <button class="ghost" title="Descartar cambios" @click="view.reset()"><Undo2 :size="14" /></button>
-      <button class="ghost" @click="saveChanges"><Save :size="14" />Guardar cambios</button>
-    </template>
-    <button class="ghost" title="Guardar como vista nueva" @click="saveAs"><Save :size="14" />Guardar vista</button>
-    <slot />
+    <div class="toolbar-end">
+      <template v-if="view.dirty">
+        <button class="ghost" title="Descartar cambios" @click="view.reset()"><Undo2 :size="14" /></button>
+        <button class="ghost" @click="saveChanges"><Save :size="14" />Guardar cambios</button>
+      </template>
+      <button class="ghost" title="Guardar como vista nueva" @click="saveAs"><Save :size="14" />Guardar vista</button>
+    </div>
+    </div>
+    <div class="toolbar-primary"><slot /></div>
   </div>
 </template>

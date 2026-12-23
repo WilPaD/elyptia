@@ -3,7 +3,7 @@
 // (o `elyptia-desktop --capture`). Al terminar va a /capture/done, y la app oculta la ventana.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CircleCheck, CirclePlus } from '@lucide/vue'
+import { CircleCheck, CirclePlus, X } from '@lucide/vue'
 import markDark from '@assets/mark-icon-dark.svg'
 import markLight from '@assets/mark-icon-light.svg'
 import { guard } from '@/composables/toast'
@@ -20,6 +20,8 @@ const session = useSession()
 const route = useRoute()
 const router = useRouter()
 
+/** En la ventana de escritorio la cabecera propia permite arrastrar y cerrar. */
+const isCaptureWindow = document.documentElement.classList.contains('is-capture')
 const done = computed(() => route.name === 'capture-done')
 const text = ref('')
 const input = ref<HTMLInputElement | null>(null)
@@ -51,6 +53,10 @@ function finish() {
   void router.replace({ name: 'capture-done' })
 }
 
+function onEsc() {
+  if (!done.value) finish()
+}
+
 async function submit() {
   const p = parsed.value
   if (!p.title || !target.value || busy.value) return
@@ -80,8 +86,14 @@ function again() {
 </script>
 
 <template>
-  <div class="capture">
+  <div class="capture" @keydown.esc.prevent="onEsc">
     <template v-if="!done">
+      <div v-if="isCaptureWindow" class="capture-chrome" data-tauri-drag-region>
+        <span class="capture-chrome-title" data-tauri-drag-region>Captura rápida</span>
+        <button type="button" class="capture-close" title="Cerrar (Esc)" aria-label="Cerrar" @click="finish">
+          <X :size="14" />
+        </button>
+      </div>
       <form class="capture-box" @submit.prevent="submit">
         <img :src="prefs.isDark ? markDark : markLight" alt="" class="capture-logo" />
         <input
@@ -91,7 +103,6 @@ function again() {
           placeholder="Nueva tarea… (vence:mañana, !alta, #etiqueta, lista:Nombre)"
           aria-label="Nueva tarea"
           autocomplete="off"
-          @keydown.esc.prevent="finish"
         />
         <button class="primary" :disabled="!parsed.title || !target || busy"><CirclePlus :size="15" />Crear</button>
       </form>
@@ -104,7 +115,7 @@ function again() {
       </div>
     </template>
     <div v-else class="capture-done">
-      <CircleCheck :size="18" color="#22c55e" />Tarea creada.
+      <CircleCheck :size="18" class="capture-done-icon" />Tarea creada.
       <button class="link" @click="again">Crear otra</button>
     </div>
   </div>

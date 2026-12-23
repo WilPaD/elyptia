@@ -5,6 +5,7 @@ import {
   dueState,
   initial,
   localToday,
+  parseDurationMinutes,
   parseTags,
   positionBetween,
   POSITION_STEP,
@@ -90,6 +91,36 @@ describe('describeUserAgent', () => {
     expect(describeUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe('WebKit en Linux')
     expect(describeUserAgent('curl/8.9.0')).toBe('curl')
     expect(describeUserAgent('')).toBe('Dispositivo desconocido')
+  })
+})
+
+describe('parseDurationMinutes', () => {
+  it('acepta minutos sueltos y decimales', () => {
+    expect(parseDurationMinutes('45')).toBe(45)
+    expect(parseDurationMinutes('45 min')).toBe(45)
+    expect(parseDurationMinutes('1,5')).toBe(2)
+    expect(parseDurationMinutes('0')).toBeNull()
+  })
+  it('acepta horas:minutos', () => {
+    expect(parseDurationMinutes('1:30')).toBe(90)
+    expect(parseDurationMinutes('0:45')).toBe(45)
+    expect(parseDurationMinutes('2:00')).toBe(120)
+  })
+  it('acepta formatos escritos con unidades', () => {
+    expect(parseDurationMinutes('1h 24m')).toBe(84)
+    expect(parseDurationMinutes('1h24m')).toBe(84)
+    expect(parseDurationMinutes('1 h 24 min')).toBe(84)
+    expect(parseDurationMinutes('1 hora y 24 minutos')).toBe(84)
+    expect(parseDurationMinutes('1.5h')).toBe(90)
+    expect(parseDurationMinutes('90m')).toBe(90)
+    expect(parseDurationMinutes('2 horas')).toBe(120)
+    expect(parseDurationMinutes('1H 24M')).toBe(84)
+  })
+  it('rechaza texto no reconocido', () => {
+    expect(parseDurationMinutes('')).toBeNull()
+    expect(parseDurationMinutes('mañana')).toBeNull()
+    expect(parseDurationMinutes('1h algo')).toBeNull()
+    expect(parseDurationMinutes('1h 24x')).toBeNull()
   })
 })
 

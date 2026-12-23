@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 
 const props = defineProps<{ items: { label: string; value: number; color?: string | null }[] }>()
-const FALLBACK = ['#6d5dfc', '#22d3ee', '#f5a524', '#22c55e', '#ec4899', '#64748b']
+const FALLBACK = ['var(--accent)', 'var(--accent-warm)', 'var(--success)', 'var(--warning)', 'var(--danger)', 'var(--muted)']
 const R = 42
 const C = 2 * Math.PI * R
 
