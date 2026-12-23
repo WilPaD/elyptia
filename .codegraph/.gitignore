@@ -1,0 +1,5 @@
+# Datos transitorios del índice local. La base se versiona para poder reutilizarla;
+# WAL, sockets, logs y PIDs se regeneran en cada máquina y no se suben.
+*
+!.gitignore
+!codegraph.db
