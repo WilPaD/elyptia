@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "title": "Roadmap de Elyptia",
+  "subtitle": "Lo construido y los próximos destinos, punto por punto",
+  "nodes": [
+    {
+      "id": "base",
+      "phase": "Fases 0–1",
+      "title": "Base y servidor",
+      "detail": "Vue 3 · API v1 · Docker · MCP",
+      "status": "done"
+    },
+    {
+      "id": "gestion",
+      "phase": "Fases 2–3",
+      "title": "Gestión completa",
+      "detail": "Tabla · Calendario · Gantt · Docs",
+      "status": "done"
+    },
+    {
+      "id": "en-todas-partes",
+      "phase": "Fases 4–5",
+      "title": "En todas partes",
+      "detail": "CLI · Offline · Push · Workspaces",
+      "status": "done"
+    },
+    {
+      "id": "instaladores-linux",
+      "phase": "Ahora",
+      "title": "Instaladores Linux",
+      "detail": "Flatpak · AUR · .deb / .rpm",
+      "status": "now"
+    },
+    {
+      "id": "paquetes-servidor",
+      "phase": "Próximo",
+      "title": "Paquetes del servidor",
+      "detail": "elyptia-server · CLI · MCP",
+      "status": "next"
+    },
+    {
+      "id": "escritorio",
+      "phase": "Próximo",
+      "title": "Escritorio Windows y Mac",
+      "detail": "Probar a fondo · Firma de código",
+      "status": "next"
+    },
+    {
+      "id": "instalacion",
+      "phase": "Próximo",
+      "title": "Instalación y avisos",
+      "detail": "Aviso de versión · Guía · Licencias",
+      "status": "next"
+    }
+  ]
+}

@@ -33,14 +33,7 @@ y como **servidor** (un contenedor Docker con un archivo SQLite).
 
 ## Roadmap
 
-```mermaid
-timeline
-    title Roadmap de Elyptia
-    Fases 0–1 · Base y servidor ✅ : Vue 3 + TypeScript : API /api/v1 y tests : Cuentas, sesiones y tokens : Docker con HTTPS : Escritorio local o remoto
-    Fases 2–3 · Gestión completa ✅ : Tabla, calendario y filtros : Campos, dependencias y tiempo : Docs colaborativos : Gantt, paneles y sprints : Automatizaciones y recordatorios
-    Fases 4–5 · En todas partes ✅ : CLI y agentes MCP : Importar y exportar : PWA offline y push : Workspaces, roles y grupos
-    Próximo · Instaladores 🚧 : Flatpak, AUR y paquetes : Firma en Windows y Mac : Aviso de versión nueva
-```
+[![Roadmap de Elyptia: un haz de luz que recorre la galaxia](docs/roadmap.svg)](docs/ROADMAP.md)
 
 Detalle de cada fase y tareas pendientes: [docs/ROADMAP.md](docs/ROADMAP.md).
 
